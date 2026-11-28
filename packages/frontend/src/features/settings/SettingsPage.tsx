@@ -39,17 +39,23 @@ type SectionKey =
   | 'notifications'
   | 'desktop';
 
+type NavGroup = 'Workspace' | 'Assistant' | 'System';
+
 interface SectionDef {
   key: SectionKey;
   label: string;
+  group: NavGroup;
   icon: ReactNode;
   keywords?: string[];
 }
+
+const NAV_GROUPS: NavGroup[] = ['Workspace', 'Assistant', 'System'];
 
 const SECTIONS: SectionDef[] = [
   {
     key: 'appearance',
     label: 'Appearance',
+    group: 'Workspace',
     keywords: ['theme', 'dark', 'light', 'name', 'motion', 'pixel', 'style'],
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -61,6 +67,7 @@ const SECTIONS: SectionDef[] = [
   {
     key: 'voice',
     label: 'Voice',
+    group: 'Assistant',
     keywords: ['speak', 'tts', 'speech', 'read aloud', 'whisper', 'stt', 'kokoro', 'audio'],
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -73,6 +80,7 @@ const SECTIONS: SectionDef[] = [
   {
     key: 'prompts',
     label: 'Prompt library',
+    group: 'Assistant',
     keywords: ['prompt', 'template', 'slash', 'command', 'variable', 'snippet'],
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -83,6 +91,7 @@ const SECTIONS: SectionDef[] = [
   {
     key: 'opencode',
     label: 'OpenCode',
+    group: 'Assistant',
     keywords: ['api key', 'cloud', 'connection'],
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -94,6 +103,7 @@ const SECTIONS: SectionDef[] = [
   {
     key: 'models',
     label: 'Models',
+    group: 'Assistant',
     keywords: ['embedding', 'index', 'whisper', 'transcribe'],
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -105,6 +115,7 @@ const SECTIONS: SectionDef[] = [
   {
     key: 'notifications',
     label: 'Notifications',
+    group: 'Workspace',
     keywords: ['notify', 'desktop', 'permission', 'alert'],
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -116,6 +127,7 @@ const SECTIONS: SectionDef[] = [
   {
     key: 'desktop',
     label: 'Computer Use',
+    group: 'System',
     keywords: ['desktop', 'accessibility', 'ghost cursor', 'agent', 'control'],
     icon: (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -320,6 +332,15 @@ export default function SettingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, section, prompts, desktopAudit, ocKeyConfigured]);
 
+  const groupedNav = useMemo(
+    () =>
+      NAV_GROUPS.map((group) => ({
+        group,
+        items: filteredNav.nav.filter((item) => item.group === group),
+      })).filter((entry) => entry.items.length > 0),
+    [filteredNav.nav],
+  );
+
   useEffect(() => {
     const pane = rootRef.current;
     if (!pane) return;
@@ -333,8 +354,10 @@ export default function SettingsPage() {
         if (hit) matches += 1;
       });
       const header = panel.querySelector<HTMLElement>('.settings-section-header');
-      const sectionVisible = !q || matches > 0 || filteredNav.nav.some((s) => s.key === key);
-      panel.hidden = !(key === section || sectionVisible);
+      const sectionVisible = q
+        ? matches > 0 || filteredNav.nav.some((s) => s.key === key)
+        : key === section;
+      panel.hidden = !sectionVisible;
       if (header) header.style.display = q ? 'none' : '';
     });
   }, [search, section, filteredNav, open, prompts, desktopAudit]);
@@ -345,6 +368,7 @@ export default function SettingsPage() {
     setSttMsg('');
     setEmbedModelMsg('');
     setPromptMsg('');
+    rootRef.current?.querySelector<HTMLElement>('.settings-pane')?.scrollTo({ top: 0 });
   };
 
   const saveSttModel = async () => {
@@ -548,51 +572,58 @@ export default function SettingsPage() {
   return (
     <div ref={rootRef} className="settings-page" role="dialog" aria-modal="true" aria-label="Settings">
       <header className="settings-page-header">
-        <h2>Settings</h2>
-        <div className="settings-page-search">
-          <Search size={15} />
-          <input
-            type="text"
-            placeholder="Search settings…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Search settings"
-          />
+        <div className="settings-page-header-inner">
+          <h2>Settings</h2>
+          <div className="settings-page-search">
+            <Search size={15} />
+            <input
+              type="text"
+              placeholder="Search settings…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search settings"
+            />
+          </div>
+          <button
+            type="button"
+            className="settings-page-close"
+            onClick={close}
+            aria-label="Close settings"
+            title="Close settings"
+          >
+            <kbd>Esc</kbd>
+            <X size={14} />
+          </button>
         </div>
-        <button
-          type="button"
-          className="settings-page-close"
-          onClick={close}
-          aria-label="Close settings"
-          title="Close settings"
-        >
-          <kbd>Esc</kbd>
-          <X size={14} />
-        </button>
       </header>
 
       <div className="settings-page-body">
-        <nav className="settings-nav" role="tablist" aria-label="Settings sections">
-          {filteredNav.nav.map((s) => (
-            <button
-              key={s.key}
-              id={`settings-tab-${s.key}`}
-              type="button"
-              role="tab"
-              aria-selected={section === s.key}
-              aria-controls={`settings-panel-${s.key}`}
-              className={`settings-nav-item${section === s.key ? ' active' : ''}`}
-              onClick={() => selectSection(s.key)}
-            >
-              {s.icon}
-              <span>{s.label}</span>
-              {s.key === 'opencode' && (
-                <span
-                  className={`settings-nav-status${ocKeyConfigured ? ' on' : ''}`}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
+        <nav className="settings-nav" aria-label="Settings sections">
+          {groupedNav.map((entry) => (
+            <div className="settings-nav-group" key={entry.group} role="tablist" aria-label={entry.group}>
+              <span className="settings-nav-group-label">{entry.group}</span>
+              {entry.items.map((s) => (
+                <button
+                  key={s.key}
+                  id={`settings-tab-${s.key}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={section === s.key}
+                  aria-controls={`settings-panel-${s.key}`}
+                  className={`settings-nav-item${section === s.key ? ' active' : ''}`}
+                  onClick={() => selectSection(s.key)}
+                >
+                  {s.icon}
+                  <span>{s.label}</span>
+                  {s.key === 'opencode' && (
+                    <span
+                      className={`settings-nav-status${ocKeyConfigured ? ' on' : ''}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
           {filteredNav.empty && (
             <p className="settings-nav-empty">No settings match “{search}”.</p>
@@ -987,8 +1018,7 @@ export default function SettingsPage() {
             hidden={section !== 'opencode'}
           >
             <SectionHeader title="OpenCode">
-              Connect Palimind to OpenCode&apos;s cloud models. A key is optional —
-              local Ollama models keep working without one.
+              Optional key for OpenCode cloud models.
             </SectionHeader>
 
             <div className="settings-card">
@@ -1058,9 +1088,7 @@ export default function SettingsPage() {
             </div>
 
             <p className="settings-hint-inline">
-              Stored locally with owner-only permissions and sent only to the OpenCode
-              API. A key already configured with the OpenCode CLI is detected
-              automatically.
+              Stored locally and sent only to OpenCode.
             </p>
           </div>
 
@@ -1157,9 +1185,7 @@ export default function SettingsPage() {
             hidden={section !== 'desktop'}
           >
             <SectionHeader title="Computer Use">
-              Let an agent see and operate any app on your Linux desktop through the
-              accessibility tree. On by default; protected system apps are always
-              excluded and every action is audited.
+              Control apps through the accessibility tree. Every action is audited.
             </SectionHeader>
 
             <div className="settings-card">

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Folder, PanelLeftClose, PanelLeftOpen, PanelRight, Search } from 'lucide-react';
+import { Folder, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings } from 'lucide-react';
 import { useApp } from '../../AppContext';
 import './CommandBar.css';
 
@@ -133,6 +133,15 @@ export default function CommandBar() {
       </div>
 
       <div className="command-bar__right">
+        <button
+          type="button"
+          className="command-bar__icon"
+          title="Settings"
+          aria-label="Open settings"
+          onClick={() => window.dispatchEvent(new CustomEvent('palimind:open-settings'))}
+        >
+          <Settings size={16} />
+        </button>
         <button
           type="button"
           className={`command-bar__icon${workbenchOpen ? ' is-on' : ''}`}
