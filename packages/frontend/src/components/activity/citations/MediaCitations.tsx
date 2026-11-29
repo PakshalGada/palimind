@@ -1,6 +1,6 @@
 import { baseName, formatTimestamp } from '../../../stream/format';
 import type { MediaCitation, VideoTarget } from '../../../stream/types';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 
 export function MediaCitations({
   citations,
@@ -22,7 +22,7 @@ export function MediaCitations({
             onOpen({ file: citation.file, start: citation.start, end: citation.end })
           }
         >
-          <Icon name="play" size={12} />
+          <AppIcon name="play" size={16} />
           <span className="act-mono">{baseName(citation.file)}</span>
           <span className="act-tabular act-muted">{formatTimestamp(citation.start)}</span>
         </button>

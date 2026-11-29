@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Passage, ToolStep } from '../model';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 import { Highlight } from '../primitives/Highlight';
 import { normalizePassages } from '../toolOutput';
 
@@ -44,7 +44,7 @@ export default function PassagesBody({
       {visible.map((passage) => (
         <div key={passage.id} className="act-passage">
           <div className="act-passage__head">
-            <Icon name="file-text" size={13} />
+            <AppIcon name="document" size={16} />
             <span className="act-docchip__name">{passage.docName}</span>
             {passage.page != null && <span className="act-chip act-tabular">p. {passage.page}</span>}
             {passage.score != null && (

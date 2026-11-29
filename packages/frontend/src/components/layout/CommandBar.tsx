@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Folder, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Settings } from 'lucide-react';
 import { useApp } from '../../AppContext';
+import { AppIcon } from '../../ui/AppIcon';
 import './CommandBar.css';
 
 /**
@@ -84,7 +84,7 @@ export default function CommandBar() {
         <nav className="command-bar__context" aria-label="Current context">
           {activeProjectId && (
             <span className="command-bar__project" title={activeProjectName ?? 'Active project'}>
-              <Folder size={12} aria-hidden="true" />
+              <AppIcon name="folder" size={16} />
               <span className="command-bar__project-name">
                 {activeProjectName ?? 'Project'}
               </span>
@@ -112,7 +112,7 @@ export default function CommandBar() {
             aria-label="Search or run a command"
             title="Search or run a command"
           >
-            <Search size={16} />
+            <AppIcon name="search" size={16} />
           </button>
 
           <button
@@ -123,7 +123,7 @@ export default function CommandBar() {
             aria-pressed={!sidebarCollapsed}
             title={sidebarCollapsed ? 'Open navigation' : 'Close navigation'}
           >
-            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            <AppIcon name="sidebar" size={16} />
           </button>
         </div>
       </div>
@@ -140,7 +140,7 @@ export default function CommandBar() {
           aria-label="Open settings"
           onClick={() => window.dispatchEvent(new CustomEvent('palimind:open-settings'))}
         >
-          <Settings size={16} />
+          <AppIcon name="settings" size={16} />
         </button>
         <button
           type="button"
@@ -150,7 +150,7 @@ export default function CommandBar() {
           aria-pressed={workbenchOpen}
           onClick={() => toggleWorkbench(workbenchTab)}
         >
-          <PanelRight size={16} />
+          <AppIcon name="panel-right" size={16} />
         </button>
       </div>
     </header>

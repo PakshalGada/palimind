@@ -136,7 +136,7 @@
     --space-24: 96px;
 
     /* ── radii ─────────────────────────────────────────────────────────────
-       MONO v2: geometry is rounded; pixel art is no longer used as shape.
+       MONO v2: geometry is rounded; icon art is a separate SVG family.
        4 / 8 / 10 / 12 / 16 / 20. 2px survives only on keyboard keys.
        Circles are allowed for avatars, switches, dots and meters. */
     --radius-xs: 4px;    /* kbd, tiny tags */
@@ -167,14 +167,13 @@
 
     /* ── motion ────────────────────────────────────────────────────────────
        UI transitions are 80–180ms and animate opacity/transform/background
-       only. No springs, no bounce, no parallax. Pixel loops use steps(). */
+       only. No springs, no bounce, no parallax. */
     --dur-1: 80ms;
     --dur-2: 120ms;
     --dur-3: 180ms;
     --dur-4: 240ms;
     --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
     --ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
-    --ease-pixel: steps(4, end);
     --ease-linear: linear;
     /* Deprecated: mapped onto the two canonical curves so nothing bounces. */
     --ease-spring: var(--ease-out);

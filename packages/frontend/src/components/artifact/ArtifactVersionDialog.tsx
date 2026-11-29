@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { History, Loader2 } from 'lucide-react';
 import { Dialog, EmptyState } from '../../ui/primitives';
+import { Spinner } from '../../ui/Spinner';
+import { AppIcon } from '../../ui/AppIcon';
 import { useConfirm } from '../ConfirmDialog';
 import type { ProjectArtifact } from '../../types';
 import type { SavedArtifact } from '../../utils/artifactVault';
@@ -132,12 +133,12 @@ export default function ArtifactVersionDialog({
       {!hasVersions ? (
         projectLoading ? (
           <div className="artifact-version-loading">
-            <Loader2 size={18} className="artifact-version-spinner" />
+            <Spinner size={16} decorative />
             <span>Loading version history…</span>
           </div>
         ) : (
           <EmptyState
-            icon={<History size={22} />}
+            icon={<AppIcon name="clock" size={32} />}
             title="No versions yet"
             description="Save this artifact to the vault to start a version history."
           />
@@ -223,7 +224,7 @@ export default function ArtifactVersionDialog({
               <h4 className="artifact-timeline-title">
                 Project versions
                 {projectLoading && (
-                  <Loader2 size={12} className="artifact-version-spinner" />
+                  <Spinner size={16} decorative />
                 )}
               </h4>
               {projectVersions.length > 0 && (
@@ -317,7 +318,7 @@ export default function ArtifactVersionDialog({
               </header>
               {compareLoading ? (
                 <div className="artifact-version-loading">
-                  <Loader2 size={16} className="artifact-version-spinner" />
+                  <Spinner size={16} decorative />
                   <span>Loading version…</span>
                 </div>
               ) : (

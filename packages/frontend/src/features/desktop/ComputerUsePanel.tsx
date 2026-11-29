@@ -9,10 +9,8 @@ import {
   Cpu,
   Crosshair,
   Eye,
-  Loader2,
   Maximize2,
   MousePointerClick,
-  RefreshCw,
   ShieldQuestion,
   Sparkles,
   Square,
@@ -20,6 +18,8 @@ import {
 } from 'lucide-react';
 import { api } from '../../api';
 import type { ModelItem } from '../../types';
+import { Spinner } from '../../ui/Spinner';
+import { AppIcon } from '../../ui/AppIcon';
 import './desktop.css';
 
 export interface DesktopRegion {
@@ -303,7 +303,7 @@ function ModelPicker({
           <div className="model-list" role="listbox">
             {loading && (
               <div className="model-list-loading">
-                <Loader2 size={13} className="cu-spin" />
+                <Spinner size={16} decorative />
                 Loading models…
               </div>
             )}
@@ -652,7 +652,11 @@ export default function ComputerUsePanel() {
                 onClick={() => void loadWindows()}
                 disabled={loadingApps}
               >
-                <RefreshCw size={12} className={loadingApps ? 'cu-spin' : undefined} />
+                {loadingApps ? (
+                  <Spinner size={16} decorative />
+                ) : (
+                  <AppIcon name="refresh" size={16} />
+                )}
                 Refresh
               </button>
               <button type="button" className="cu-textbtn" onClick={() => void selectArea()}>
@@ -711,7 +715,7 @@ export default function ComputerUsePanel() {
                 <img src={thumbnail.image} alt="Selected screen region" />
               ) : (
                 <div className="cu-preview__placeholder">
-                  <Loader2 size={15} className="cu-spin" />
+                  <Spinner size={16} decorative />
                   Capturing region…
                 </div>
               )}
@@ -823,7 +827,7 @@ export default function ComputerUsePanel() {
             <div className="cu-result__body">
               {answer || (
                 <span className="cu-thinking">
-                  <Loader2 size={13} className="cu-spin" /> Working on it…
+                  <Spinner size={16} decorative /> Working on it…
                 </span>
               )}
               {busy && answer && <span className="cu-caret">▍</span>}
@@ -861,7 +865,7 @@ export default function ComputerUsePanel() {
           >
             {busy && !approval ? (
               <>
-                <Loader2 size={13} className="cu-spin" />
+                <Spinner size={16} decorative />
                 Working…
               </>
             ) : mode === 'act' ? (

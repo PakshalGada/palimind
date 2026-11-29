@@ -882,6 +882,13 @@ async def startup_event():
         print(f"[startup] canvas → artifact migration failed: {exc}")
 
     set_registry_field(state.active_field)
+    if state.active_field is not None:
+        try:
+            from palimind.ask.warm import schedule_warm
+
+            schedule_warm(state.active_field)
+        except Exception:  # noqa: BLE001 - warming is optional
+            pass
     try:
         from palimind.agents import threads
 
@@ -2133,7 +2140,10 @@ async def _tracked_chat_sse(entry: _ChatStreamEntry, inner):
                 break
             event = event_sse.parse_data(chunk)
             if event is not None:
-                stored = await event_hub.publish(stream_key, event)
+                persist = not (
+                    entry.mode == "ask_fast" and event.get("type") == "token"
+                )
+                stored = await event_hub.publish(stream_key, event, persist=persist)
                 chunk = event_sse.format_event(stored)
             entry.observe(chunk)
             yield chunk
@@ -2471,6 +2481,10 @@ async def _chat_stream_response(
         else config.get("moe_sub_mode", "default")
     )
     long_term_limit = 0 if (chat_mode == "llm" and moe_sub_mode == "default") else 3
+    # FlashAsk does not need an episodic-memory embedding before retrieval; the
+    # short-term window is enough and this removes one model round-trip.
+    if str(rag_mode or "").strip().lower() == "fast":
+        long_term_limit = 0
 
     from palimind.memory.hierarchical import get_hierarchical_memory
 
@@ -2495,7 +2509,7 @@ async def _chat_stream_response(
     if files:
         files_filter = [f.strip() for f in files.split(",") if f.strip()]
 
-    if chat_mode == "document":
+    if chat_mode in ("document", "ask", "do"):
         from palimind.opencode.router import resolve_model
 
         resolved_model, resolved_url, model_note = await asyncio.to_thread(
@@ -2503,6 +2517,44 @@ async def _chat_stream_response(
         )
         if model_note:
             print(f"[chat] {model_note}")
+
+        if chat_mode == "do":
+            from palimind.spaces.do_mode import do_mode_stream
+
+            return await do_mode_stream(
+                q,
+                active_sess_id,
+                history_to_send,
+                mid_term_summary,
+                resolved_url,
+                resolved_model,
+                root,
+                display_text=display_text,
+                scope=scope,
+            )
+
+        if (
+            chat_mode in ("document", "ask")
+            and str(rag_mode or "").strip().lower() == "fast"
+            and not image_paths
+        ):
+            from palimind.ask.stream import flash_ask_stream
+
+            # Token frames on the fast path are transient: the final answer is
+            # persisted as one answer_final event instead of one row per token.
+            entry.bind(root, active_sess_id, mode="ask_fast")
+            return await flash_ask_stream(
+                q,
+                active_sess_id,
+                history_to_send,
+                mid_term_summary,
+                resolved_url,
+                resolved_model,
+                root,
+                files_filter=files_filter,
+                attachment_context=attachment_context,
+                display_text=display_text,
+            )
 
         return await document_mode_stream(
             q,
@@ -2562,6 +2614,8 @@ async def _chat_stream_response(
             long_term_episodes=long_term_episodes,
             display_text=display_text,
             attachments=resolved_attachments.get("attachments") or None,
+            attachment_context=attachment_context,
+            image_paths=image_paths,
         )
 
     if chat_mode == "llm" and moe_sub_mode == "deep_research":

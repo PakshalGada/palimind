@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ToolStep } from '../model';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 import { DiffView } from '../primitives/DiffView';
 import { CodeView } from '../primitives/CodeView';
 import { diffFromStep, parseOutput, textOf } from '../toolOutput';
@@ -181,7 +181,7 @@ export function PermissionGrant({
           : 'Allowed';
     return (
       <div className="act-grant__resolved">
-        <Icon name={label === 'Allowed' ? 'check' : 'x'} size={13} />
+        <AppIcon name={label === 'Allowed' ? 'check' : 'close'} size={16} />
         <span>{label}</span>
         {label === 'Allowed' && allowedForRun && (
           <span className="act-grant__note">Allowed for this run</span>
@@ -214,7 +214,7 @@ export function PermissionGrant({
       </span>
 
       <div className="act-grant__head">
-        <Icon name="lock" size={14} />
+        <AppIcon name="lock" size={16} />
         <span className="act-grant__title">Needs approval</span>
         <code className="act-grant__tool act-mono">{toolLabel(step.name)}</code>
         {restored && <span className="act-grant__note">Requested earlier</span>}
@@ -234,7 +234,7 @@ export function PermissionGrant({
 
       {destructive && (
         <div className="act-grant__warning">
-          <Icon name="triangle-alert" size={13} />
+          <AppIcon name="alert" size={16} />
           <span>Review carefully</span>
         </div>
       )}

@@ -98,7 +98,7 @@ DEFAULTS = {
     # multi-hop questions through a plan → parallel retrieve → verify loop.
     "agentic_rag": "auto",  # auto | off | always
     "agentic_rag_max_subqueries": 6,
-    "agentic_rag_max_rounds": 2,
+    "agentic_rag_max_rounds": 1,
     "context_token_budget": 8000,  # Maximum tokens assembled into LLM context
     "num_ctx": 16384,  # Ollama context window; must cover context_token_budget + prompt overhead
     "comparison_chunks_per_doc": 4,  # Chunks retrieved per document in comparison mode
@@ -112,6 +112,9 @@ DEFAULTS = {
     "rerank_opt_in": False,
     "rerank_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",  # small/fast CPU model
     "query_rewrite": True,  # LLM query rewriting at retrieval time
+    "ask_fast_deadline_ms": 220,  # FlashAsk lane deadline for Ask → Fast
+    "ask_speculate": True,  # Deeper retrieval racing the fast answer
+    "ask_speculate_grace_ms": 200,  # How long to wait for Deep before committing
     # Maximum time to wait for rewritten query variants. Local 7B/9B models
     # routinely need more than this; waiting longer made every query slower
     # without improving results, so the base variants win the race by default.

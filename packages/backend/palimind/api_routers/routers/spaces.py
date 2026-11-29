@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -49,6 +48,12 @@ async def create_space(req: Request):
     except Exception as exc:  # noqa: BLE001
         return {"error": f"Could not create the space: {exc}"}
 
+    try:
+        from palimind.ask.warm import schedule_warm
+
+        schedule_warm(Path(str(record["root"])))
+    except Exception:  # noqa: BLE001 - warming is optional
+        pass
     if bool(body.get("index", True)):
         # Index in the background so the dialog closes immediately.
         try:
@@ -140,6 +145,12 @@ async def activate_space(space_id: str):
         return {"error": str(exc)}
     if record is None:
         return {"error": "Space not found"}
+    try:
+        from palimind.ask.warm import schedule_warm
+
+        schedule_warm(Path(str(record["root"])))
+    except Exception:  # noqa: BLE001 - warming is optional
+        pass
     return {"status": "success", "space": record, "active_space_id": record["id"]}
 
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { isTerminal, type Passage, type ActivityState } from '../model';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 import { Highlight as MarkText } from '../primitives/Highlight';
 import { ActivityPanel } from '../shell/ActivityPanel';
 import type { ModeProps } from './DefaultMode';
@@ -22,7 +22,7 @@ function DocChip({ name, passages, terms }: { name: string; passages: Passage[];
   return (
     <div className="act-doc-chip-wrap">
       <button type="button" className="act-docchip" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="file-text" size={13} />
+        <AppIcon name="document" size={16} />
         <span className="act-docchip__name">{name}</span>
         <span className="act-chip act-tabular">{passages.length}</span>
       </button>

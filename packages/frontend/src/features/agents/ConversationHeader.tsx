@@ -13,8 +13,7 @@ import {
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
 import AgentAvatar from '../../components/AgentAvatar';
-import { PixelGlyph } from '../../components/pixel/PixelGlyph';
-import { pixelForStatus } from '../../components/pixel/pixelStatus';
+import { StatusMark } from '../../ui/StatusMark';
 import { botStateFor } from '../../bots/config';
 import SessionMenu from './SessionMenu';
 import type { AgentListItem, Channel, Team } from '../../types';
@@ -121,7 +120,7 @@ export default function ConversationHeader({
           <h1 className="ag-chat-head__name">{label}</h1>
           <p className="ag-chat-head__meta">
             {agent && (agent.running || (agent.active_runs || 0) > 0) && (
-              <PixelGlyph sprite={pixelForStatus('working')} cell={1.05} />
+              <StatusMark status="running" size={14} />
             )}
             {status}
           </p>

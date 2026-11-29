@@ -1,23 +1,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import {
-  AlertTriangle,
-  BookOpen,
-  Bot,
-  Folder,
-  FolderKanban,
-  FolderPlus,
-  MessageSquare,
-  Crosshair,
-  Network,
-  Package,
-  Pin,
-  Plus,
-  RefreshCw,
-  type LucideIcon,
-} from "lucide-react";
 import { useApp } from "../AppContext";
 import { api } from "../api";
 import FileTreeView from "./FileTreeView";
+import { AppIcon, type AppIconName } from '../ui/AppIcon';
 import ContextMenu from "./ContextMenu";
 import { useCommandHandlers } from "../commands/useCommand";
 import { getCommand } from "../commands/catalog";
@@ -99,7 +84,7 @@ type SessionSummary = {
 interface NavItem {
   id: string;
   label: string;
-  icon: LucideIcon;
+  icon: AppIconName;
   active: boolean;
   shortcutId: string;
   onSelect: () => void;
@@ -419,7 +404,7 @@ export default function Sidebar() {
     {
       id: "chat",
       label: "Chat",
-      icon: MessageSquare,
+      icon: "chat",
       active: activeView === "chat",
       shortcutId: "nav.chat",
       onSelect: () => {
@@ -430,7 +415,7 @@ export default function Sidebar() {
     {
       id: "agents",
       label: "Agents",
-      icon: Bot,
+      icon: "bot",
       active: activeView === "agents",
       shortcutId: "nav.agents",
       onSelect: () => setActiveView("agents"),
@@ -438,7 +423,7 @@ export default function Sidebar() {
     {
       id: "computer-use",
       label: "Computer Use",
-      icon: Crosshair,
+      icon: "crosshair",
       active: false,
       shortcutId: "general.settings",
       onSelect: () => {
@@ -459,18 +444,18 @@ export default function Sidebar() {
     {
       id: "knowledge",
       label: "Knowledge",
-      icon: BookOpen,
+      icon: "book",
       active: activeView === "knowledge",
       shortcutId: "nav.knowledge",
       onSelect: () => {
         setActiveView("knowledge");
-        setChatMode("document");
+        setChatMode("ask");
       },
     },
     {
       id: "projects",
       label: "Projects",
-      icon: FolderKanban,
+      icon: "projects",
       active: activeView === "projects",
       shortcutId: "nav.projects",
       onSelect: () => setActiveView("projects"),
@@ -478,7 +463,7 @@ export default function Sidebar() {
     {
       id: "artifacts",
       label: "Artifacts",
-      icon: Package,
+      icon: "package",
       active: activeView === "artifacts",
       shortcutId: "nav.artifacts",
       onSelect: () => setActiveView("artifacts"),
@@ -580,13 +565,13 @@ export default function Sidebar() {
           aria-label="Create new chat"
           onClick={handleNewSession}
         >
-          <Plus size={14} />
+          <AppIcon name="plus" size={16} />
         </button>
       </div>
       {sessions.length === 0 ? (
         <EmptyState
           compact
-          icon={<MessageSquare size={18} />}
+          icon={<AppIcon name="chat" size={32} />}
           title="No chats yet"
         />
       ) : (
@@ -601,7 +586,7 @@ export default function Sidebar() {
               title={sess.name}
             >
               {sess.pinned && (
-                <Pin size={11} className="sb-row__icon" aria-label="Pinned" />
+                <AppIcon name="pin" size={16} className="sb-row__icon sb-row__icon--pinned" />
               )}
               <span className="sb-row__label">{sess.name}</span>
             </button>
@@ -622,7 +607,7 @@ export default function Sidebar() {
           aria-label="Create knowledge space"
           onClick={() => setCreateSpaceOpen(true)}
         >
-          <FolderPlus size={14} />
+          <AppIcon name="folder-plus" size={16} />
         </button>
       </div>
 
@@ -630,7 +615,7 @@ export default function Sidebar() {
         <SkeletonList rows={3} avatar={false} />
       ) : fieldsError ? (
         <div className="sb-error" role="alert">
-          <AlertTriangle size={13} aria-hidden="true" />
+          <AppIcon name="alert" size={16} />
           <span className="sb-error__text">Couldn't load knowledge bases</span>
           <button type="button" className="sb-error__retry" onClick={() => void fetchFields()}>
             Retry
@@ -639,7 +624,7 @@ export default function Sidebar() {
       ) : spaces.length === 0 && fields.length === 0 ? (
         <EmptyState
           compact
-          icon={<FolderPlus size={18} />}
+          icon={<AppIcon name="folder-plus" size={32} />}
           title="No knowledge spaces"
           description="Create a space anywhere — no folder required."
           action={
@@ -659,7 +644,7 @@ export default function Sidebar() {
               onClick={() => void handleSetActiveSpace(space)}
               onContextMenu={(e) => showSpaceMenu(e, space)}
             >
-              <Folder size={14} className="sb-row__icon" />
+              <AppIcon name="folder" size={16} className="sb-row__icon" />
               <span className="sb-row__label">{space.name}</span>
             </button>
           ))}
@@ -675,7 +660,7 @@ export default function Sidebar() {
               onClick={() => handleSetActive(path)}
               onContextMenu={(e) => showFieldMenu(e, path)}
             >
-              <Folder size={14} className="sb-row__icon" />
+              <AppIcon name="folder" size={16} className="sb-row__icon" />
               <span className="sb-row__label">{getFieldDisplayTitle(path)}</span>
             </button>
           ))}
@@ -688,7 +673,7 @@ export default function Sidebar() {
         style={{ display: activeField ? "flex" : "none" }}
         onClick={handleSync}
       >
-        <RefreshCw size={13} />
+        <AppIcon name="refresh" size={16} />
         <span>{syncText}</span>
       </button>
       <button
@@ -697,7 +682,7 @@ export default function Sidebar() {
         style={{ display: activeField ? "flex" : "none" }}
         onClick={handleOpenGraph}
       >
-        <Network size={13} />
+        <AppIcon name="network" size={16} />
         <span>Graph</span>
       </button>
     </div>
@@ -715,9 +700,9 @@ export default function Sidebar() {
               onClick={() => setActiveView(activeProjectId ? 'projects' : 'knowledge')}
             >
               {activeProjectId ? (
-                <FolderKanban size={16} aria-hidden="true" />
+                <AppIcon name="projects" size={16} />
               ) : (
-                <Folder size={16} aria-hidden="true" />
+                <AppIcon name="folder" size={16} />
               )}
               <span className="sb-workspace__text">
                 <span className="sb-workspace__label">
@@ -739,7 +724,6 @@ export default function Sidebar() {
       <nav className="sb-nav" aria-label="Workspace">
         {navItems.map((item) => {
           const shortcut = shortcutFor(item.shortcutId);
-          const Icon = item.icon;
           return (
             <button
               key={item.id}
@@ -755,7 +739,7 @@ export default function Sidebar() {
               }}
             >
               <span className="sb-nav-item__icon">
-                <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                <AppIcon name={item.icon} size={16} />
               </span>
               <span className="sb-nav-item__label sb-collapsible">{item.label}</span>
               {shortcut && (

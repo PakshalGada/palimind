@@ -1,15 +1,15 @@
 import { LiveTimer } from '../primitives/LiveTimer';
-import { PixelIcon } from '../../pixel/PixelIcon';
+import { Spinner } from '../../../ui/Spinner';
 
 /**
- * The optimistic preamble. Deliberately containerless: a pixel spark, one
- * status line and a timer. No dots, no halo, no card.
+ * The optimistic preamble. Deliberately containerless: a spinner, one status
+ * line and a timer. No halo and no card.
  */
 export function ThinkingIndicator({ startedAt }: { startedAt?: number }) {
   return (
     <div className="act-thinking act-thinking--live" role="status" aria-label="Thinking">
       <span className="act-thinking__glyph" aria-hidden="true">
-        <PixelIcon name="spark" size={16} state="busy" />
+        <Spinner size={16} decorative />
       </span>
       <span className="act-thinking__label">Thinking</span>
       {startedAt != null && (

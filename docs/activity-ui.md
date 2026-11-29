@@ -103,10 +103,10 @@ ships them natively.
 | `tool.approval` | `{ id, status: awaiting_approval \| running \| denied \| cancelled }` | `agent:waiting_for_human` (start) and `resolveApproval` (client decision) |
 | `plan.set` / `plan.step` | `{ steps[] }` / `{ id, status }` | `agent:plan` / `research_plan` / agent_progress |
 | `phase` | `{ phase: routing \| searching \| reading \| analyzing \| synthesizing \| writing }` | inferred from `progress`/tool names |
-| `expert.start` / `expert.delta` / `expert.end` | MoE expert lifecycle | `agent_progress` / `agent_thinking` |
+| `expert.start` / `expert.delta` / `expert.reset` / `expert.end` | MoE expert lifecycle (`task` from `agent_progress`) | `agent_progress`, `agent_thinking`, expert final answers (`agent:token` → `agent:output_delta`) |
 | `source.add` | `{ item: ResultItem }` | `sources`, `citation_map` |
 | `retrieval.result` | `{ passages: Passage[] }` | `citations`, `citation_map` |
-| `text.delta` | answer tokens | `agent:token` / `token` |
+| `text.delta` | answer tokens | `token` (including streamed synthesis) / `agent:token` (single-agent mode) |
 
 ### Derived fields (no UI scraping of raw payloads)
 

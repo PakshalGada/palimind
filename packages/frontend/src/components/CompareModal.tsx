@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Square, Swords, X } from 'lucide-react';
+import { Square, Swords, X } from 'lucide-react';
 import { api } from '../api';
 import { useApp } from '../AppContext';
 import { resolveScope } from '../lib/scope';
 import { Button, Select } from '../ui/primitives';
+import { Spinner } from '../ui/Spinner';
 import type { ModelItem } from '../types';
 import './CompareModal.css';
 
@@ -246,7 +247,7 @@ export default function CompareModal({ open, onClose }: { open: boolean; onClose
                   <p className="compare-column__text">{column.text}</p>
                 ) : busy ? (
                   <p className="compare-column__pending">
-                    <Loader2 size={14} className="compare-spin" /> waiting for {column.model || 'model'}…
+                    <Spinner size={16} decorative /> waiting for {column.model || 'model'}…
                   </p>
                 ) : (
                   <p className="compare-column__pending">Run a prompt to see the answer.</p>

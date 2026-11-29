@@ -19,7 +19,7 @@ export function routeChatSubMode(
 }
 
 export function routeLabel(mode: ChatSubMode): string {
-  if (mode === 'moe') return 'Council';
+  if (mode === 'moe') return 'Experts';
   if (mode === 'deep_research') return 'Deep Research';
   return 'Default';
 }

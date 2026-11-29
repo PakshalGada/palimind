@@ -3,8 +3,7 @@ import { ChevronDown, Clock, RefreshCw, RotateCcw } from 'lucide-react';
 import { api } from '../../../api';
 import { useApp } from '../../../AppContext';
 import AgentAvatar from '../../../components/AgentAvatar';
-import { PixelGlyph } from '../../../components/pixel/PixelGlyph';
-import { pixelForStatus } from '../../../components/pixel/pixelStatus';
+import { StatusMark } from '../../../ui/StatusMark';
 import { stepsFromTrace } from '../../../components/activity/adaptRun';
 import type { AgentListItem, RecentRun } from '../../../types';
 import './ActivityView.css';
@@ -170,9 +169,15 @@ export default function ActivityView({ agents }: { agents: AgentListItem[] }) {
                     onClick={() => setExpandedLane(open ? null : lane.id)}
                   >
                     <span className="ag-run-row__status">
-                      <PixelGlyph
-                        sprite={pixelForStatus(lane.status === 'running' ? 'working' : lane.error ? 'error' : 'idle')}
-                        cell={1.1}
+                      <StatusMark
+                        status={
+                          lane.status === 'running'
+                            ? 'running'
+                            : lane.error
+                              ? 'error'
+                              : 'idle'
+                        }
+                        size={14}
                       />
                     </span>
                     <span className="ag-run-row__agent">
@@ -237,15 +242,15 @@ export default function ActivityView({ agents }: { agents: AgentListItem[] }) {
                   onClick={() => setExpanded(open ? null : key)}
                 >
                   <span className={`ag-run-row__status is-${run.status}`}>
-                    <PixelGlyph
-                      sprite={pixelForStatus(
+                    <StatusMark
+                      status={
                         run.status === 'success'
                           ? 'success'
                           : run.status === 'running'
                             ? 'running'
-                            : 'error',
-                      )}
-                      cell={1.1}
+                            : 'error'
+                      }
+                      size={14}
                     />
                   </span>
                   <span className="ag-run-row__agent">

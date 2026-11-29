@@ -16,7 +16,7 @@ import ResponsiveSidebar from './components/layout/ResponsiveSidebar';
 import SidePanel from './components/layout/SidePanel';
 import { useCommandHandlers } from './commands/useCommand';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
-import { usePixelMotion } from './design/usePixelMotion';
+import { useMotion } from './design/useMotion';
 import { resolveScope } from './lib/scope';
 import { speech } from './utils/speech';
 import { getVoice, isAutoSpeakOn } from './utils/voicePrefs';
@@ -54,7 +54,7 @@ export default function App() {
   } = useApp();
 
   useKeyboardShortcuts({ overrides: shortcutOverrides, disabled: commandPaletteOpen });
-  usePixelMotion();
+  useMotion();
 
   // Deep links: #chat, #agents, #knowledge, #projects, #artifacts.
   // The view is reflected in the hash so a reload keeps context. Older
@@ -118,6 +118,12 @@ export default function App() {
     };
   }, []);
 
+  // Knowledge has its own two modes. A deep link or restored view may land
+  // there while chatMode is still "llm", so normalise it once per visit.
+  useEffect(() => {
+    if (activeView === 'knowledge' && chatMode === 'llm') setChatMode('ask');
+  }, [activeView, chatMode, setChatMode]);
+
   // App-level commands: navigation, view toggles and global modals.
   useCommandHandlers({
     'general.palette': () => setCommandPaletteOpen(true),
@@ -140,7 +146,7 @@ export default function App() {
     },
     'nav.knowledge': () => {
       setActiveView('knowledge');
-      setChatMode('document');
+      setChatMode('ask');
     },
     'nav.agents': () => setActiveView('agents'),
     'nav.projects': () => setActiveView('projects'),
@@ -149,7 +155,10 @@ export default function App() {
       window.dispatchEvent(new CustomEvent('palimind:open-graph'));
     },
     'nav.search': () => setCommandPaletteOpen(true),
-    'chat.toggle-mode': () => setChatMode(chatMode === 'llm' ? 'document' : 'llm'),
+    'chat.toggle-mode': () =>
+      setChatMode(
+        activeView === 'knowledge' ? (chatMode === 'do' ? 'ask' : 'do') : 'llm',
+      ),
     'agents.new': () => {
       window.dispatchEvent(new CustomEvent('palimind:new-agent'));
     },

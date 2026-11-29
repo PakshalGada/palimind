@@ -260,7 +260,7 @@ const composerHtml = renderToStaticMarkup(
     React.createElement(ComposerCaption),
   ),
 );
-check('composer caption', composerHtml, ['Needs approval', 'act-caption-line', 'pixel-icon']);
+check('composer caption', composerHtml, ['Needs approval', 'act-caption-line', 'lucide']);
 
 // 7. Phase spine renders three equal segments.
 const spineHtml = renderToStaticMarkup(React.createElement(PhaseSpine, { phase: 'reading' }));

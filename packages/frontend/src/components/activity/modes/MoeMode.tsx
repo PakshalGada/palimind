@@ -1,4 +1,5 @@
 import { isTerminal, type ActivityState, type Expert } from '../model';
+import { Spinner } from '../../../ui/Spinner';
 import { ActivityPanel } from '../shell/ActivityPanel';
 import type { ModeProps } from './DefaultMode';
 import { DefaultMode } from './DefaultMode';
@@ -36,6 +37,11 @@ function Lane({ expert }: { expert: Expert }) {
       <span className="act-expert__lane">
         <span className="act-expert__fill" />
       </span>
+      {expert.task && (
+        <span className="act-expert__task act-muted" title={expert.task}>
+          {expert.task}
+        </span>
+      )}
       {expert.snippet && (
         <details style={{ gridColumn: '1 / -1' }}>
           <summary className="act-muted" style={{ fontSize: 11, cursor: 'pointer' }}>
@@ -89,12 +95,26 @@ export function MoeMode({
   }
   const isCombining = combining(state);
   const terminal = isTerminal(state.status);
+  const isDispatching =
+    experts.length > 0 &&
+    !terminal &&
+    !isCombining &&
+    experts.some((expert) => expert.status === 'running');
 
   const bodyExtra = (
     <>
       <div className="act-expert-count act-muted act-tabular" aria-hidden="true">
         {experts.length} {experts.length === 1 ? 'expert' : 'experts'}
-        {isCombining && !terminal && <span className="act-expert-count__combining"> · Combining</span>}
+        {isDispatching && (
+          <span className="act-expert-count__combining">
+            <Spinner size={16} decorative /> · Working
+          </span>
+        )}
+        {isCombining && !terminal && (
+          <span className="act-expert-count__combining">
+            <Spinner size={16} decorative /> · Combining
+          </span>
+        )}
       </div>
       <div className="act-experts act-stagger">
         {experts.map((expert) => (

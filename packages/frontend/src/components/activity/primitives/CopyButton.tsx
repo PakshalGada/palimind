@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 
 export function CopyButton({
   value,
@@ -39,7 +39,7 @@ export function CopyButton({
       aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : label}
     >
-      <Icon name={copied ? 'check' : 'copy'} size={13} />
+      <AppIcon name={copied ? 'check' : 'copy'} size={16} />
     </button>
   );
 }

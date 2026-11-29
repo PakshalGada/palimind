@@ -296,7 +296,9 @@ def _get_cached_search_data(
 ) -> tuple[faiss.Index, dict[int, dict[str, Any]], set[int]] | None:
     path_str = str(root)
     if path_str in _global_search_cache:
-        return _global_search_cache[path_str]
+        cached = _global_search_cache.pop(path_str)
+        _global_search_cache[path_str] = cached
+        return cached
 
     if not _index_path(root).exists():
         return None
@@ -311,6 +313,10 @@ def _get_cached_search_data(
         return None
 
     removed = _load_removed(root)
+    # FAISS indexes are large. Keep a small LRU-ish set so warming or visiting
+    # many spaces cannot grow process memory without bound.
+    if len(_global_search_cache) >= 4:
+        _global_search_cache.pop(next(iter(_global_search_cache)), None)
     _global_search_cache[path_str] = (index, meta, removed)
     return index, meta, removed
 

@@ -5,8 +5,7 @@ import { getGreeting } from '../utils/greeting';
 import { api } from '../api';
 import { useBookmarks } from '../hooks/useBookmarks';
 import IndexingProgress from './IndexingProgress';
-import { PixelGlyph } from './pixel/PixelGlyph';
-import { PixelAssemble } from './pixel/PixelAssemble';
+import { AppIcon } from '../ui/AppIcon';
 import InputArea from './InputArea';
 import ArtifactAnswerBlock from './ArtifactAnswerBlock';
 import MessageAttachments from './chat/MessageAttachments';
@@ -155,7 +154,7 @@ export default function ChatArea() {
   const activityMode: ActivityMode =
     activeView === 'agents'
       ? 'agent'
-      : chatMode === 'document'
+      : chatMode === 'ask' || chatMode === 'do'
         ? 'document'
         : llmSubMode === 'moe'
           ? 'moe'
@@ -470,9 +469,7 @@ function ChatHero() {
   return (
     <div className="chat-hero">
       <span className="chat-hero__spark" aria-hidden="true">
-        <PixelAssemble>
-          <PixelGlyph sprite="spark" cell={3} />
-        </PixelAssemble>
+        <AppIcon name="spark" size={32} />
       </span>
       <h1 className="chat-hero-title">{greeting}</h1>
     </div>

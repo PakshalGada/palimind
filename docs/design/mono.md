@@ -8,9 +8,9 @@ the bug.
 
 ## 1. Direction
 
-**A monochrome instrument panel with an editorial soul and a tiny pixel
+**A monochrome instrument panel with an editorial soul and a consistent line
 heartbeat.** Black canvas, sharp white type, visible hairlines, compact
-controls, one small pixel moment per surface.
+controls, and one SVG icon family across the product.
 
 The app has four rules that override taste:
 
@@ -21,9 +21,8 @@ The app has four rules that override taste:
 3. **Emphasis is inversion.** White block on black (dark) or black block on
    white (light) is the strongest signal available. There is exactly one
    primary action per surface.
-4. **Pixel detail is a signature, not a theme.** Pixel art lives in motion and
-   iconography only. Geometry, surfaces and type stay rounded and editorial:
-   a square control is not "pixel", it is just boxy.
+4. **One icon family.** Product UI icons and loading spinners share a single
+   rounded 24px stroke language. No pixel art, no mixed stock icon sets.
 
 ### What content may keep
 
@@ -38,12 +37,11 @@ system state only.
 | Question | Decision | Why |
 |---|---|---|
 | Theme model | **Dual mono** — dark default, light is first-class | Already shipped in `ThemeProvider`; paper mode is not an inverted afterthought |
-| Pixel mascot | **Abstract pixel mark + glyphs**; no mascot | Keeps the chrome quiet |
-| Pixel font | **No** | Identity comes from graphics and motion; body copy stays Geist |
+| Icon family | **Lucide-style SVG** with a shared stroke and size scale | Consistent optical weight without a bespoke pixel grid |
+| Pixel theme | **Removed** | Icons and loading states should stay legible and product-grade |
 | Content colours | **Keep** | Respect user media |
 | Projects / Artifacts | **Promote to full views** (Phase 2) | The modal/panel split is the biggest IA problem |
 | Home view | **Removed** | Chat is the starting surface; no extra landing page |
-| Pixel placements | **Six recurring spots** — brand, working status, streaming caret, indexing meter, empty-state glyph, one-shot success stamp | Everything else is static |
 | No-colour rule | **Strict for chrome and system state** | Content is excepted, documented above |
 
 ---
@@ -141,7 +139,6 @@ instead of a 1px outline.
 --dur-4  240ms   drawers
 --ease-out       cubic-bezier(0.2, 0.8, 0.2, 1)
 --ease-in-out    cubic-bezier(0.45, 0, 0.2, 1)
---ease-pixel     steps(4, end)
 ```
 
 `--ease-spring` and `--ease-entrance` are deprecated aliases that resolve to
@@ -189,57 +186,38 @@ The **last** occurrence must be the Geist stack.
 
 | Status | Glyph | Treatment |
 |---|---|---|
-| idle | hollow square | muted text |
-| working | 2×2 pixel checker (`PixelLoader`) | ink + animated pixel |
+| idle | hollow circle | muted text |
+| working | SVG spinner (`Spinner`) | ink + smooth rotation |
 | waiting | outlined diamond | dotted 1px rule + slow blink |
 | paused | two bars | 50% opacity |
-| scheduled | corner tick | static mono label |
-| error | pixel cross | strong 1px rule + explicit label |
-| success | pixel check | static / one-shot stamp |
+| scheduled | clock | static mono label |
+| error | X mark | strong 1px rule + explicit label |
+| success | check mark | static |
 
 A status is always **glyph + label**. Colour alone never carries meaning.
 
 ---
 
-## 7. Pixel layer
+## 7. Icon and loading layer
 
-`packages/frontend/src/components/pixel/`
+`packages/frontend/src/ui/`
 
 | Component | Role |
 |---|---|
-| `PixelGlyph` | static 8×8 SVG sprite from a string map |
-| `PixelLoader` | 4-frame corner-walk, `steps(1)`, 800ms |
-| `PixelMeter` | 8-cell progress / indexing meter |
-| `PixelCaret` | streaming cursor, `steps(2)`, 1s |
-| `PixelStamp` | one-shot check/cross, 240ms |
-| `pixel.css` | timing, pause conditions, dither field |
+| `AppIcon` | semantic name → Lucide SVG, 1.75 stroke, 16/32px |
+| `Spinner` | 24px SVG arc, 900ms linear rotation |
+| `StatusMark` | one SVG mark per status |
+| `StreamCaret` | blinking text caret for streaming copy |
+| `ProgressBar` | standard rounded progress bar |
 
-Rules enforced in `pixel.css`:
+Rules:
 
-- `shapeRendering="crispEdges"`, integer coordinates, merged horizontal runs.
-- `currentColor` only.
-- Loops pause when the tab is hidden (`html[data-pixel-paused="true"]`).
-- `prefers-reduced-motion` and `html[data-pixel-accents="off"]` resolve to a
-  static frame, never a blank space.
-- No layout shift: every glyph has intrinsic width/height.
-
-**Where pixel detail is allowed (v2):**
-
-| Allowed | Role |
-|---|---|
-| Brand mark + boot assemble | icon / one-shot |
-| `PixelLoader` | live status animation |
-| `PixelCaret` | streaming animation |
-| `PixelTicker` | thinking animation |
-| `PixelSweep` | indexing animation |
-| `PixelBurst` / `PixelStamp` | one-shot acknowledgement |
-| Status glyphs | icons |
-| Empty-state glyph | icon |
-| `PixelMeter` | animated progress indicator |
-
-**Retired:** `pixel-dither` textures, pixel nav ticks, square switches, square
-send buttons, 2px tags and any pixel-shaped control. The guard fails on
-`pixel-dither`.
+- One stroke width and one size scale across product icons.
+- Icons are decorative unless they are the only label on a control.
+- Spinners are frozen by `prefers-reduced-motion` and the explicit Reduced
+  motion setting.
+- No pixel fonts, pixel glyphs, dot-matrix loaders or pixel-shaped controls.
+- Third-party brand marks and source favicons keep their official SVGs.
 
 ---
 
@@ -264,28 +242,28 @@ mobile sidebar scrim, and gradients in strict files.
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Audit, decisions, guard, tokens frozen | **done** |
-| 1 | Tokens, type, base, primitives, pixel layer | **done** |
+| 1 | Tokens, type, base, primitives, SVG icon layer | **done** |
 | 2 | Shell, top bar, navigation, view state | **done** |
 | 3 | Chat surface, composer, empty state | **done** |
 | 4 | Agents suite | **done** (reskin + suite tabs) |
 | 5 | Knowledge, Projects, Artifacts | **done** (promoted to views) |
 | 6 | Overlays + settings appearance | **done** |
 | 7 | Polish, responsive, a11y, strict guard | **done** |
-| v2 | De-boxing, single CommandBar, expanded pixel motion | **done** |
+| v2 | De-boxing, single CommandBar, unified SVG icons | **done** |
 
 ### What changed in Phases 2–7
 
 - `AppView` is now `chat | agents | knowledge | projects | artifacts`.
   Projects and Artifacts are routed views, not modals.
-- `AppLayout` gained a persistent 48px top bar (`AppTopBar`) with the pixel
-  brand mark, breadcrumb, live status, command palette trigger, inbox and theme.
+- `AppLayout` gained a persistent 48px top bar (`AppTopBar`) with the brand
+  mark, breadcrumb, live status, command palette trigger, inbox and theme.
 - `SurfaceHeader` is the compact content header used by Projects, Artifacts and
   Knowledge. Chat uses its own editorial greeting.
 - Hash deep links (`#chat`, `#projects`, …) so a reload keeps context.
 - Chat: inverted user turns, 760px reading column, solid bordered composer,
-  pixel-caret streaming, dither + prompt rows in the empty state, slim chat head.
-- Settings gained **Appearance → Motion & pixel accents** (system / full /
-  reduced motion, accents on/off), stored per device.
+  streaming caret, prompt rows in the empty state, slim chat head.
+- Settings gained **Appearance → Motion** (system / full / reduced motion),
+  stored per device.
 - Overlays are solid paper: no blur outside the palette and mobile scrim, dialogs
   at radius 8 with a hard overlay shadow.
 
@@ -298,8 +276,9 @@ mobile sidebar scrim, and gradients in strict files.
   page, no background or rule.
 - **De-boxed kit:** 4/8/10/12/16/20 radii, soft fills instead of resting
   outlines, pill switch, underline tabs, soft segmented control, circular send.
-- **Pixel motion kit grew:** `PixelTicker`, `PixelSweep`, `PixelBurst`,
-  `PixelAssemble`, `useOneShot`. Dither textures and pixel nav ticks are gone.
+- **SVG icon layer:** `AppIcon`, `Spinner`, `StatusMark`, `StreamCaret` and
+  `ProgressBar` replace the pixel glyph, loader and meter family. Third-party
+  brand marks keep their official SVGs.
 - The command palette anchors under the bar instead of floating mid-screen.
 
 ### Current inventory (after Phase 7)
@@ -310,8 +289,8 @@ CSS lines                         16,276
 Chromatic hex values remaining    0
 Files using backdrop-filter       2  (command palette + mobile sidebar)
 Legacy literals tracked           0
-Pixel motion components           9  (glyph, loader, meter, caret, stamp,
-                                    ticker, sweep, burst, assemble)
+SVG icon/loading components       5  (AppIcon, Spinner, StatusMark,
+                                    StreamCaret, ProgressBar)
 ```
 
 The literal counters in `audit:mono` still include token references

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ToolStep } from '../model';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 import { parseOutput } from '../toolOutput';
 
 const LIMIT = 60;
@@ -56,7 +56,7 @@ export default function TreeBody({ step }: { step: ToolStep }) {
       <div className="act-tree">
         {visible.map((entry, index) => (
           <div key={`${entry.path}-${index}`} className="act-tree__row" style={{ paddingInlineStart: entry.depth * 10 }}>
-            <Icon name={entry.dir ? 'folder-open' : 'file'} size={13} />
+            <AppIcon name={entry.dir ? 'folder' : 'file'} size={16} />
             <span>{entry.path}</span>
           </div>
         ))}

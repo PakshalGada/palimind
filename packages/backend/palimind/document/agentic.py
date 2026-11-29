@@ -206,8 +206,14 @@ def plan_subqueries(
     ollama_url: str = "",
     max_subqueries: int = 6,
     usage_cb: Callable[[dict], None] | None = None,
+    timeout: float = 8.0,
 ) -> dict[str, Any]:
-    """Ask a small model for 2–6 self-contained searches; never fail hard."""
+    """Ask a small model for 2–6 self-contained searches; never fail hard.
+
+    ``timeout`` bounds the planner call on the interactive path. A slow local
+    model must not delay every Ask turn; the heuristic split is good enough to
+    keep retrieval moving.
+    """
     fallback = heuristic_subqueries(query, max_subqueries)
     if not model or not ollama_url:
         return {"subqueries": fallback, "source": "heuristic", "reasoning": ""}
@@ -231,7 +237,7 @@ def plan_subqueries(
             format="json",
             temperature=0.1,
             num_predict=220,
-            read_timeout=45.0,
+            read_timeout=timeout,
             error_prefix="[agentic planner",
         )
     except Exception as e:  # noqa: BLE001 - planning is best-effort
@@ -516,17 +522,47 @@ def agentic_retrieve(
     usage_cb: Callable[[dict], None] | None = None,
 ) -> dict[str, Any]:
     """Plan → parallel retrieve → exact lookup → verify (→ repeat) → context."""
-    plan = plan_subqueries(
-        query,
-        model=planner_model,
-        ollama_url=getattr(engine, "ollama_url", ""),
-        max_subqueries=max_subqueries,
-        usage_cb=usage_cb,
-    )
+    # Start the original-query retrieval immediately and plan in parallel: the
+    # planner is a full model call, and there is no reason to make the user wait
+    # for it before the first search runs. This is the main Ask latency win.
+    original = _clean_query(query)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        plan_future = pool.submit(
+            plan_subqueries,
+            query,
+            model=planner_model,
+            ollama_url=getattr(engine, "ollama_url", ""),
+            max_subqueries=max_subqueries,
+            usage_cb=usage_cb,
+        )
+        base_future = pool.submit(
+            engine.retrieve_context,
+            query,
+            limit=limit,
+            files_filter=files_filter,
+        )
+        try:
+            plan = plan_future.result()
+        except Exception as exc:  # noqa: BLE001 - planning is best-effort
+            logger.debug(f"Agentic planning failed: {exc}")
+            plan = {
+                "subqueries": heuristic_subqueries(query, max_subqueries),
+                "source": "heuristic",
+                "reasoning": "",
+            }
+        try:
+            base_context = base_future.result()
+        except Exception as exc:  # noqa: BLE001 - the planned lanes can still work
+            logger.debug(f"Agentic base retrieval failed: {exc}")
+            base_context = None
+
     subqueries: list[str] = list(plan.get("subqueries") or [query])
     seen_queries = {q.lower() for q in subqueries}
-
-    contexts = _run_queries(engine, subqueries, limit=limit, files_filter=files_filter)
+    contexts = [base_context] if base_context is not None else []
+    remaining = subqueries
+    if base_context is not None and original:
+        remaining = [q for q in subqueries if q.strip().lower() != original.lower()]
+    contexts.extend(_run_queries(engine, remaining, limit=limit, files_filter=files_filter))
     exact = _exact_lookup(engine.root, query, files_filter)
     merged = merge_contexts(
         engine.root,

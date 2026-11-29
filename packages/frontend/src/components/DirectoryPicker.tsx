@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { DirItem } from '../types';
 import { useApp } from '../AppContext';
 import { Dialog, EmptyState, IconButton, SkeletonList } from '../ui/primitives';
-import { PixelGlyph } from './pixel/PixelGlyph';
+import { AppIcon } from '../ui/AppIcon';
 
 /**
  * Folder picker built on the shared Dialog primitive: portal, focus trap,
@@ -125,7 +125,7 @@ export default function DirectoryPicker() {
           ) : error ? (
             <EmptyState
               compact
-              glyph={<PixelGlyph sprite="cross" cell={2} />}
+              glyph={<AppIcon name="cross" size={32} />}
               title="Couldn't read this folder"
               description={error}
               action={
@@ -137,7 +137,7 @@ export default function DirectoryPicker() {
           ) : items.length === 0 ? (
             <EmptyState
               compact
-              glyph={<PixelGlyph sprite="folder" cell={2} />}
+              glyph={<AppIcon name="folder" size={32} />}
               title="This folder is empty"
               description="Pick this folder, or go up and choose another one."
             />
@@ -156,12 +156,12 @@ export default function DirectoryPicker() {
                 onDoubleClick={() => item.type === 'directory' && void loadPath(item.path)}
               >
                 <span className="dir-item-icon">
-                  <PixelGlyph sprite={item.type === 'directory' ? 'folder' : 'terminal'} cell={1.6} />
+                  <AppIcon name={item.type === 'directory' ? 'folder' : 'terminal'} size={16} />
                 </span>
                 <span className="dir-item-name">{item.name}</span>
                 {item.path === selectedPath && (
                   <span className="dir-item-check" aria-label="Selected">
-                    <PixelGlyph sprite="check" cell={1.4} />
+                    <AppIcon name="check" size={16} />
                   </span>
                 )}
               </button>
@@ -172,7 +172,7 @@ export default function DirectoryPicker() {
         <div className="dir-picker-selection" title={selectedPath || undefined}>
           {selectedPath ? (
             <>
-              <PixelGlyph sprite="check" cell={1.3} />
+              <AppIcon name="check" size={16} />
               <span>{selectedPath}</span>
             </>
           ) : (

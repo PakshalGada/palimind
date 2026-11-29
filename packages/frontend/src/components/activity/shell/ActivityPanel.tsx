@@ -10,9 +10,8 @@ import {
 import { api } from '../../../api';
 import { captionFor } from '../caption';
 import { useActivitySettings, useMediaQuery } from '../hooks';
-import { PixelIcon } from '../../pixel/PixelIcon';
-import type { PixelSprite } from '../../pixel/sprites';
-import { Icon } from '../icons';
+import { AppIcon, type AppIconName } from '../../../ui/AppIcon';
+import { Spinner } from '../../../ui/Spinner';
 import { Kbd } from '../primitives/Kbd';
 import { LiveTimer } from '../primitives/LiveTimer';
 import { SourceStack } from '../primitives/SourceStack';
@@ -27,7 +26,7 @@ import { PhaseSpine } from './PhaseSpine';
 import type { GrantDecision } from './PermissionGrant';
 import type { ActivityAgentAvatar } from '../../../AppContext';
 
-const TOOL_PIXEL: Record<string, PixelSprite> = {
+const TOOL_PIXEL: Record<string, AppIconName> = {
   search: 'search',
   page: 'book',
   feed: 'graph',
@@ -150,21 +149,22 @@ function TodoChecklist({
                         : 'queued'
                 }`}
               >
-                <Icon
-                  name={
-                    step.status === 'done'
-                      ? 'check'
-                      : step.status === 'error'
-                        ? 'x'
-                        : step.status === 'running'
-                          ? 'loader-2'
+                {step.status === 'running' ? (
+                  <Spinner size={16} decorative />
+                ) : (
+                  <AppIcon
+                    name={
+                      step.status === 'done'
+                        ? 'check'
+                        : step.status === 'error'
+                          ? 'cross'
                           : canEdit
-                            ? 'square'
-                            : 'circle'
-                  }
-                  size={13}
-                  className={step.status === 'running' ? 'act-spin' : ''}
-                />
+                            ? 'edit'
+                            : 'dot'
+                    }
+                    size={16}
+                  />
+                )}
               </span>
             </button>
             <span>{step.label}</span>
@@ -233,7 +233,7 @@ function QuestionCard({
   return (
     <div className="act-question" role="group" aria-label="Agent question">
       <div className="act-question__head">
-        <Icon name="message-circle" size={14} />
+        <AppIcon name="chat" size={16} />
         <span>Agent needs your input</span>
       </div>
       <p className="act-question__text">{question.text}</p>
@@ -444,7 +444,7 @@ export function ActivityPanel({
             <StatusIcon status={nodeStatus} size={13} />
             <span className="act-caption__text">
               {caption.kind === 'failed' && (
-                <Icon name="triangle-alert" size={12} className="act-caption__error-icon" />
+                <AppIcon name="alert" size={16} className="act-caption__error-icon" />
               )}
               <span className="act-caption__label">
                 {captionLive ? (
@@ -462,10 +462,9 @@ export function ActivityPanel({
             <span className="act-caption__strip" aria-hidden="true">
               {tools.slice(0, 3).map((name) => (
                 <span key={name} className="act-caption__toolicon">
-                  <PixelIcon
+                  <AppIcon
                     name={TOOL_PIXEL[getToolDefinition(name).family] ?? 'spark'}
                     size={16}
-                    state="idle"
                   />
                 </span>
               ))}
@@ -488,7 +487,7 @@ export function ActivityPanel({
               </span>
             )}
             <span className="act-chevron" data-open={open} aria-hidden="true">
-              <Icon name="chevron-right" size={14} />
+              <AppIcon name="chevron-right" size={16} />
             </span>
           </button>
 
@@ -503,7 +502,7 @@ export function ActivityPanel({
               aria-label="Activity options"
               onClick={() => setMenuOpen((value) => !value)}
             >
-              <Icon name="more-horizontal" size={15} />
+              <AppIcon name="more" size={16} />
             </button>
             {menuOpen && (
               <div role="menu" id={menuId} className="act-menu">
@@ -527,7 +526,7 @@ export function ActivityPanel({
                     }}
                   >
                     <span className="act-menu__check">
-                      {settings.collapse === value && <Icon name="check" size={12} />}
+                      {settings.collapse === value && <AppIcon name="check" size={16} />}
                     </span>
                     {label}
                   </button>
@@ -593,7 +592,7 @@ export function ActivityPanel({
               )}
               {state.mode === 'agent' && state.question?.status === 'answered' && (
                 <div className="act-question act-question--settled">
-                  <Icon name="check" size={13} />
+                  <AppIcon name="check" size={16} />
                   <span>{state.question.text}</span>
                   {state.question.answer && <strong>{state.question.answer}</strong>}
                 </div>

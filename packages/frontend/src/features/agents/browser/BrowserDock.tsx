@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Globe2,
-  Loader2,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../../api';
 import { useApp } from '../../../AppContext';
+import { Spinner } from '../../../ui/Spinner';
 import type { BrowserTab } from '../../../types';
 import { useBrowserSession } from './useBrowserSession';
 import { normalizeAddress, toPagePoint } from './coordinates';
@@ -497,7 +497,7 @@ export default function BrowserDock({
             )}
             {(frameLoading || busy) && frameFailed === false && (
               <div className="ag-browser__loading" role="status" aria-label="Loading page">
-                <Loader2 size={14} className="spin" />
+                <Spinner size={16} decorative />
               </div>
             )}
             {!human && (

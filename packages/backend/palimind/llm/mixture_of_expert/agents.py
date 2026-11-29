@@ -612,6 +612,8 @@ def run_agent(
     approval_provider: Callable[[dict], dict] | None = None,
     session_id: str = "",
     briefing: str = "",
+    history_context: str = "",
+    attachment_context: str = "",
     usage_cb: Callable[[dict], None] | None = None,
     token_stream: bool = False,
     reflect: bool = False,
@@ -644,6 +646,9 @@ def run_agent(
     - ``briefing``: shared pre-searched context injected into the task
       prompt so every agent starts with the same findings (no duplicate
       turn-0 web searches).
+    - ``history_context`` / ``attachment_context``: recent chat turns and
+      extracted attachment text, so follow-ups and uploaded files remain in
+      scope for every expert.
     - ``usage_cb``: invoked once with accumulated token counts.
     - ``token_stream``: when True and ``event_cb`` is set, stream the final
       answer live from the model as ``agent:token`` events (with a ``reset``
@@ -751,7 +756,14 @@ Be concise and effective."""
         {"role": "system", "content": system_prompt},
         {
             "role": "user",
-            "content": build_agent_prompt(agent_id, sub_task, worker_model, briefing=briefing),
+            "content": build_agent_prompt(
+                agent_id,
+                sub_task,
+                worker_model,
+                briefing=briefing,
+                history_context=history_context,
+                attachment_context=attachment_context,
+            ),
         },
     ]
     live: list[dict] = []

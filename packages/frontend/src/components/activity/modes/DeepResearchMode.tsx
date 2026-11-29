@@ -6,7 +6,8 @@ import {
   type ActivityState,
   type PlanStep,
 } from '../model';
-import { Icon, type IconName } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
+import { Spinner } from '../../../ui/Spinner';
 import { StatusIcon } from '../primitives/StatusIcon';
 import { RunTimeline } from '../shell/RunTimeline';
 import { ActivityPanel } from '../shell/ActivityPanel';
@@ -28,8 +29,6 @@ function phaseIndex(state: ActivityState): number {
 }
 
 function PlanIcon({ status }: { status: PlanStep['status'] }) {
-  const name: IconName =
-    status === 'running' ? 'loader-2' : status === 'done' ? 'check' : status === 'error' ? 'x' : 'circle';
   const data =
     status === 'done'
       ? 'success'
@@ -40,7 +39,14 @@ function PlanIcon({ status }: { status: PlanStep['status'] }) {
           : 'queued';
   return (
     <span className={`act-status act-status--${data}`}>
-      <Icon name={name} size={13} className={status === 'running' ? 'act-spin' : ''} />
+      {status === 'running' ? (
+        <Spinner size={16} decorative />
+      ) : (
+        <AppIcon
+          name={status === 'done' ? 'check' : status === 'error' ? 'cross' : 'dot'}
+          size={16}
+        />
+      )}
     </span>
   );
 }
@@ -138,7 +144,7 @@ export function DeepResearchMode({
                   : ''
             }`.trim()}
           >
-            <Icon name={phaseIndexValue < index ? 'check' : 'circle'} size={10} />
+            <AppIcon name={phaseIndexValue < index ? 'check' : 'dot'} size={14} />
             {phase.label}
           </span>
         ))}

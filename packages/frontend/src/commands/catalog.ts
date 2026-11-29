@@ -123,11 +123,11 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     id: 'chat.toggle-mode',
-    title: 'Toggle Document / LLM Mode',
-    category: 'Chat',
+    title: 'Toggle Ask / Do Mode',
+    category: 'View',
     icon: 'layers',
-    description: 'Switch between knowledge-base answers and direct chat',
-    keywords: ['rag', 'knowledge', 'document', 'llm'],
+    description: 'Switch between cited answers and building a deliverable from the space',
+    keywords: ['rag', 'knowledge', 'ask', 'do', 'notes', 'deck'],
   },
 
   // ── Navigation ──────────────────────────────────────────────────────

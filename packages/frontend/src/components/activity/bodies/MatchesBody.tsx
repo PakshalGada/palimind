@@ -1,5 +1,5 @@
 import type { ToolStep } from '../model';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 import { Highlight } from '../primitives/Highlight';
 import { parseOutput } from '../toolOutput';
 
@@ -66,7 +66,7 @@ export default function MatchesBody({ step }: { step: ToolStep }) {
       {[...groups.entries()].map(([file, group]) => (
         <div key={file} style={{ marginBottom: 8 }}>
           <div className="act-section-title">
-            <Icon name="file" size={12} />
+            <AppIcon name="file" size={16} />
             <span>{file}</span>
             <span className="act-tabular">{group.length}</span>
           </div>

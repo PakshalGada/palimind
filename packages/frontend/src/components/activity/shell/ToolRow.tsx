@@ -2,7 +2,6 @@ import { memo, useState } from 'react';
 import type { ToolStep } from '../model';
 import { formatToolDuration } from '../model';
 import { useStep } from '../hooks';
-import { Icon } from '../icons';
 import { maskSecrets } from '../grant';
 import { Disclosure } from '../primitives/Disclosure';
 import { CopyButton } from '../primitives/CopyButton';
@@ -14,11 +13,10 @@ import { normalizePassages, normalizeResults, textOf } from '../toolOutput';
 import { getToolDefinition, previewForTool, toolDisplayName } from '../toolRegistry';
 import { ToolBody } from '../bodies/ToolBody';
 import { PermissionGrant, type GrantDecision } from './PermissionGrant';
-import { PixelIcon } from '../../pixel/PixelIcon';
-import type { PixelSprite } from '../../pixel/sprites';
+import { AppIcon, type AppIconName } from '../../../ui/AppIcon';
 import type { ToolFamily } from '../model';
 
-const FAMILY_PIXEL: Record<ToolFamily, PixelSprite> = {
+const FAMILY_PIXEL: Record<ToolFamily, AppIconName> = {
   search: 'search',
   page: 'book',
   feed: 'graph',
@@ -113,10 +111,9 @@ export const ToolRow = memo(function ToolRow({
           <>
             <StatusIcon status={step.status} animate={step.status !== 'running' || shimmer} />
             <span className="act-row__toolicon">
-              <PixelIcon
+              <AppIcon
                 name={FAMILY_PIXEL[definition.family] ?? 'spark'}
                 size={16}
-                state={running ? 'busy' : step.status === 'success' ? 'done' : 'idle'}
               />
             </span>
             <span className="act-row__label">
@@ -147,7 +144,7 @@ export const ToolRow = memo(function ToolRow({
                 <span className="act-chip act-tabular">{duration}</span>
               )}
               <span className="act-chevron" data-open={open} aria-hidden="true">
-                <Icon name="chevron-right" size={14} />
+                <AppIcon name="chevron-right" size={16} />
               </span>
             </span>
           </>
@@ -173,7 +170,7 @@ export const ToolRow = memo(function ToolRow({
         )}
         {step.status === 'success' && !step.approval && store.isAllowedForRun(step.name) && (
           <div className="act-grant__resolved act-grant__resolved--soft">
-            <Icon name="check" size={13} /> Allowed for this run
+            <AppIcon name="check" size={16} /> Allowed for this run
           </div>
         )}
         {(step.status === 'denied' || step.status === 'cancelled') && (
@@ -186,7 +183,7 @@ export const ToolRow = memo(function ToolRow({
           step.status !== 'denied' &&
           step.status !== 'cancelled' && (
             <div className="act-grant__resolved">
-              <Icon name="check" size={13} /> Allowed
+              <AppIcon name="check" size={16} /> Allowed
             </div>
           )}
         {step.args != null && (

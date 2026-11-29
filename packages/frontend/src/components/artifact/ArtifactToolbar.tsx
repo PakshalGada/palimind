@@ -15,6 +15,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { Popover } from '../../ui/primitives';
+import { Spinner } from '../../ui/Spinner';
 import {
   ARTIFACT_TYPE_LABEL,
   EXPORT_FORMAT_LABEL,
@@ -218,7 +219,9 @@ export default function ArtifactToolbar({
                     }}
                   >
                     <span className="artp-menu-label">{EXPORT_FORMAT_LABEL[format]}</span>
-                    {exporting === format && <span className="artp-spinner" />}
+                    {exporting === format && (
+                      <Spinner size={16} decorative />
+                    )}
                   </button>
                 ))}
               </div>

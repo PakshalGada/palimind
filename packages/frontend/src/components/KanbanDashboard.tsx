@@ -20,6 +20,7 @@ import {
   Send,
 } from 'lucide-react';
 import { useApp } from '../AppContext';
+import { Spinner } from '../ui/Spinner';
 import { api } from '../api';
 import { Button, Badge, Modal, TextInput, TextArea, Field, Picker, EmptyState } from '../ui/primitives';
 import type { KanbanTask, KanbanStatus, KanbanPriority, KanbanColumn } from '../types';
@@ -381,7 +382,7 @@ export default function KanbanDashboard({ embedded = false }: { embedded?: boole
                         </div>
                         {runningTaskId === task.id && (
                           <div className="kb-card-running">
-                            <span className="kb-spinner" /> Running…
+                            <Spinner size={16} decorative /> Running…
                           </div>
                         )}
                       </div>
@@ -679,7 +680,7 @@ export default function KanbanDashboard({ embedded = false }: { embedded?: boole
                   >
                     {runningTaskId === selectedTask.id ? (
                       <>
-                        <span className="kb-spinner" /> Running
+                        <Spinner size={16} decorative /> Running
                       </>
                     ) : (
                       <>

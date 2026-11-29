@@ -20,32 +20,12 @@
     align-items: center;
     vertical-align: middle;
 }
-.loading-spinner-svg {
-    animation: spin-loader 0.85s linear infinite;
-}
-.loading-spinner-track {
-    opacity: 0.18;
-    stroke: currentColor;
-}
-.loading-spinner-head {
-    stroke: var(--primary-color);
-    transform-origin: center;
-}
 .loading-spinner-text {
     font-size: var(--type-sm);
     font-weight: 550;
     letter-spacing: 0.2px;
     color: var(--text-muted);
     animation: pulse-text 1.8s ease-in-out infinite alternate !important;
-}
-
-@keyframes spin-loader {
-    0% {
-        transform: rotate(0deg);
-    }
-    100% {
-        transform: rotate(360deg);
-    }
 }
 
 @keyframes pulse-text {
@@ -57,10 +37,8 @@
     }
 }
 
-/* The spinner re-asserts its animation with !important (see base.css), so
-   reduced motion must be re-asserted here too. */
+/* The spinner is a standard SVG arc; the label keeps its original pulse. */
 @media (prefers-reduced-motion: reduce) {
-    .loading-spinner-svg,
     .loading-spinner-text {
         animation: none !important;
     }

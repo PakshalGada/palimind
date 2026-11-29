@@ -13,11 +13,11 @@ export default function LoadingSpinner({
   className = '',
   inline = false,
 }: LoadingSpinnerProps) {
-  const sizePixels = size === 'sm' ? 16 : size === 'lg' ? 32 : 22;
+  const sizePixels = size === 'sm' ? 16 : size === 'lg' ? 32 : 16;
 
   return (
     <div className={`loading-spinner-container size-${size} ${inline ? 'inline' : ''} ${className}`}>
-      <Thinking variant="trace" size={sizePixels} />
+      <Thinking variant="bars" size={sizePixels} />
       {text && <span className="loading-spinner-text">{text}</span>}
     </div>
   );

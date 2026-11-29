@@ -37,6 +37,38 @@ export interface SlashCommand {
   template?: string;
 }
 
+/** Deliverable commands offered by Knowledge → Do (not Chat). */
+export const DO_COMMANDS: readonly SlashCommand[] = [
+  {
+    id: 'do-notes',
+    command: '/notes',
+    label: 'Notes',
+    description: 'Cited notes built from this space and saved into it',
+    keywords: ['notes', 'summary', 'bullets'],
+  },
+  {
+    id: 'do-brief',
+    command: '/brief',
+    label: 'Brief',
+    description: 'A one-page briefing with evidence and open questions',
+    keywords: ['summary', 'one-pager', 'memo'],
+  },
+  {
+    id: 'do-timeline',
+    command: '/timeline',
+    label: 'Timeline',
+    description: 'A dated chronology table with source references',
+    keywords: ['dates', 'chronology', 'history'],
+  },
+  {
+    id: 'do-compare',
+    command: '/compare',
+    label: 'Comparison',
+    description: 'A comparison matrix plus where the sources disagree',
+    keywords: ['versus', 'matrix', 'contrast'],
+  },
+];
+
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   {
     id: 'doc',
@@ -191,6 +223,7 @@ export function leadingCommand(
 
 /** Short badge used by the command palette and the composer chip. */
 export function commandBadge(command: SlashCommand): string {
+  if (command.id.startsWith('do-')) return 'Do';
   if (command.promptId) return 'Prompt';
   if (command.artifact === 'word') return 'Word';
   if (command.artifact === 'pptx') return 'Deck';

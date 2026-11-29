@@ -270,11 +270,9 @@ html {
         scroll-behavior: auto !important;
     }
     /* Orb / spinner / pulse indicators rest entirely under reduced motion. */
-    .ui-spinner,
     .mic-btn,
     .send-btn,
-    .pulse-dot,
-    .loading-spinner-svg {
+    .pulse-dot {
         animation: none !important;
     }
 }
@@ -288,24 +286,6 @@ html[data-motion="reduced"] *::after {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
-}
-html[data-motion="reduced"] .ui-spinner,
-html[data-motion="reduced"] .pixel-caret {
-    animation: none !important;
-}
-html[data-motion="reduced"] .pixel-caret {
-    opacity: 1;
-}
-html[data-motion="reduced"] .pixel-loader__frame {
-    animation: none !important;
-    opacity: 0;
-}
-html[data-motion="reduced"] .pixel-loader__frame--0 {
-    opacity: 1;
-}
-html[data-motion="reduced"] .pixel-stamp,
-html[data-motion="reduced"] .pixel-meter.is-indeterminate .pixel-meter__cell {
-    animation: none !important;
 }
 
 /* ── responsive ────────────────────────────────────────────────────────── */

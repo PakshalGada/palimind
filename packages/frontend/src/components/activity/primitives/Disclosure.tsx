@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 
 export function Disclosure({
   summary,
@@ -36,7 +36,7 @@ export function Disclosure({
         {summary}
         {chevron && (
           <span className="act-chevron" data-open={open} aria-hidden="true">
-            <Icon name="chevron-right" size={14} />
+            <AppIcon name="chevron-right" size={16} />
           </span>
         )}
       </button>

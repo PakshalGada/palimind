@@ -441,6 +441,63 @@ def create_text_source(
         conn.close()
 
 
+def create_output_source(
+    root: Path,
+    data: bytes,
+    *,
+    title: str,
+    suffix: str,
+    tags: Any = None,
+    note: str = "",
+) -> dict:
+    """Save a generated binary deliverable (deck, document, export) as a source.
+
+    The file lives under ``sources/files`` so it shares the space's normal
+    document pipeline and can be re-indexed like any other attachment.
+    """
+    root = Path(root)
+    payload = data or b""
+    if not payload:
+        return {"error": "Nothing to save."}
+    try:
+        policy.check_quota(root, len(payload))
+    except policy.PolicyError as exc:
+        return {"error": str(exc)}
+    source_id = uuid.uuid4().hex[:12]
+    heading = (title or "Output").strip()[:120]
+    extension = suffix if suffix.startswith(".") else f".{suffix}"
+    slug = web_source.slug_for(heading, "")
+    rel = (
+        Path(_source_dir(root))
+        / "files"
+        / f"{slug}-{source_id[:8]}{extension.lower()}"
+    )
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+    saved_at = time.time()
+    conn = get_connection(root)
+    try:
+        saved = upsert_source(
+            conn,
+            {
+                "id": source_id,
+                "kind": "file",
+                "title": heading,
+                "file_path": str(rel),
+                "status": "ready",
+                "tags": _tags(tags),
+                "note": note or "",
+                "fetched_at": saved_at,
+                "created_at": saved_at,
+                "updated_at": saved_at,
+            },
+        )
+        return _public(saved)
+    finally:
+        conn.close()
+
+
 # ── CRUD ─────────────────────────────────────────────────────────────────────
 
 

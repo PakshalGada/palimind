@@ -1843,6 +1843,17 @@ button.act-chip--action:hover {
     transform: scaleX(1);
 }
 
+.act-expert__task {
+    grid-column: 2 / -1;
+    margin: -2px 0 2px;
+    color: var(--act-muted);
+    font-size: var(--type-2xs);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .act-expert__live {
     grid-column: 2 / -1;
     margin: 0 0 4px;
@@ -2020,6 +2031,10 @@ button.act-chip--action:hover {
 }
 
 .act-expert-count__combining {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 4px;
     color: var(--act-secondary);
 }
 
@@ -2136,7 +2151,7 @@ button.act-chip--action:hover {
     min-width: 0;
 }
 
-/* ── pixel polish for tool calls ─────────────────────────────────────────── */
+/* ── tool call polish ───────────────────────────────────────────────────── */
 .act-row {
   animation: act-row-in 180ms var(--ease-out) both;
 }
@@ -2264,7 +2279,7 @@ html[data-motion="reduced"] .act-row { animation: none !important; }
     color: var(--act-text);
 }
 
-/* Tool rows: pixel family icon + stepped live ticker */
+/* Tool rows: family icon + live spinner */
 .act-row__toolicon {
     width: 18px;
     height: 18px;
@@ -2281,7 +2296,7 @@ html[data-motion="reduced"] .act-row { animation: none !important; }
 .act-row__head:hover .act-row__ticker {
     color: var(--act-text);
 }
-.act-caption__toolicon .pixel-icon {
+.act-caption__toolicon svg {
     display: inline-flex;
 }
 

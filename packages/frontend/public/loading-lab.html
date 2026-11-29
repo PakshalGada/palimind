@@ -1,0 +1,2058 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Loading Lab · Palimind</title>
+<style>
+  /* =====================================================================
+     Palimind Loading Lab — standalone preview.
+     One grammar, six rhythms. Monochrome ink, one accent, steps() motion.
+     Base styles are the settled state so reduced motion still reads.
+     ===================================================================== */
+
+  @font-face {
+    font-family: "IBM Plex Mono";
+    src: url("./fonts/IBMPlexMono-400.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("./fonts/SpaceGrotesk-var.woff2") format("woff2");
+    font-weight: 300 700;
+    font-display: swap;
+  }
+
+  :root {
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+    --bg: #050505;
+    --panel: #0d0d0d;
+    --panel-2: #090909;
+    --line: #232323;
+    --line-2: #363636;
+    --line-subtle: #191919;
+    --ink: #f2f2f2;
+    --ink-2: #b3b3b3;
+    --ink-3: #7a7a7a;
+    --accent: #ffffff;
+    --accent-ink: #050505;
+    --wash: rgba(255, 255, 255, 0.06);
+    --wash-strong: rgba(255, 255, 255, 0.16);
+
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
+  }
+
+  html.light {
+    --bg: #f3f3f1;
+    --panel: #ffffff;
+    --panel-2: #fafaf9;
+    --line: #e0e0de;
+    --line-2: #cbcbc8;
+    --line-subtle: #eaeae8;
+    --ink: #141414;
+    --ink-2: #555555;
+    --ink-3: #8a8a88;
+    --accent: #111111;
+    --accent-ink: #ffffff;
+    --wash: rgba(0, 0, 0, 0.055);
+    --wash-strong: rgba(0, 0, 0, 0.13);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    background-image: radial-gradient(70% 34% at 50% -4%, var(--wash), transparent 70%);
+    background-repeat: no-repeat;
+  }
+  ::selection { background: var(--accent); color: var(--accent-ink); }
+
+  .wrap { width: min(1180px, calc(100% - 40px)); margin: 0 auto; }
+
+  /* ── header ─────────────────────────────────────────────────────────── */
+  .top { padding: 56px 0 28px; }
+  .kicker {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em;
+    text-transform: uppercase; color: var(--ink-3);
+  }
+  .kicker i { width: 6px; height: 6px; background: var(--accent); animation: a1blink 1.1s steps(2, jump-none) infinite; }
+  .kicker span { color: var(--ink-2); }
+  h1 {
+    margin: 16px 0 0; font-family: var(--display); font-weight: 500;
+    font-size: clamp(34px, 5.2vw, 56px); line-height: 1.02; letter-spacing: -0.035em;
+    max-width: 15ch;
+  }
+  .lede { margin: 18px 0 0; max-width: 66ch; color: var(--ink-2); font-size: 15px; line-height: 1.65; }
+  .lede b { color: var(--ink); font-weight: 500; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; align-items: center; }
+  .ctl {
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px;
+    border: 1px solid var(--line-2); border-radius: 6px; background: transparent;
+    color: var(--ink-2); font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em;
+    text-transform: uppercase; cursor: pointer; transition: border-color 120ms var(--ease-out), color 120ms var(--ease-out);
+  }
+  .ctl:hover { border-color: var(--ink-3); color: var(--ink); }
+  .ctl[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .ctl kbd {
+    font-family: var(--mono); font-size: 9px; border: 1px solid currentColor; border-radius: 3px;
+    padding: 0 4px; opacity: 0.5; line-height: 14px;
+  }
+  .ctl--ghost { border-color: transparent; color: var(--ink-3); }
+  .ctl--ghost:hover { border-color: var(--line-2); }
+
+  /* ── principles ─────────────────────────────────────────────────────── */
+  .rules {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 0; margin: 34px 0 0; border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .rule { padding: 16px 18px 17px; border-left: 1px solid var(--line); }
+  .rule:first-child { border-left: 0; padding-left: 0; }
+  .rule__n { font-family: var(--mono); font-size: 9px; color: var(--ink-3); letter-spacing: 0.08em; }
+  .rule h2 { margin: 7px 0 4px; font-family: var(--display); font-size: 13px; font-weight: 500; letter-spacing: -0.01em; }
+  .rule p { margin: 0; color: var(--ink-3); font-size: 11.5px; line-height: 1.5; }
+
+  .pickline {
+    display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline;
+    margin: 22px 0 0; padding: 13px 15px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--panel);
+  }
+  .pickline span:first-child { font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+  .pickline p { margin: 0; color: var(--ink-2); font-size: 12px; }
+  .pickline b { color: var(--ink); font-weight: 500; }
+
+  /* ── nav ────────────────────────────────────────────────────────────── */
+  .nav {
+    position: sticky; top: 0; z-index: 20; margin-top: 30px;
+    background: color-mix(in oklab, var(--bg) 88%, transparent);
+    backdrop-filter: blur(14px); border-bottom: 1px solid var(--line);
+  }
+  .nav__in { display: flex; gap: 4px; overflow-x: auto; padding: 10px 0; scrollbar-width: none; }
+  .nav__in::-webkit-scrollbar { display: none; }
+  .nav a {
+    display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    padding: 5px 10px; border-radius: 5px; color: var(--ink-3);
+    text-decoration: none; font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em;
+    transition: color 120ms var(--ease-out), background 120ms var(--ease-out);
+  }
+  .nav a b { font-weight: 400; color: var(--ink-3); opacity: 0.55; }
+  .nav a:hover { color: var(--ink-2); background: var(--wash); }
+  .nav a.is-here { color: var(--ink); background: var(--wash); }
+  .nav a.is-here b { color: var(--accent); opacity: 1; }
+
+  /* ── sections ───────────────────────────────────────────────────────── */
+  .sec { padding: 56px 0 0; scroll-margin-top: 58px; }
+  .sec__head { display: grid; grid-template-columns: 64px 1fr; gap: 16px; align-items: start; }
+  .sec__idx {
+    font-family: var(--mono); font-size: 11px; color: var(--ink-3);
+    letter-spacing: 0.1em; padding-top: 6px;
+  }
+  .sec__body h2 {
+    margin: 0; font-family: var(--display); font-weight: 500; font-size: 26px;
+    letter-spacing: -0.025em; line-height: 1.1;
+  }
+  .sec__body h2 em { font-style: normal; color: var(--ink-3); }
+  .sec__body p { margin: 7px 0 0; color: var(--ink-3); font-size: 12.5px; max-width: 70ch; }
+  .sec__tag {
+    display: inline-block; margin-top: 10px; font-family: var(--mono); font-size: 9px;
+    letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3);
+    border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px;
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
+    gap: 12px; margin-top: 22px;
+  }
+
+  /* ── tile ───────────────────────────────────────────────────────────── */
+  .tile {
+    display: flex; flex-direction: column; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+    transition: border-color 140ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+  .tile:hover { border-color: var(--line-2); }
+  .tile--pick { border-color: var(--line-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .tile__head { display: flex; align-items: center; gap: 8px; padding: 11px 13px 10px; }
+  .tile__id { font-family: var(--mono); font-size: 9px; color: var(--ink-3); letter-spacing: 0.06em; }
+  .tile__head h3 { margin: 0; font-family: var(--display); font-size: 12.5px; font-weight: 500; letter-spacing: -0.005em; }
+  .badge {
+    margin-left: auto; font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em;
+    text-transform: uppercase; padding: 2px 5px; border-radius: 3px;
+    border: 1px solid var(--line-2); color: var(--ink-3);
+  }
+  .badge--pick { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .stage {
+    position: relative; min-height: 208px; display: flex; align-items: center; justify-content: center;
+    padding: 18px; background: var(--panel-2); cursor: pointer;
+    border-top: 1px solid var(--line-subtle); border-bottom: 1px solid var(--line-subtle);
+    overflow: hidden;
+  }
+  .stage > * { animation-play-state: running; }
+  .note { padding: 10px 13px 12px; font-size: 11.5px; line-height: 1.5; color: var(--ink-3); }
+  .note b { color: var(--ink-2); font-weight: 500; }
+  .note span { color: var(--ink-3); }
+  .note span::before { content: " · "; opacity: 0.6; }
+
+  .mono { font-family: var(--mono); }
+  .sq { width: 6px; height: 6px; background: var(--accent); flex: none; }
+
+  .foot {
+    display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between;
+    margin: 64px 0 0; padding: 22px 0 48px; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: 9px; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--ink-3);
+  }
+  .foot b { color: var(--ink-2); font-weight: 400; }
+  .foot .step { display: inline-flex; align-items: center; gap: 7px; }
+  .foot .step i { width: 4px; height: 4px; background: var(--accent); }
+
+  /* ── A · 16×16 dot boxes ─────────────────────────────────────────────── */
+  .dotbox { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 9px; }
+  .dotbox__grid {
+    display: grid; grid-template-columns: repeat(16, 5px); grid-auto-rows: 5px; gap: 4px;
+  }
+  .dotbox__grid i {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); opacity: 0.18;
+    transition: opacity 100ms linear, transform 100ms linear, box-shadow 100ms linear;
+  }
+  .dotbox__grid i.is-on { background: var(--accent); box-shadow: 0 0 6px var(--wash-strong); }
+  .dotbox__grid i.is-head { transform: scale(1.35); box-shadow: 0 0 11px var(--wash-strong); }
+  .dotbox__cap {
+    display: flex; align-items: center; gap: 7px; width: 176px; white-space: nowrap;
+    font-family: var(--mono); font-size: 9px; color: var(--ink-3);
+  }
+  .dotbox__cap b { font-weight: 400; color: var(--ink-2); }
+  .dotbox__time { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .dotbox__dot { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); animation: a1blink 1.1s steps(2, jump-none) infinite; }
+
+  @keyframes a1blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.16; } }
+  @keyframes a2dot { 0%, 100% { opacity: 0.14; } 30%, 70% { opacity: 1; } }
+  @keyframes a4blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.1; } }
+
+  /* ── A6 · timeline ──────────────────────────────────────────────────── */
+  .a6 { width: 272px; display: flex; flex-direction: column; gap: 8px; }
+  .a6__head {
+    display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 8.5px;
+    color: var(--ink-3); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 2px;
+  }
+  .a6__brand { display: flex; gap: 3px; margin-right: 3px; }
+  .a6__brand i { width: 3px; height: 3px; border-radius: 50%; background: var(--accent); opacity: 0.18; animation: a2dot 1.2s steps(2, jump-none) infinite; }
+  .a6__brand i:nth-child(2) { animation-delay: 0.15s; }
+  .a6__brand i:nth-child(3) { animation-delay: 0.3s; }
+  .a6__time { margin-left: auto; }
+  .a6__row {
+    display: grid; grid-template-columns: 14px 1fr auto; gap: 9px; align-items: center;
+    padding: 5px 0; border-bottom: 1px solid var(--line-subtle);
+  }
+  .a6__box { width: 13px; height: 13px; border: 1px solid var(--line-2); position: relative; }
+  .a6__row--done .a6__box { background: var(--accent); border-color: var(--accent); }
+  .a6__row--done .a6__box::after {
+    content: ""; position: absolute; left: 3px; top: 3px; width: 6px; height: 3.5px;
+    border-left: 1.5px solid var(--accent-ink); border-bottom: 1.5px solid var(--accent-ink);
+    transform: rotate(-45deg);
+  }
+  .a6__row--run .a6__box { border-color: var(--accent); }
+  .a6__row--run .a6__box::after {
+    content: ""; position: absolute; left: 3px; top: 3px; width: 5px; height: 5px;
+    background: var(--accent); animation: a6pulse 1s steps(2, jump-none) infinite;
+  }
+  @keyframes a6pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+  .a6__name { font-family: var(--mono); font-size: 10px; color: var(--ink-2); display: flex; flex-direction: column; gap: 1px; }
+  .a6__name small { font-size: 8.5px; color: var(--ink-3); }
+  .a6__row--q .a6__name { color: var(--ink-3); }
+  .a6__t { font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .a6__prog { grid-column: 2 / 4; height: 1px; background: var(--line); position: relative; overflow: hidden; margin-top: 2px; }
+  .a6__prog i {
+    position: absolute; inset: 0; background: var(--accent); transform-origin: left;
+    animation: a6prog 2.4s linear infinite;
+  }
+  @keyframes a6prog { 0% { transform: scaleX(0); } 70%, 100% { transform: scaleX(0.72); } }
+
+  /* ── B1 · lanes ─────────────────────────────────────────────────────── */
+  .b1 { width: 282px; display: flex; flex-direction: column; gap: 9px; }
+  .b1__head {
+    display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px;
+    color: var(--ink-3); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 3px;
+  }
+  .b1__row { display: grid; grid-template-columns: 66px 1fr 32px; align-items: center; gap: 8px; }
+  .b1__name { font-family: var(--mono); font-size: 9.5px; color: var(--ink-2); }
+  .b1__track { height: 2px; background: var(--line); position: relative; overflow: hidden; }
+  .b1__track i {
+    position: absolute; inset: 0; background: var(--accent); transform-origin: left;
+    transform: scaleX(1); animation: b1fill var(--d) linear infinite; animation-delay: -0.8s;
+  }
+  @keyframes b1fill { 0% { transform: scaleX(0); } 90%, 100% { transform: scaleX(1); } }
+  .b1__st { font-family: var(--mono); font-size: 8px; color: var(--ink-3); text-align: right; text-transform: uppercase; letter-spacing: 0.04em; }
+  .b1__combine {
+    display: grid; grid-template-columns: 66px 1fr 32px; gap: 8px; align-items: center;
+    margin-top: 4px; padding-top: 9px; border-top: 1px solid var(--line-subtle);
+  }
+  .b1__combine .b1__track i { background: var(--ink-3); animation: none; transform: scaleX(1); opacity: 0.55; }
+  .b1__lbl { font-family: var(--mono); font-size: 8px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
+
+  /* ── B2 · fan ───────────────────────────────────────────────────────── */
+  .b2 { width: 260px; height: 150px; overflow: visible; }
+  .b2 .ln {
+    stroke: var(--line-2); stroke-width: 1; fill: none; stroke-dasharray: 1; stroke-dashoffset: 0;
+    animation: b2draw 4.4s var(--ease-out) infinite;
+  }
+  .b2 .ln:nth-child(2) { animation-delay: 0.18s; }
+  .b2 .ln:nth-child(3) { animation-delay: 0.36s; }
+  @keyframes b2draw {
+    0% { stroke-dashoffset: 1; opacity: 0.35; }
+    25% { stroke-dashoffset: 0; opacity: 1; }
+    82%, 100% { stroke-dashoffset: 0; opacity: 1; }
+  }
+  .b2 .chip rect { fill: var(--panel); stroke: var(--line-2); }
+  .b2 .chip text { fill: var(--ink-3); font-family: var(--mono); font-size: 8.5px; }
+  .b2 .chip { animation: b2lit 4.4s steps(1, end) infinite; animation-delay: 0.2s; }
+  @keyframes b2lit { 0%, 38% { opacity: 0.5; } 39%, 80% { opacity: 1; } 81%, 100% { opacity: 0.5; } }
+  .b2 .core { fill: var(--accent); animation: a6pulse 1s steps(2, jump-none) infinite; }
+  .b2 .router { fill: var(--ink-3); font-family: var(--mono); font-size: 8px; }
+  .b2 .synth {
+    fill: var(--ink-3); font-family: var(--mono); font-size: 8.5px; opacity: 0;
+    animation: b2synth 4.4s steps(1, end) infinite;
+  }
+  @keyframes b2synth { 0%, 66% { opacity: 0; } 67%, 92% { opacity: 1; } 93%, 100% { opacity: 0; } }
+
+  /* ── B3 · mosaic ────────────────────────────────────────────────────── */
+  .b3 { width: 236px; display: flex; flex-direction: column; gap: 10px; }
+  .b3__head { font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; }
+  .b3__cols { display: flex; gap: 14px; justify-content: center; }
+  .b3__col { display: flex; flex-direction: column-reverse; gap: 3px; align-items: center; }
+  .b3__col i {
+    width: 26px; height: 7px; background: var(--accent); opacity: 1;
+    animation: b3cell 3.8s steps(1, end) infinite; animation-delay: calc(var(--b) + var(--i) * 0.14s);
+  }
+  @keyframes b3cell {
+    0%, 6% { background: var(--line); opacity: 0.35; }
+    7%, 82% { background: var(--accent); opacity: 1; }
+    83%, 100% { background: var(--line); opacity: 0.35; }
+  }
+  .b3__labels { display: flex; justify-content: center; gap: 33px; margin-top: -3px; }
+  .b3__lab { font-family: var(--mono); font-size: 7.5px; color: var(--ink-3); letter-spacing: 0.06em; }
+  .b3__combine { height: 1px; background: var(--line); position: relative; }
+  .b3__combine i {
+    position: absolute; inset: 0; background: var(--ink-3); transform: scaleX(1); opacity: 0.55;
+  }
+  .b3__foot { font-family: var(--mono); font-size: 8px; color: var(--ink-3); text-align: center; }
+
+  /* ── B4 · registry ──────────────────────────────────────────────────── */
+  .b4 { width: 268px; display: flex; flex-direction: column; gap: 6px; position: relative; padding: 4px 8px; }
+  .b4__chip {
+    display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 8px; background: var(--panel); opacity: 1;
+    animation: b4in 3.8s var(--ease-out) infinite; animation-delay: var(--d);
+  }
+  @keyframes b4in {
+    0% { opacity: 0; transform: translateY(5px); }
+    9%, 100% { opacity: 1; transform: none; }
+  }
+  .b4__av {
+    width: 18px; height: 18px; border: 1px solid var(--line-2); border-radius: 4px;
+    display: grid; place-items: center; font-family: var(--mono); font-size: 7.5px; color: var(--ink-2);
+  }
+  .b4__chip b { display: block; font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--ink-2); }
+  .b4__chip small { font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .b4__chip .n { margin-left: auto; font-family: var(--mono); font-size: 7.5px; color: var(--ink-3); }
+  .b4__out {
+    display: flex; align-items: center; gap: 8px; margin-top: 3px; padding-left: 6px;
+    font-family: var(--mono); font-size: 9px; color: var(--ink-3); opacity: 1;
+    animation: b4out 3.8s steps(1, end) infinite;
+  }
+  @keyframes b4out { 0%, 66% { opacity: 0; } 67%, 95% { opacity: 1; } 96%, 100% { opacity: 0; } }
+  .b4__bracket {
+    position: absolute; left: -2px; right: -2px; top: 2px; bottom: 22px;
+    border-left: 1px solid var(--line-2); border-right: 1px solid var(--line-2);
+    opacity: 0; animation: b4br 3.8s steps(1, end) infinite;
+  }
+  .b4__bracket::before, .b4__bracket::after {
+    content: ""; position: absolute; left: 0; width: 9px; height: 1px; background: var(--line-2);
+  }
+  .b4__bracket::before { top: 0; }
+  .b4__bracket::after { bottom: 0; }
+  @keyframes b4br { 0%, 64% { opacity: 0; } 65%, 95% { opacity: 1; } 96%, 100% { opacity: 0; } }
+
+  /* ── B5 · race ──────────────────────────────────────────────────────── */
+  .b5 { width: 282px; display: flex; flex-direction: column; gap: 11px; }
+  .b5__head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); letter-spacing: 0.06em; text-transform: uppercase; }
+  .b5__row { display: grid; grid-template-columns: 18px 1fr 26px; gap: 8px; align-items: center; }
+  .b5__id { font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .b5__track {
+    height: 6px; position: relative;
+    background-image: repeating-linear-gradient(90deg, var(--line) 0 2px, transparent 2px 7px);
+  }
+  .b5__lead {
+    position: absolute; top: -1px; left: calc(100% - 5px); width: 5px; height: 8px; background: var(--accent);
+    animation: b5move var(--d) linear infinite;
+  }
+  @keyframes b5move { 0% { left: 0; } 88%, 100% { left: calc(100% - 5px); } }
+  .b5__st { font-family: var(--mono); font-size: 7.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+
+  /* ── B6 · weave ─────────────────────────────────────────────────────── */
+  .b6 { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .b6__field { position: relative; width: 180px; height: 104px; }
+  .b6__thread {
+    position: absolute; top: 0; bottom: 0; left: var(--x); width: 1px; background: var(--line);
+    transform: translateX(var(--dx)); animation: b6weave 3.6s steps(8, end) infinite;
+  }
+  @keyframes b6weave {
+    0% { transform: translateX(0); opacity: 0.4; }
+    55%, 100% { transform: translateX(var(--dx)); opacity: 1; }
+  }
+  .b6__thread b {
+    position: absolute; left: -2px; top: 0; width: 5px; height: 5px; background: var(--accent);
+    animation: b6dot 3.6s linear infinite; animation-delay: var(--dd);
+  }
+  @keyframes b6dot {
+    0% { transform: translateY(0); opacity: 0; }
+    8% { opacity: 1; }
+    55% { transform: translateY(96px); opacity: 1; }
+    60%, 100% { opacity: 0; }
+  }
+  .b6__out {
+    position: absolute; left: 89px; top: 0; bottom: 0; width: 2px; background: var(--accent);
+    transform-origin: top; opacity: 1; animation: b6out 3.6s steps(1, end) infinite;
+  }
+  @keyframes b6out { 0%, 58% { opacity: 0; } 59%, 100% { opacity: 1; } }
+  .b6__cap { font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); letter-spacing: 0.04em; }
+
+  /* ── C1 · spine ─────────────────────────────────────────────────────── */
+  .c1 { width: 258px; display: flex; flex-direction: column; gap: 4px; position: relative; padding-left: 2px; }
+  .c1__rail { position: absolute; left: 7px; top: 12px; bottom: 12px; width: 1px; background: var(--line); }
+  .c1__rail i {
+    position: absolute; inset: 0; background: var(--accent); transform-origin: top; transform: scaleY(1);
+    animation: c1rail 5s linear infinite;
+  }
+  @keyframes c1rail { 0% { transform: scaleY(0); } 80%, 100% { transform: scaleY(1); } }
+  .c1__item { display: grid; grid-template-columns: 12px 1fr; gap: 10px; align-items: start; padding: 3px 0; position: relative; }
+  .c1__node {
+    width: 10px; height: 10px; border: 1px solid var(--line-2); background: var(--accent);
+    margin-top: 2px; position: relative; z-index: 1;
+    animation: c1node 5s steps(1, end) infinite; animation-delay: calc(var(--i) * 0.8s);
+  }
+  @keyframes c1node {
+    0%, 11% { background: var(--panel); border-color: var(--line-2); }
+    12%, 100% { background: var(--accent); border-color: var(--accent); }
+  }
+  .c1__node::after {
+    content: ""; position: absolute; inset: -4px; border: 1px solid var(--accent); opacity: 0;
+    animation: c1ring 5s steps(1, end) infinite; animation-delay: calc(var(--i) * 0.8s);
+  }
+  @keyframes c1ring { 0%, 3% { opacity: 1; } 4%, 100% { opacity: 0; } }
+  .c1__txt b { display: block; font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--ink-2); }
+  .c1__txt small { font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .c1__txt b, .c1__txt small { animation: c1txt 5s steps(1, end) infinite; animation-delay: calc(var(--i) * 0.8s); }
+  @keyframes c1txt { 0%, 8% { opacity: 0.35; } 9%, 100% { opacity: 1; } }
+
+  /* ── C2 · radar ─────────────────────────────────────────────────────── */
+  .c2 { display: flex; flex-direction: column; align-items: center; gap: 13px; }
+  .c2__radar {
+    width: 106px; height: 106px; border: 1px solid var(--line-2); border-radius: 50%;
+    position: relative; overflow: hidden; background: radial-gradient(circle at center, var(--wash), transparent 72%);
+  }
+  .c2__radar::before, .c2__radar::after { content: ""; position: absolute; background: var(--line); opacity: 0.55; }
+  .c2__radar::before { left: 0; right: 0; top: 50%; height: 1px; }
+  .c2__radar::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+  .c2__sweep {
+    position: absolute; inset: -1px; border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0 298deg, color-mix(in oklab, var(--accent) 14%, transparent) 344deg, color-mix(in oklab, var(--accent) 55%, transparent) 360deg);
+    animation: c2spin 3.2s linear infinite;
+  }
+  @keyframes c2spin { to { transform: rotate(360deg); } }
+  .c2__dot {
+    position: absolute; left: var(--x); top: var(--y); width: 3px; height: 3px; background: var(--ink-2);
+    animation: c2hit 3.2s steps(1, end) infinite; animation-delay: var(--d);
+  }
+  @keyframes c2hit {
+    0% { background: var(--accent); box-shadow: 0 0 0 2px var(--wash-strong); }
+    12%, 100% { background: var(--ink-2); box-shadow: none; }
+  }
+  .c2__meta { display: flex; gap: 7px; align-items: baseline; font-family: var(--mono); font-size: 9px; color: var(--ink-3); }
+  .c2__meta b { font-weight: 400; color: var(--ink-2); }
+
+  /* ── C3 · tree ──────────────────────────────────────────────────────── */
+  .c3 { width: 272px; height: 164px; }
+  .c3 .node { fill: var(--panel); stroke: var(--line-2); }
+  .c3 .txt { fill: var(--ink-2); font-family: var(--mono); font-size: 8.5px; }
+  .c3 .ln {
+    stroke: var(--line-2); fill: none; stroke-width: 1; stroke-dasharray: 1; stroke-dashoffset: 1;
+    animation: c3draw 5s var(--ease-out) infinite; animation-delay: var(--d);
+  }
+  @keyframes c3draw { 0% { stroke-dashoffset: 1; } 18% { stroke-dashoffset: 0; } 88%, 100% { stroke-dashoffset: 0; } }
+  .c3 .kid { animation: c3in 5s steps(1, end) infinite; animation-delay: var(--d); }
+  @keyframes c3in { 0%, 20% { opacity: 0; } 21%, 88% { opacity: 1; } 89%, 100% { opacity: 0; } }
+  .c3 .leaf { fill: var(--accent); animation: c3in 5s steps(1, end) infinite; animation-delay: var(--d); }
+  .c3 .report { animation: c3rep 5s steps(1, end) infinite; }
+  @keyframes c3rep { 0%, 74% { opacity: 0; } 75%, 92% { opacity: 1; } 93%, 100% { opacity: 0; } }
+  .c3 .rep-txt { fill: var(--ink); font-family: var(--mono); font-size: 8.5px; }
+
+  /* ── C4 · stack ─────────────────────────────────────────────────────── */
+  .c4 { display: flex; flex-direction: column; align-items: center; gap: 13px; }
+  .c4__deck { position: relative; width: 118px; height: 88px; perspective: 460px; }
+  .c4__card {
+    position: absolute; inset: 0; border: 1px solid var(--line-2); border-radius: 5px;
+    background: var(--panel); padding: 9px; display: flex; flex-direction: column; gap: 6px;
+    transform-origin: top center; overflow: hidden;
+  }
+  .c4__card--2 { transform: translate(5px, 5px) rotate(2deg); opacity: 0.5; }
+  .c4__card--3 { transform: translate(9px, 9px) rotate(4deg); opacity: 0.24; }
+  .c4__card--1 { animation: c4flip 3.6s var(--ease-out) infinite; }
+  @keyframes c4flip {
+    0%, 36% { transform: none; opacity: 1; }
+    52% { transform: translateY(-5px) rotateX(-72deg); opacity: 0.3; }
+    53%, 100% { transform: translateY(-5px) rotateX(-72deg); opacity: 0; }
+  }
+  .c4__line { height: 1px; background: var(--line-2); width: var(--w); }
+  .c4__scan { position: absolute; left: 0; right: 0; top: 8px; height: 1px; background: var(--accent); animation: c4scan 1.2s steps(6, end) infinite; }
+  @keyframes c4scan {
+    0% { top: 8px; opacity: 0; }
+    10% { opacity: 1; }
+    78% { top: 74px; opacity: 1; }
+    86%, 100% { top: 74px; opacity: 0; }
+  }
+  .c4__count { display: flex; align-items: baseline; gap: 5px; font-family: var(--mono); font-size: 9px; color: var(--ink-3); }
+  .c4__num { position: relative; display: inline-block; width: 40px; height: 12px; }
+  .c4__num span {
+    position: absolute; left: 0; top: 0; opacity: 0; color: var(--ink-2);
+    animation: c4num 4.8s steps(1, end) infinite; animation-delay: calc(var(--i) * 1.6s);
+  }
+  .c4__num span:first-child { opacity: 1; }
+  @keyframes c4num { 0%, 30% { opacity: 1; } 31%, 100% { opacity: 0; } }
+
+  /* ── C5 · segments ──────────────────────────────────────────────────── */
+  .c5wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .c5 { width: 112px; height: 112px; }
+  .c5__track { fill: none; stroke: var(--line); stroke-width: 1; }
+  .c5__seg {
+    fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 18 100;
+    animation: c5fill 5s var(--ease-out) infinite; animation-delay: calc(var(--i) * 0.85s);
+  }
+  @keyframes c5fill { 0% { stroke-dasharray: 0 100; } 18%, 100% { stroke-dasharray: 18 100; } }
+  .c5__n { fill: var(--ink); font-family: var(--mono); font-size: 13px; }
+  .c5__p { fill: var(--ink-3); font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .c5__meta { font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .c5__meta b { font-weight: 400; color: var(--ink-2); }
+
+  /* ── C6 · marquee ───────────────────────────────────────────────────── */
+  .c6 { width: 272px; display: flex; flex-direction: column; gap: 10px; }
+  .c6__head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
+  .c6__window { overflow: hidden; border-top: 1px solid var(--line-subtle); border-bottom: 1px solid var(--line-subtle); padding: 7px 0; }
+  .c6__scroll { display: flex; gap: 5px; width: max-content; animation: c6scroll 8s linear infinite; }
+  @keyframes c6scroll { to { transform: translateX(-50%); } }
+  .c6__scroll span {
+    font-family: var(--mono); font-size: 8.5px; color: var(--ink-3);
+    border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px; white-space: nowrap;
+  }
+  .c6__bar { height: 1px; background: var(--line); position: relative; }
+  .c6__bar i {
+    position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0.7);
+    animation: c6bar 4s var(--ease-out) infinite;
+  }
+  @keyframes c6bar { 0% { transform: scaleX(0); } 80%, 100% { transform: scaleX(0.7); } }
+  .c6__meta { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+
+  /* ── D1 · queue ─────────────────────────────────────────────────────── */
+  .d1 { width: 280px; display: flex; flex-direction: column; gap: 6px; }
+  .d1__head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px; }
+  .d1__row {
+    display: grid; grid-template-columns: 14px 1fr auto; gap: 9px; align-items: center;
+    border: 1px solid var(--line-subtle); border-radius: 6px; padding: 7px 9px; background: var(--panel);
+  }
+  .d1__row b { display: block; font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--ink-2); }
+  .d1__row small { display: block; font-family: var(--mono); font-size: 8px; color: var(--ink-3); margin-top: 1px; }
+  .d1__box { width: 12px; height: 12px; border: 1px solid var(--line-2); position: relative; }
+  .d1__row--done { opacity: 0.5; }
+  .d1__row--done .d1__box { background: var(--accent); border-color: var(--accent); }
+  .d1__row--done .d1__box::after {
+    content: ""; position: absolute; left: 2px; top: 3px; width: 6px; height: 3.5px;
+    border-left: 1.5px solid var(--accent-ink); border-bottom: 1.5px solid var(--accent-ink); transform: rotate(-45deg);
+  }
+  .d1__row--run { border-color: var(--line-2); }
+  .d1__row--run .d1__box { border-color: var(--accent); }
+  .d1__row--run .d1__box::after { content: ""; position: absolute; inset: 3px; background: var(--accent); animation: a6pulse 1s steps(2, jump-none) infinite; }
+  .d1__row--q { opacity: 0.55; }
+  .d1__t { font-family: var(--mono); font-size: 8px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .d1__prog { display: block; height: 1px; background: var(--line); position: relative; overflow: hidden; margin-top: 5px; }
+  .d1__prog i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; animation: d1prog 2.2s linear infinite; }
+  @keyframes d1prog { 0% { transform: scaleX(0); } 75%, 100% { transform: scaleX(0.7); } }
+
+  /* ── D2 · terminal ──────────────────────────────────────────────────── */
+  .d2 {
+    width: 272px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px;
+    padding: 11px 12px; font-family: var(--mono); font-size: 9.5px; line-height: 1.95; color: var(--ink-2);
+  }
+  .d2__line { white-space: nowrap; overflow: hidden; }
+  .d2__line .d2__txt {
+    display: inline-block; overflow: hidden; white-space: nowrap; vertical-align: top;
+    width: 100%; animation: d2type 6s steps(var(--s), end) infinite;
+    animation-delay: var(--d); animation-fill-mode: backwards;
+  }
+  @keyframes d2type { 0% { width: 0; } 20%, 100% { width: 100%; } }
+  .d2__line--out { color: var(--ink-3); }
+  .d2__line--add { color: var(--ink); }
+  .d2__caret { display: inline-block; width: 5px; height: 9px; background: var(--accent); margin-left: 2px; animation: a4blink 1s steps(2, jump-none) infinite; }
+
+  /* ── D3 · checklist ─────────────────────────────────────────────────── */
+  .d3 { width: 268px; display: flex; flex-direction: column; gap: 7px; }
+  .d3__head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .d3__item { display: grid; grid-template-columns: 14px 1fr auto; gap: 9px; align-items: center; font-family: var(--mono); font-size: 9.5px; color: var(--ink-2); padding: 2px 0; }
+  .d3__box { width: 12px; height: 12px; border: 1px solid var(--line-2); position: relative; }
+  .d3__item--done .d3__box { background: var(--accent); border-color: var(--accent); }
+  .d3__item--done .d3__box::after {
+    content: ""; position: absolute; left: 2px; top: 3px; width: 6px; height: 3.5px;
+    border-left: 1.5px solid var(--accent-ink); border-bottom: 1.5px solid var(--accent-ink); transform: rotate(-45deg);
+  }
+  .d3__item--done { color: var(--ink-3); }
+  .d3__item--run .d3__box { border-color: var(--accent); }
+  .d3__item--run .d3__box::after { content: ""; position: absolute; inset: 3px; background: var(--accent); animation: a6pulse 1s steps(2, jump-none) infinite; }
+  .d3__item--q { opacity: 0.45; }
+  .d3__it { font-size: 7.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .d3__bar { height: 1px; background: var(--line); position: relative; margin-top: 2px; }
+  .d3__bar i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0.5); }
+
+  /* ── D4 · gate ──────────────────────────────────────────────────────── */
+  .d4 { width: 270px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); overflow: hidden; }
+  .d4__head {
+    display: flex; justify-content: space-between; padding: 8px 11px; border-bottom: 1px solid var(--line-subtle);
+    font-family: var(--mono); font-size: 8px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .d4__body { padding: 11px; }
+  .d4__tool b { display: block; font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--ink); }
+  .d4__tool small { font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+  .d4__args { margin-top: 8px; padding-left: 8px; border-left: 1px solid var(--line-2); font-family: var(--mono); font-size: 8px; line-height: 1.8; color: var(--ink-3); }
+  .d4__actions { display: flex; gap: 6px; margin-top: 11px; }
+  .d4__btn { font-family: var(--mono); font-size: 8.5px; padding: 4px 10px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--ink-2); }
+  .d4__btn--p { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .d4__bar { display: block; height: 1px; background: var(--line); position: relative; margin-top: 10px; }
+  .d4__bar i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(1); animation: d4count 6s linear infinite; }
+  @keyframes d4count { 0% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+
+  /* ── D5 · ripple ────────────────────────────────────────────────────── */
+  .d5 { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .d5__field { position: relative; width: 178px; height: 88px; display: grid; place-items: center; }
+  .d5__core { width: 10px; height: 10px; background: var(--accent); position: relative; z-index: 2; animation: a6pulse 1s steps(2, jump-none) infinite; }
+  .d5__rip {
+    position: absolute; width: 12px; height: 12px; border: 1px solid var(--accent); opacity: 0;
+    animation: d5rip 2.4s var(--ease-out) infinite; animation-delay: var(--d);
+  }
+  @keyframes d5rip { 0% { transform: scale(1); opacity: 0.85; } 100% { transform: scale(5.2); opacity: 0; } }
+  .d5__tag {
+    position: absolute; font-family: var(--mono); font-size: 8px; color: var(--ink-3);
+    border: 1px solid var(--line); border-radius: 3px; padding: 1px 4px; background: var(--panel-2);
+    opacity: 1; animation: d5tag 2.4s steps(1, end) infinite; animation-delay: var(--d);
+  }
+  @keyframes d5tag { 0%, 8% { opacity: 0; } 9%, 45% { opacity: 1; } 46%, 100% { opacity: 0; } }
+  .d5__cap { font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+
+  /* ── D6 · files ─────────────────────────────────────────────────────── */
+  .d6 { width: 280px; display: flex; flex-direction: column; gap: 10px; }
+  .d6__head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .d6__row { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; align-items: center; }
+  .d6__name { font-family: var(--mono); font-size: 9px; color: var(--ink-2); }
+  .d6__diff { font-family: var(--mono); font-size: 8px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .d6__bar { grid-column: 1 / -1; height: 2px; background: var(--line); position: relative; overflow: hidden; }
+  .d6__bar i {
+    position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(var(--w));
+    animation: d6fill var(--d) var(--ease-out) infinite;
+  }
+  @keyframes d6fill { 0% { transform: scaleX(0); } 70%, 100% { transform: scaleX(var(--w)); } }
+  .d6__row--q { opacity: 0.45; }
+
+  /* ── E1 · scan ──────────────────────────────────────────────────────── */
+  .e1 { width: 258px; display: flex; flex-direction: column; gap: 9px; }
+  .e1__doc { position: relative; overflow: hidden; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); padding: 8px 10px 12px; }
+  .e1__head { display: flex; align-items: center; gap: 3px; margin-bottom: 9px; font-family: var(--mono); font-size: 7.5px; color: var(--ink-3); }
+  .e1__head i { width: 4px; height: 4px; border: 1px solid var(--line-2); border-radius: 50%; }
+  .e1__head span { margin-left: 5px; }
+  .e1__body { position: relative; display: flex; flex-direction: column; gap: 8px; }
+  .e1__line { height: 1px; width: var(--w); background: var(--line-2); position: relative; }
+  .e1__line.is-hit::after {
+    content: ""; position: absolute; left: -2px; top: -3px; height: 7px; width: calc(100% + 4px);
+    background: var(--wash-strong); transform-origin: left;
+    animation: e1hit 2.6s var(--ease-out) infinite; animation-delay: var(--d);
+  }
+  @keyframes e1hit {
+    0%, 34% { transform: scaleX(0); opacity: 0; }
+    44% { transform: scaleX(1); opacity: 1; }
+    86%, 100% { transform: scaleX(1); opacity: 0; }
+  }
+  .e1__scan {
+    position: absolute; left: -10px; right: -10px; top: 0; height: 1px; background: var(--accent); opacity: 0;
+    box-shadow: 0 -11px 20px -2px var(--wash-strong); animation: e1scan 2.6s linear infinite;
+  }
+  @keyframes e1scan {
+    0% { top: 0; opacity: 0; }
+    8% { opacity: 1; }
+    86% { top: 100%; opacity: 1; }
+    92%, 100% { top: 100%; opacity: 0; }
+  }
+  .e1__chips { display: flex; gap: 5px; }
+  .e1__chip {
+    font-family: var(--mono); font-size: 7.5px; color: var(--ink-3); border: 1px solid var(--line);
+    border-radius: 3px; padding: 2px 6px; opacity: 1; animation: e1chip 2.6s steps(1, end) infinite;
+  }
+  @keyframes e1chip { 0%, 48% { opacity: 0; } 49%, 94% { opacity: 1; } 95%, 100% { opacity: 0; } }
+
+  /* ── E2 · spotlight ─────────────────────────────────────────────────── */
+  .e2 { width: 258px; display: flex; flex-direction: column; gap: 9px; }
+  .e2__doc { position: relative; overflow: hidden; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); padding: 10px; min-height: 92px; }
+  .e2__body { display: flex; flex-direction: column; gap: 8px; position: relative; z-index: 1; }
+  .e2__line { height: 1px; width: var(--w); background: var(--line-2); opacity: 0.4; }
+  .e2__line.is-hit { opacity: 1; background: var(--accent); animation: e2hit 3.4s steps(1, end) infinite; animation-delay: var(--d); }
+  @keyframes e2hit {
+    0%, 26% { opacity: 0.4; background: var(--line-2); }
+    27%, 66% { opacity: 1; background: var(--accent); }
+    67%, 100% { opacity: 0.4; background: var(--line-2); }
+  }
+  .e2__lens {
+    position: absolute; z-index: 2; width: 42px; height: 42px; border: 1px solid var(--accent); border-radius: 50%;
+    left: 0; top: 0; animation: e2move 3.4s steps(3, end) infinite;
+    background: radial-gradient(circle, transparent 60%, var(--wash) 100%);
+  }
+  @keyframes e2move {
+    0% { transform: translate(14px, 6px); }
+    33% { transform: translate(118px, 30px); }
+    66% { transform: translate(52px, 58px); }
+    100% { transform: translate(14px, 6px); }
+  }
+  .e2__lens::after { content: ""; position: absolute; width: 8px; height: 1px; background: var(--accent); right: -7px; bottom: 0; transform: rotate(45deg); }
+  .e2__chip {
+    align-self: flex-start; font-family: var(--mono); font-size: 7.5px; color: var(--ink-2);
+    border: 1px solid var(--line-2); border-radius: 3px; padding: 3px 7px; opacity: 1;
+    animation: e2chip 3.4s steps(1, end) infinite;
+  }
+  @keyframes e2chip { 0%, 52% { opacity: 0; } 53%, 92% { opacity: 1; } 93%, 100% { opacity: 0; } }
+
+  /* ── E3 · tiles ─────────────────────────────────────────────────────── */
+  .e3 { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .e3__grid { display: grid; grid-template-columns: repeat(4, 42px); grid-auto-rows: 26px; gap: 5px; position: relative; }
+  .e3__tile { position: relative; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); }
+  .e3__tile.is-hit::after {
+    content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0.8;
+    animation: e3hit 3s steps(1, end) infinite; animation-delay: var(--d);
+  }
+  @keyframes e3hit { 0%, 18% { opacity: 0.8; } 19%, 100% { opacity: 0; } }
+  .e3__lens {
+    position: absolute; z-index: 2; top: -3px; left: -3px; width: 18px; height: 18px;
+    border: 1px solid var(--accent); border-radius: 50%;
+    animation: e3hop 3s steps(1, end) infinite;
+  }
+  .e3__lens::after { content: ""; position: absolute; width: 7px; height: 1px; background: var(--accent); right: -6px; bottom: 0; transform: rotate(45deg); }
+  @keyframes e3hop {
+    0%, 16% { transform: translate(0, 0); }
+    17%, 33% { transform: translate(47px, 0); }
+    34%, 50% { transform: translate(94px, 31px); }
+    51%, 67% { transform: translate(141px, 31px); }
+    68%, 84% { transform: translate(47px, 31px); }
+    85%, 100% { transform: translate(0, 0); }
+  }
+  .e3__cap { font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+  .e3__cap b { font-weight: 400; color: var(--ink-2); }
+
+  /* ── E4 · pages ─────────────────────────────────────────────────────── */
+  .e4 { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .e4__term { font-family: var(--mono); font-size: 8.5px; color: var(--ink-2); border: 1px solid var(--line-2); border-radius: 3px; padding: 2px 7px; }
+  .e4__deck { position: relative; width: 112px; height: 82px; perspective: 500px; }
+  .e4__card {
+    position: absolute; inset: 0; border: 1px solid var(--line-2); border-radius: 4px;
+    background: var(--panel); padding: 8px; display: flex; flex-direction: column; gap: 5px;
+    transform-origin: top center;
+  }
+  .e4__card--2 { transform: translate(4px, 4px) rotate(1.5deg); opacity: 0.45; }
+  .e4__card--1 { animation: e4flip 4.2s var(--ease-out) infinite; backface-visibility: hidden; }
+  @keyframes e4flip {
+    0%, 44% { transform: none; opacity: 1; }
+    60% { transform: rotateX(-88deg); opacity: 0.4; }
+    61%, 100% { transform: rotateX(-88deg); opacity: 0; }
+  }
+  .e4__line { height: 1px; background: var(--line-2); width: var(--w); }
+  .e4__count { display: flex; align-items: baseline; gap: 5px; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+  .e4__num { position: relative; display: inline-block; width: 44px; height: 12px; }
+  .e4__num span { position: absolute; left: 0; top: 0; opacity: 0; color: var(--ink-2); animation: c4num 5s steps(1, end) infinite; animation-delay: calc(var(--i) * 1.65s); }
+  .e4__num span:first-child { opacity: 1; }
+
+  /* ── E5 · threads ───────────────────────────────────────────────────── */
+  .e5wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .e5 { width: 268px; height: 140px; }
+  .e5 .q { fill: var(--panel); stroke: var(--line-2); }
+  .e5 .doc { fill: var(--panel); stroke: var(--line-2); }
+  .e5 .t { fill: var(--ink-2); font-family: var(--mono); font-size: 8px; }
+  .e5 .td { fill: var(--ink-3); font-family: var(--mono); font-size: 7.5px; }
+  .e5 .ln {
+    fill: none; stroke: var(--line-2); stroke-width: 1; stroke-dasharray: 1; stroke-dashoffset: 1;
+    animation: e5draw 4.2s var(--ease-out) infinite; animation-delay: var(--d);
+  }
+  .e5 .ln--strong { stroke: var(--accent); stroke-width: 2; }
+  @keyframes e5draw { 0% { stroke-dashoffset: 1; } 22% { stroke-dashoffset: 0; } 88%, 100% { stroke-dashoffset: 0; } }
+  .e5 .pulse { fill: var(--accent); animation: a6pulse 1s steps(2, jump-none) infinite; }
+  .e5__cap { font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+  .e5__cap b { font-weight: 400; color: var(--ink-2); }
+
+  /* ── E6 · marker ────────────────────────────────────────────────────── */
+  .e6 { width: 258px; display: flex; flex-direction: column; gap: 9px; }
+  .e6__doc { border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); padding: 11px 12px; font-size: 10px; line-height: 1.75; color: var(--ink-2); }
+  .e6__doc mark {
+    color: inherit; background-color: transparent;
+    background-image: linear-gradient(var(--wash-strong), var(--wash-strong));
+    background-repeat: no-repeat; background-position: left 88%; background-size: 100% 40%;
+    animation: e6mark 4s var(--ease-out) infinite; animation-delay: var(--d);
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  }
+  @keyframes e6mark {
+    0%, 14% { background-size: 0% 40%; }
+    32%, 88% { background-size: 100% 40%; }
+    100% { background-size: 100% 40%; }
+  }
+  .e6__meta { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+  .e6__meta b { font-weight: 400; color: var(--ink-2); }
+
+  /* ── F1 · writer ────────────────────────────────────────────────────── */
+  .f1 { width: 258px; display: flex; flex-direction: column; gap: 8px; }
+  .f1__head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .f1__page { position: relative; border: 1px solid var(--line-2); border-radius: 5px; background: var(--panel); padding: 11px 12px; display: flex; flex-direction: column; gap: 9px; min-height: 80px; overflow: hidden; }
+  .f1__line {
+    height: 1px; background: var(--accent); opacity: 0.7; width: var(--w); transform-origin: left;
+    animation: f1type 3.6s steps(10, end) infinite; animation-delay: var(--d);
+  }
+  @keyframes f1type {
+    0% { transform: scaleX(0); opacity: 0; }
+    5% { opacity: 0.7; }
+    45% { transform: scaleX(1); opacity: 0.7; }
+    90%, 100% { transform: scaleX(1); opacity: 0.7; }
+  }
+  .f1__caret {
+    position: absolute; left: 12px; top: 10px; width: 5px; height: 10px; background: var(--accent);
+    animation: f1caret 3.6s steps(1, end) infinite, a4blink 1s steps(2, jump-none) infinite;
+  }
+  @keyframes f1caret {
+    0%, 22% { top: 11px; }
+    23%, 46% { top: 30px; }
+    47%, 70% { top: 49px; }
+    71%, 100% { top: 68px; }
+  }
+  .f1__meta { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+
+  /* ── F2 · diff ──────────────────────────────────────────────────────── */
+  .f2 { width: 270px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); overflow: hidden; }
+  .f2__head { display: flex; justify-content: space-between; padding: 7px 10px; border-bottom: 1px solid var(--line-subtle); font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .f2__head b { font-weight: 400; color: var(--ink-2); }
+  .f2__row {
+    display: grid; grid-template-columns: 12px 1fr; gap: 3px; padding: 4px 10px; border-left: 2px solid transparent;
+    font-family: var(--mono); font-size: 8.5px; line-height: 1.55; color: var(--ink-2);
+    opacity: var(--o, 1); animation: f2row 3.6s steps(1, end) infinite; animation-delay: var(--d);
+  }
+  @keyframes f2row { 0%, 7% { opacity: 0; } 8%, 100% { opacity: var(--o, 1); } }
+  .f2__row--add { background: var(--wash); border-left-color: var(--accent); }
+  .f2__row--del { --o: 0.38; }
+  .f2__row--del s { text-decoration: line-through; }
+  .f2__row em { font-style: normal; color: var(--ink-3); }
+  .f2__foot { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-top: 1px solid var(--line-subtle); font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .f2__save { display: inline-flex; align-items: center; gap: 5px; }
+  .f2__save i { width: 4px; height: 4px; background: var(--accent); animation: a6pulse 1s steps(2, jump-none) infinite; }
+
+  /* ── F3 · blocks ────────────────────────────────────────────────────── */
+  .f3 { width: 258px; display: flex; flex-direction: column; gap: 8px; }
+  .f3__page { position: relative; border: 1px solid var(--line-2); border-radius: 5px; background: var(--panel); padding: 11px 12px; display: flex; flex-direction: column; gap: 7px; }
+  .f3__block { opacity: 1; animation: f3in 4s var(--ease-out) infinite; animation-delay: var(--d); }
+  @keyframes f3in {
+    0% { opacity: 0; transform: translateY(4px); }
+    7% { opacity: 1; transform: none; }
+    90%, 100% { opacity: 1; transform: none; }
+  }
+  .f3__h { height: 5px; width: 58%; background: var(--accent); opacity: 0.9; }
+  .f3__p { height: 1px; width: var(--w); background: var(--line-2); }
+  .f3__li { display: flex; align-items: center; gap: 5px; }
+  .f3__li i { width: 3px; height: 3px; background: var(--ink-3); flex: none; }
+  .f3__li b { display: block; height: 1px; width: var(--w); background: var(--line-2); }
+  .f3__quote { display: flex; flex-direction: column; gap: 4px; padding-left: 7px; border-left: 2px solid var(--line-2); }
+  .f3__meta { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .f3__dot { width: 4px; height: 4px; background: var(--accent); animation: a6pulse 1s steps(2, jump-none) infinite; }
+
+  /* ── F4 · seal ──────────────────────────────────────────────────────── */
+  .f4 { width: 236px; display: flex; flex-direction: column; align-items: center; gap: 20px; padding-top: 6px; position: relative; }
+  .f4__bar { width: 100%; height: 1px; background: var(--line); position: relative; }
+  .f4__bar i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(1); animation: f4load 3.8s var(--ease-out) infinite; }
+  @keyframes f4load { 0% { transform: scaleX(0); } 55%, 100% { transform: scaleX(1); } }
+  .f4__stamp {
+    font-family: var(--mono); font-size: 11px; font-weight: 400; letter-spacing: 0.24em; color: var(--accent);
+    border: 2px solid var(--accent); padding: 6px 9px 6px 13px; transform: rotate(-6deg) scale(1); opacity: 1;
+    animation: f4stamp 3.8s steps(3, end) infinite;
+  }
+  @keyframes f4stamp {
+    0%, 52% { opacity: 0; transform: rotate(-6deg) scale(1.7); }
+    60%, 92% { opacity: 1; transform: rotate(-6deg) scale(1); }
+    93%, 100% { opacity: 0; }
+  }
+  .f4__ring {
+    position: absolute; top: 22px; left: 50%; width: 74px; height: 74px; margin-left: -37px;
+    border: 1px solid var(--accent); border-radius: 50%; opacity: 0;
+    animation: f4ring 3.8s var(--ease-out) infinite;
+  }
+  @keyframes f4ring {
+    0%, 55% { opacity: 0; transform: scale(1); }
+    56% { opacity: 0.65; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.7); }
+  }
+  .f4__meta { font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+
+  /* ── F5 · rows ──────────────────────────────────────────────────────── */
+  .f5 { width: 280px; display: flex; flex-direction: column; gap: 9px; }
+  .f5__head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .f5__row { display: grid; grid-template-columns: 1fr 44px; gap: 4px; align-items: center; }
+  .f5__name { font-family: var(--mono); font-size: 8.5px; color: var(--ink-2); }
+  .f5__st { font-family: var(--mono); font-size: 7.5px; color: var(--ink-3); text-align: right; text-transform: uppercase; letter-spacing: 0.03em; }
+  .f5__bar { grid-column: 1 / -1; height: 1px; background: var(--line); position: relative; overflow: hidden; }
+  .f5__bar i {
+    position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(var(--w));
+    animation: f5fill 4s var(--ease-out) infinite; animation-delay: var(--d);
+  }
+  @keyframes f5fill { 0% { transform: scaleX(0); } 65%, 100% { transform: scaleX(var(--w)); } }
+
+  /* ── F6 · type ──────────────────────────────────────────────────────── */
+  .f6 { width: 252px; display: flex; flex-direction: column; gap: 10px; }
+  .f6__page {
+    border: 1px solid var(--line-2); border-radius: 5px; background: var(--panel);
+    padding: 12px; min-height: 54px; font-family: var(--mono); font-size: 9px; line-height: 1.7; color: var(--ink-2);
+  }
+  .f6__text {
+    display: inline-block; overflow: hidden; white-space: nowrap; vertical-align: bottom;
+    border-right: 1px solid var(--accent); width: 100%;
+    animation: f6type 5s steps(42, end) infinite;
+  }
+  @keyframes f6type { 0% { width: 0; } 75%, 92% { width: 100%; } 100% { width: 100%; } }
+  .f6__meta { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8px; color: var(--ink-3); }
+  .f6__meta b { font-weight: 400; color: var(--ink-2); }
+
+  /* First frames: delayed elements must not flash their completed state. */
+  .b2 .ln,
+  .b2 .chip,
+  .b3__col i,
+  .b4__chip,
+  .b6__thread b,
+  .c1__node,
+  .c1__txt b,
+  .c1__txt small,
+  .c3 .ln,
+  .c3 .kid,
+  .c3 .leaf,
+  .c3 .report,
+  .c5__seg,
+  .d5__tag,
+  .e1__line.is-hit::after,
+  .f1__line,
+  .f2__row,
+  .f3__block,
+  .f5__bar i {
+    animation-fill-mode: backwards;
+  }
+
+  /* ── reduced motion ─────────────────────────────────────────────────── */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  html.no-motion *, html.no-motion *::before, html.no-motion *::after {
+    animation: none !important; transition: none !important;
+  }
+
+  @media (max-width: 640px) {
+    .wrap { width: calc(100% - 28px); }
+    .top { padding-top: 36px; }
+    .sec__head { grid-template-columns: 1fr; gap: 6px; }
+    .sec__idx { padding-top: 0; }
+    .rules { grid-template-columns: 1fr 1fr; }
+    .rule { border-left: 0; border-top: 1px solid var(--line); padding-left: 0; }
+    .rule:first-child, .rule:nth-child(2) { border-top: 0; }
+    .rule:nth-child(2) { padding-left: 16px; }
+    .grid { grid-template-columns: 1fr; }
+    .stage { min-height: 200px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="kicker"><i></i><span>Palimind · design lab 04</span><span style="margin-left:auto">36 candidates · 6 surfaces</span></div>
+    <h1>Loading, with a point of view.</h1>
+    <p class="lede">
+      Six surfaces, one grammar. Each animation answers <b>what is happening</b>, <b>where</b>, and
+      <b>what happens next</b> — with monochrome ink, a single accent, step-timed motion, and a caption
+      that never says “Loading…”. Pick one per surface, then we wire the real states.
+    </p>
+
+    <div class="controls">
+      <button class="ctl" id="themeBtn" type="button" aria-pressed="false">◐ Light</button>
+      <button class="ctl" id="motionBtn" type="button" aria-pressed="false">Reduced motion</button>
+      <button class="ctl" id="replayBtn" type="button">↻ Replay all</button>
+      <span class="ctl ctl--ghost" style="margin-left:auto">click a preview to replay it</span>
+    </div>
+
+    <div class="rules">
+      <div class="rule">
+        <div class="rule__n">RULE 01</div>
+        <h2>Shape carries status</h2>
+        <p>Running is a square, done is a check, queued is a hairline. Colour never carries meaning alone.</p>
+      </div>
+      <div class="rule">
+        <div class="rule__n">RULE 02</div>
+        <h2>One accent, one motif</h2>
+        <p>White ink on near-black. One live motif per surface; everything else stays still.</p>
+      </div>
+      <div class="rule">
+        <div class="rule__n">RULE 03</div>
+        <h2>Snap, don’t spring</h2>
+        <p>State changes snap in 80–180ms; long sweeps stay linear. Nothing bounces or overshoots.</p>
+      </div>
+      <div class="rule">
+        <div class="rule__n">RULE 04</div>
+        <h2>Captions are data</h2>
+        <p>Every label is a real tool, file, count or elapsed time — never a generic spinner caption.</p>
+      </div>
+    </div>
+
+    <div class="pickline">
+      <span>If you build one</span>
+      <p>
+        Default <b>A1 Spiral → A6 Timeline</b> · MoE <b>B1 Lanes</b> · Research <b>C1 Spine</b> ·
+        Agents <b>D1 Queue</b> · Ask <b>E1 Scan</b> · Do <b>F2 Diff</b>
+      </p>
+    </div>
+  </header>
+
+  <nav class="nav" aria-label="Sections">
+    <div class="nav__in">
+      <a href="#default"><b>01</b> Default</a>
+      <a href="#moe"><b>02</b> MoE</a>
+      <a href="#research"><b>03</b> Deep research</a>
+      <a href="#agents"><b>04</b> Agents</a>
+      <a href="#ask"><b>05</b> Knowledge · ask</a>
+      <a href="#do"><b>06</b> Knowledge · do</a>
+    </div>
+  </nav>
+
+  <div id="gallery">
+
+  <!-- ══ 01 DEFAULT ══════════════════════════════════════════════════════ -->
+  <section class="sec" id="default">
+    <div class="sec__head">
+      <div class="sec__idx">01</div>
+      <div class="sec__body">
+        <h2>Default <em>— a 16×16 box, five motions.</em></h2>
+        <p>Same dot grid, five different kinds of thinking: a spiral, an orbit, a ripple, a wave, and a morph. The box hands off to the run log when the first tool starts.</p>
+        <span class="sec__tag">chat · default run</span>
+      </div>
+    </div>
+    <div class="grid">
+
+      <article class="tile tile--pick">
+        <div class="tile__head"><span class="tile__id">A1</span><h3>Spiral</h3><span class="badge badge--pick">pick</span></div>
+        <div class="stage" role="img" aria-label="A 16 by 16 dot box with a spiral trail drawing outward from the center">
+          <div class="dotbox" data-anim="spiral">
+            <div class="dotbox__grid" aria-hidden="true"></div>
+            <div class="dotbox__cap"><span class="dotbox__dot"></span><b>Thinking</b><span>tracing</span><span class="dotbox__time">1.2s</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> a thought traced from the inside out. <span>Best for the empty state and the first token.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">A2</span><h3>Orbit</h3><span class="badge">gather</span></div>
+        <div class="stage" role="img" aria-label="A 16 by 16 dot box with two rings of dots orbiting in opposite directions">
+          <div class="dotbox" data-anim="orbit">
+            <div class="dotbox__grid" aria-hidden="true"></div>
+            <div class="dotbox__cap"><span class="dotbox__dot"></span><b>web_search</b><span>3 sources</span><span class="dotbox__time">1.8s</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> two rings, two directions — gathering in parallel. <span>Best for a single search or fetch.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">A3</span><h3>Ripple</h3><span class="badge">read</span></div>
+        <div class="stage" role="img" aria-label="A 16 by 16 dot box with concentric rings expanding from the center">
+          <div class="dotbox" data-anim="ripple">
+            <div class="dotbox__grid" aria-hidden="true"></div>
+            <div class="dotbox__cap"><span class="dotbox__dot"></span><b>read_file</b><span>p.2 of 9</span><span class="dotbox__time">2.4s</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> one pass expanding through the context. <span>Best for reading, retrieval, and ingestion.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">A4</span><h3>Wave</h3><span class="badge">reason</span></div>
+        <div class="stage" role="img" aria-label="A 16 by 16 dot box with a diagonal interference wave moving across it">
+          <div class="dotbox" data-anim="wave">
+            <div class="dotbox__grid" aria-hidden="true"></div>
+            <div class="dotbox__cap"><span class="dotbox__dot"></span><b>synthesize</b><span>reasoning</span><span class="dotbox__time">4.2s</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> reasoning across the whole field, no single head. <span>Best for long thought without tools.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">A5</span><h3>Morph</h3><span class="badge">handoff</span></div>
+        <div class="stage" role="img" aria-label="A 16 by 16 dot box morphing between a ring, a square, a triangle and a check mark">
+          <div class="dotbox" data-anim="morph">
+            <div class="dotbox__grid" aria-hidden="true"></div>
+            <div class="dotbox__cap"><span class="dotbox__dot"></span><b>phase</b><span>changing</span><span class="dotbox__time">2.4s</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> the phase changes shape. <span>Best for plan → act → verify handoffs.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">A6</span><h3>Timeline</h3><span class="badge">core</span></div>
+        <div class="stage" role="img" aria-label="A run timeline with one done tool, one running tool with progress, and one queued tool">
+          <div class="a6">
+            <div class="a6__head"><span class="a6__brand"><i></i><i></i><i></i></span><span>Default run</span><span class="a6__time">8.4s</span></div>
+            <div class="a6__row a6__row--done">
+              <span class="a6__box"></span>
+              <span class="a6__name">read_file<small>src/agents/runtime.ts</small></span>
+              <span class="a6__t">42ms</span>
+            </div>
+            <div class="a6__row a6__row--run">
+              <span class="a6__box"></span>
+              <span class="a6__name">web_search<small>“retrieval depth”</small><span class="a6__prog"><i></i></span></span>
+              <span class="a6__t">1.2s</span>
+            </div>
+            <div class="a6__row a6__row--q">
+              <span class="a6__box"></span>
+              <span class="a6__name">synthesize<small>queued</small></span>
+              <span class="a6__t">—</span>
+            </div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> exactly which tools ran, in order. <span>The box hands off here on the first tool.</span></p>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ══ 02 MOE ══════════════════════════════════════════════════════════ -->
+  <section class="sec" id="moe">
+    <div class="sec__head">
+      <div class="sec__idx">02</div>
+      <div class="sec__body">
+        <h2>MoE <em>— parallel lanes, then one voice.</em></h2>
+        <p>The whole story is split → work → merge. Show the split early, keep every expert visible, and make the synthesis beat unmistakable.</p>
+        <span class="sec__tag">chat · mixture of experts</span>
+      </div>
+    </div>
+    <div class="grid">
+
+      <article class="tile tile--pick">
+        <div class="tile__head"><span class="tile__id">B1</span><h3>Lanes</h3><span class="badge badge--pick">pick</span></div>
+        <div class="stage" role="img" aria-label="Three expert lanes filling at different rates, then a combine lane">
+          <div class="b1">
+            <div class="b1__head"><span>3 experts</span><span>working</span></div>
+            <div class="b1__row"><span class="b1__name">Retrieval</span><span class="b1__track"><i style="--d:2.6s"></i></span><span class="b1__st">run</span></div>
+            <div class="b1__row"><span class="b1__name">Evaluation</span><span class="b1__track"><i style="--d:3.1s"></i></span><span class="b1__st">run</span></div>
+            <div class="b1__row"><span class="b1__name">Systems</span><span class="b1__track"><i style="--d:2.9s"></i></span><span class="b1__st">run</span></div>
+            <div class="b1__combine"><span class="b1__lbl">Combine</span><span class="b1__track"><i></i></span><span class="b1__st">→</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> experts work in parallel and converge. <span>Best for the whole MoE run.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">B2</span><h3>Fan</h3><span class="badge">dispatch</span></div>
+        <div class="stage" role="img" aria-label="A router square with lines fanning out to three expert chips">
+          <svg class="b2" viewBox="0 0 260 150" aria-hidden="true">
+            <g>
+              <line class="ln" x1="130" y1="78" x2="48" y2="46" pathLength="1"></line>
+              <line class="ln" x1="130" y1="78" x2="212" y2="46" pathLength="1"></line>
+              <line class="ln" x1="130" y1="78" x2="130" y2="124" pathLength="1"></line>
+            </g>
+            <g class="chip"><rect x="10" y="26" width="78" height="21" rx="5"></rect><text x="49" y="40" text-anchor="middle">retrieval</text></g>
+            <g class="chip"><rect x="172" y="26" width="78" height="21" rx="5"></rect><text x="211" y="40" text-anchor="middle">evaluation</text></g>
+            <g class="chip"><rect x="90" y="118" width="80" height="21" rx="5"></rect><text x="130" y="132" text-anchor="middle">systems</text></g>
+            <rect class="core" x="126" y="74" width="8" height="8"></rect>
+            <text class="router" x="130" y="66" text-anchor="middle">router</text>
+            <text class="synth" x="130" y="108" text-anchor="middle">synthesizing</text>
+          </svg>
+        </div>
+        <p class="note"><b>Says:</b> one router dispatched N experts. <span>Best for the dispatch moment only, then collapse.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">B3</span><h3>Mosaic</h3><span class="badge">throughput</span></div>
+        <div class="stage" role="img" aria-label="Three columns of blocks filling independently, then a combine line">
+          <div class="b3">
+            <div class="b3__head">15 blocks · 3 experts</div>
+            <div class="b3__cols">
+              <div class="b3__col" style="--b:0s">
+                <i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i>
+              </div>
+              <div class="b3__col" style="--b:.28s">
+                <i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i>
+              </div>
+              <div class="b3__col" style="--b:.14s">
+                <i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i>
+              </div>
+            </div>
+            <div class="b3__labels"><span class="b3__lab">R</span><span class="b3__lab">E</span><span class="b3__lab">S</span></div>
+            <div class="b3__combine"><i></i></div>
+            <div class="b3__foot">combining</div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> independent contributions filling up. <span>Best for many experts or long parallel work.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">B4</span><h3>Registry</h3><span class="badge">roster</span></div>
+        <div class="stage" role="img" aria-label="Expert chips arriving one by one inside a bracket, then combining">
+          <div class="b4">
+            <span class="b4__bracket"></span>
+            <div class="b4__chip" style="--d:.15s"><span class="b4__av">R</span><div><b>Retrieval expert</b><small>hybrid search</small></div><span class="n">1</span></div>
+            <div class="b4__chip" style="--d:.85s"><span class="b4__av">E</span><div><b>Evaluation expert</b><small>rerank &amp; check</small></div><span class="n">2</span></div>
+            <div class="b4__chip" style="--d:1.55s"><span class="b4__av">S</span><div><b>Systems expert</b><small>latency budget</small></div><span class="n">3</span></div>
+            <div class="b4__out"><span>→</span><span>one answer</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> the roster is assembling, then combining. <span>Best early in MoE, while experts are still joining.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">B5</span><h3>Race</h3><span class="badge">uneven</span></div>
+        <div class="stage" role="img" aria-label="Three dotted tracks with square leading markers moving at different speeds">
+          <div class="b5">
+            <div class="b5__head"><span>experts</span><span>2 of 3</span></div>
+            <div class="b5__row"><span class="b5__id">R</span><span class="b5__track"><i class="b5__lead" style="--d:2.6s"></i></span><span class="b5__st">done</span></div>
+            <div class="b5__row"><span class="b5__id">E</span><span class="b5__track"><i class="b5__lead" style="--d:3.4s"></i></span><span class="b5__st">run</span></div>
+            <div class="b5__row"><span class="b5__id">S</span><span class="b5__track"><i class="b5__lead" style="--d:3s"></i></span><span class="b5__st">run</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> uneven progress across peers. <span>Best when experts have visibly different latency.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">B6</span><h3>Weave</h3><span class="badge">merge</span></div>
+        <div class="stage" role="img" aria-label="Three vertical threads crossing into one central output line">
+          <div class="b6">
+            <div class="b6__field">
+              <span class="b6__thread" style="--x:30px;--dx:60px;--dd:0s"><b></b></span>
+              <span class="b6__thread" style="--x:90px;--dx:0px;--dd:.2s"><b></b></span>
+              <span class="b6__thread" style="--x:150px;--dx:-60px;--dd:.4s"><b></b></span>
+              <span class="b6__out"></span>
+            </div>
+            <span class="b6__cap">3 threads → 1 answer</span>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> threads are merging into one answer. <span>Best for the synthesis phase itself.</span></p>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ══ 03 DEEP RESEARCH ════════════════════════════════════════════════ -->
+  <section class="sec" id="research">
+    <div class="sec__head">
+      <div class="sec__idx">03</div>
+      <div class="sec__body">
+        <h2>Deep research <em>— a plan that widens, then narrows.</em></h2>
+        <p>Research is the only surface with a real shape over time: plan, gather, read, analyze, write. The loader should show that shape, not just activity.</p>
+        <span class="sec__tag">chat · deep research</span>
+      </div>
+    </div>
+    <div class="grid">
+
+      <article class="tile tile--pick">
+        <div class="tile__head"><span class="tile__id">C1</span><h3>Spine</h3><span class="badge badge--pick">pick</span></div>
+        <div class="stage" role="img" aria-label="A five-phase vertical spine with nodes filling in sequence">
+          <div class="c1">
+            <span class="c1__rail"><i></i></span>
+            <div class="c1__item" style="--i:0"><span class="c1__node"></span><span class="c1__txt"><b>Plan</b><small>5 sub-questions</small></span></div>
+            <div class="c1__item" style="--i:1"><span class="c1__node"></span><span class="c1__txt"><b>Search</b><small>9 sources found</small></span></div>
+            <div class="c1__item" style="--i:2"><span class="c1__node"></span><span class="c1__txt"><b>Read</b><small>3 of 9 pages</small></span></div>
+            <div class="c1__item" style="--i:3"><span class="c1__node"></span><span class="c1__txt"><b>Analyze</b><small>2 conflicts</small></span></div>
+            <div class="c1__item" style="--i:4"><span class="c1__node"></span><span class="c1__txt"><b>Report</b><small>writing</small></span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> where we are in a five-phase plan. <span>Best as the top-level research surface.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">C2</span><h3>Radar</h3><span class="badge">discovery</span></div>
+        <div class="stage" role="img" aria-label="A radar sweep passing over source dots">
+          <div class="c2">
+            <div class="c2__radar">
+              <span class="c2__sweep"></span>
+              <i class="c2__dot" style="--x:62%;--y:30%;--d:0s"></i>
+              <i class="c2__dot" style="--x:28%;--y:52%;--d:.6s"></i>
+              <i class="c2__dot" style="--x:70%;--y:66%;--d:1.2s"></i>
+              <i class="c2__dot" style="--x:44%;--y:78%;--d:1.9s"></i>
+              <i class="c2__dot" style="--x:36%;--y:24%;--d:2.4s"></i>
+            </div>
+            <div class="c2__meta"><b>9 sources</b><span>·</span><span>3 read</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> sweeping a wide source space. <span>Best for broad search with many sources.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">C3</span><h3>Tree</h3><span class="badge">plan</span></div>
+        <div class="stage" role="img" aria-label="A question branching into three sub-questions and a report">
+          <svg class="c3" viewBox="0 0 272 164" aria-hidden="true">
+            <g><rect class="node" x="63" y="4" width="146" height="23" rx="5"></rect><text class="txt" x="136" y="19" text-anchor="middle">How does RAG scale?</text></g>
+            <path class="ln" d="M136 27 V42 H43 V58" pathLength="1" style="--d:0s"></path>
+            <path class="ln" d="M136 27 V42 H136 V58" pathLength="1" style="--d:.15s"></path>
+            <path class="ln" d="M136 27 V42 H229 V58" pathLength="1" style="--d:.3s"></path>
+            <g class="kid" style="--d:.55s"><rect class="node" x="4" y="58" width="78" height="20" rx="4"></rect><text class="txt" x="43" y="71" text-anchor="middle">chunking</text></g>
+            <g class="kid" style="--d:.7s"><rect class="node" x="97" y="58" width="78" height="20" rx="4"></rect><text class="txt" x="136" y="71" text-anchor="middle">reranking</text></g>
+            <g class="kid" style="--d:.85s"><rect class="node" x="190" y="58" width="78" height="20" rx="4"></rect><text class="txt" x="229" y="71" text-anchor="middle">latency</text></g>
+            <path class="ln" d="M43 78 V96" pathLength="1" style="--d:1s"></path>
+            <path class="ln" d="M136 78 V96" pathLength="1" style="--d:1.1s"></path>
+            <path class="ln" d="M229 78 V96" pathLength="1" style="--d:1.2s"></path>
+            <circle class="leaf" cx="43" cy="100" r="2.5" style="--d:1.3s"></circle>
+            <circle class="leaf" cx="136" cy="100" r="2.5" style="--d:1.4s"></circle>
+            <circle class="leaf" cx="229" cy="100" r="2.5" style="--d:1.5s"></circle>
+            <g class="report">
+              <rect x="86" y="126" width="100" height="24" rx="4" fill="none" stroke="var(--accent)"></rect>
+              <text class="rep-txt" x="136" y="141" text-anchor="middle">report · 9 sources</text>
+            </g>
+          </svg>
+        </div>
+        <p class="note"><b>Says:</b> sub-questions branch from the question. <span>Best for the planning beat and parallel sub-queries.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">C4</span><h3>Stack</h3><span class="badge">reading</span></div>
+        <div class="stage" role="img" aria-label="A stack of document cards with a scanline and a page counter">
+          <div class="c4">
+            <div class="c4__deck">
+              <div class="c4__card c4__card--3"><span class="c4__line" style="--w:80%"></span><span class="c4__line" style="--w:100%"></span><span class="c4__line" style="--w:64%"></span></div>
+              <div class="c4__card c4__card--2"><span class="c4__line" style="--w:70%"></span><span class="c4__line" style="--w:92%"></span><span class="c4__line" style="--w:54%"></span></div>
+              <div class="c4__card c4__card--1">
+                <span class="c4__scan"></span>
+                <span class="c4__line" style="--w:92%"></span>
+                <span class="c4__line" style="--w:74%"></span>
+                <span class="c4__line" style="--w:86%"></span>
+                <span class="c4__line" style="--w:48%"></span>
+              </div>
+            </div>
+            <div class="c4__count">Reading <span class="c4__num"><span style="--i:0">3 / 9</span><span style="--i:1">5 / 9</span><span style="--i:2">7 / 9</span></span> pages</div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> reading page after page. <span>Best for document-heavy research.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">C5</span><h3>Segments</h3><span class="badge">compact</span></div>
+        <div class="stage" role="img" aria-label="A segmented ring filling five phases with a reading label">
+          <div class="c5wrap">
+            <svg class="c5" viewBox="0 0 112 112" aria-hidden="true">
+              <circle class="c5__track" cx="56" cy="56" r="47"></circle>
+              <g transform="rotate(-90 56 56)">
+                <circle class="c5__seg" cx="56" cy="56" r="47" pathLength="100" style="--i:0"></circle>
+                <circle class="c5__seg" cx="56" cy="56" r="47" pathLength="100" style="--i:1" transform="rotate(72 56 56)"></circle>
+                <circle class="c5__seg" cx="56" cy="56" r="47" pathLength="100" style="--i:2" transform="rotate(144 56 56)"></circle>
+                <circle class="c5__seg" cx="56" cy="56" r="47" pathLength="100" style="--i:3" transform="rotate(216 56 56)"></circle>
+                <circle class="c5__seg" cx="56" cy="56" r="47" pathLength="100" style="--i:4" transform="rotate(288 56 56)"></circle>
+              </g>
+              <text class="c5__n" x="56" y="55" text-anchor="middle">read</text>
+              <text class="c5__p" x="56" y="68" text-anchor="middle">in progress</text>
+            </svg>
+            <span class="c5__meta"><b>9 sources</b> · 3 read</span>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> the plan is a finite set of phases. <span>Best for a compact header on long runs.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">C6</span><h3>Marquee</h3><span class="badge">stream</span></div>
+        <div class="stage" role="img" aria-label="A scrolling row of source domains above a progress bar">
+          <div class="c6">
+            <div class="c6__head"><span>sources</span><span>live</span></div>
+            <div class="c6__window">
+              <div class="c6__scroll">
+                <span>arxiv.org</span><span>nature.com</span><span>example.com</span><span>docs.python.org</span><span>github.com</span><span>acm.org</span>
+                <span>arxiv.org</span><span>nature.com</span><span>example.com</span><span>docs.python.org</span><span>github.com</span><span>acm.org</span>
+              </div>
+            </div>
+            <div class="c6__bar"><i></i></div>
+            <div class="c6__meta"><span>Reading 3 of 9 sources</span><span>00:14</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> sources are streaming in. <span>Best for crawl-heavy runs and source discovery.</span></p>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ══ 04 AGENTS ═══════════════════════════════════════════════════════ -->
+  <section class="sec" id="agents">
+    <div class="sec__head">
+      <div class="sec__idx">04</div>
+      <div class="sec__body">
+        <h2>Agents <em>— a queue with visible consequences.</em></h2>
+        <p>Agent work is serial and consequential: a command, a file, an approval. The loader is the audit log — what ran, what it touched, and what is blocked.</p>
+        <span class="sec__tag">agents · tools</span>
+      </div>
+    </div>
+    <div class="grid">
+
+      <article class="tile tile--pick">
+        <div class="tile__head"><span class="tile__id">D1</span><h3>Queue</h3><span class="badge badge--pick">pick</span></div>
+        <div class="stage" role="img" aria-label="A tool queue with one done call, one running call with arguments and progress, and one queued call">
+          <div class="d1">
+            <div class="d1__head"><span>Agent · 2 of 3</span><span>00:08</span></div>
+            <div class="d1__row d1__row--done">
+              <span class="d1__box"></span>
+              <div><b>read_file</b><small>src/agents/runtime.ts</small></div>
+              <span class="d1__t">42ms</span>
+            </div>
+            <div class="d1__row d1__row--run">
+              <span class="d1__box"></span>
+              <div><b>write_file</b><small>src/agents/registry.ts</small><span class="d1__prog"><i></i></span></div>
+              <span class="d1__t">1.1s</span>
+            </div>
+            <div class="d1__row d1__row--q">
+              <span class="d1__box"></span>
+              <div><b>run_tests</b><small>queued · needs approval</small></div>
+              <span class="d1__t">—</span>
+            </div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> what ran, what runs now, what is next. <span>Best as the primary agent run surface.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">D2</span><h3>Terminal</h3><span class="badge">code</span></div>
+        <div class="stage" role="img" aria-label="A mini terminal typing three commands and a diff result">
+          <div class="d2">
+            <div class="d2__line"><span class="d2__txt" style="--d:0s;--s:18">$ rg "approval" src/</span></div>
+            <div class="d2__line d2__line--out"><span class="d2__txt" style="--d:.9s;--s:10">→ 12 matches in 4 files</span></div>
+            <div class="d2__line"><span class="d2__txt" style="--d:1.8s;--s:24">$ edit src/agents/runtime.ts</span></div>
+            <div class="d2__line d2__line--add"><span class="d2__txt" style="--d:2.9s;--s:12">+ added approval gate<span class="d2__caret"></span></span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> commands are executing. <span>Best for coding and shell agents.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">D3</span><h3>Checklist</h3><span class="badge">plan</span></div>
+        <div class="stage" role="img" aria-label="An agent plan checklist with two done, one running, one queued">
+          <div class="d3">
+            <div class="d3__head"><span>Plan · 2 of 4</span><span>00:21</span></div>
+            <div class="d3__item d3__item--done"><span class="d3__box"></span><span>Map the tool registry</span><span class="d3__it">done</span></div>
+            <div class="d3__item d3__item--done"><span class="d3__box"></span><span>Add approval gate</span><span class="d3__it">done</span></div>
+            <div class="d3__item d3__item--run"><span class="d3__box"></span><span>Write tests</span><span class="d3__it">now</span></div>
+            <div class="d3__item d3__item--q"><span class="d3__box"></span><span>Update docs</span><span class="d3__it">next</span></div>
+            <div class="d3__bar"><i></i></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> the agent's own plan is progressing. <span>Best for todo-driven agents and long tasks.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">D4</span><h3>Gate</h3><span class="badge">approval</span></div>
+        <div class="stage" role="img" aria-label="An approval card for a write_file tool with approve and deny buttons and a countdown">
+          <div class="d4">
+            <div class="d4__head"><span>Approval required</span><span>00:12</span></div>
+            <div class="d4__body">
+              <div class="d4__tool"><b>write_file</b><small>src/agents/registry.ts</small></div>
+              <div class="d4__args">+ 14 lines<br>+ export const registry</div>
+              <div class="d4__actions"><span class="d4__btn d4__btn--p">Approve</span><span class="d4__btn">Deny</span></div>
+              <span class="d4__bar"><i></i></span>
+            </div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> a human decision blocks the next tool. <span>Best whenever approval is needed — never hide it.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">D5</span><h3>Ripple</h3><span class="badge">burst</span></div>
+        <div class="stage" role="img" aria-label="An agent core emitting square ripples labelled with tool names">
+          <div class="d5">
+            <div class="d5__field">
+              <span class="d5__rip" style="--d:0s"></span>
+              <span class="d5__rip" style="--d:.8s"></span>
+              <span class="d5__rip" style="--d:1.6s"></span>
+              <span class="d5__tag" style="--d:.05s;left:8px;top:8px">search</span>
+              <span class="d5__tag" style="--d:.85s;right:4px;top:26px">read_file</span>
+              <span class="d5__tag" style="--d:1.65s;left:22px;bottom:6px">write_file</span>
+              <span class="d5__core"></span>
+            </div>
+            <span class="d5__cap">4 tools · 1 approval</span>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> tools fire from one agent core. <span>Best for short, bursty tool sequences.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">D6</span><h3>Files</h3><span class="badge">diffs</span></div>
+        <div class="stage" role="img" aria-label="Three file rows with diff counts and individual progress bars">
+          <div class="d6">
+            <div class="d6__head"><span>Editing 2 files</span><span>00:19</span></div>
+            <div class="d6__row">
+              <span class="d6__name">runtime.ts</span><span class="d6__diff">+24 −3</span>
+              <span class="d6__bar"><i style="--w:1;--d:2.2s"></i></span>
+            </div>
+            <div class="d6__row">
+              <span class="d6__name">registry.ts</span><span class="d6__diff">+14</span>
+              <span class="d6__bar"><i style="--w:.64;--d:3s"></i></span>
+            </div>
+            <div class="d6__row d6__row--q">
+              <span class="d6__name">tests/runtime.test.ts</span><span class="d6__diff">queued</span>
+              <span class="d6__bar"><i style="--w:0;--d:4s"></i></span>
+            </div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> which files are being changed. <span>Best for coding agents producing real diffs.</span></p>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ══ 05 KNOWLEDGE · ASK ══════════════════════════════════════════════ -->
+  <section class="sec" id="ask">
+    <div class="sec__head">
+      <div class="sec__idx">05</div>
+      <div class="sec__body">
+        <h2>Knowledge · ask <em>— search across your own corpus.</em></h2>
+        <p>Retrieval is spatial: the query moves through documents and lands on passages. The loader should show the corpus being traversed, not a generic spinner.</p>
+        <span class="sec__tag">knowledge · ask mode</span>
+      </div>
+    </div>
+    <div class="grid">
+
+      <article class="tile tile--pick">
+        <div class="tile__head"><span class="tile__id">E1</span><h3>Scan</h3><span class="badge badge--pick">pick</span></div>
+        <div class="stage" role="img" aria-label="A document with a scanline moving down and matching lines highlighting">
+          <div class="e1">
+            <div class="e1__doc">
+              <div class="e1__head"><i></i><i></i><i></i><span>retrieval.md</span></div>
+              <div class="e1__body">
+                <span class="e1__line" style="--w:92%"></span>
+                <span class="e1__line is-hit" style="--w:84%;--d:.5s"></span>
+                <span class="e1__line" style="--w:96%"></span>
+                <span class="e1__line" style="--w:68%"></span>
+                <span class="e1__line is-hit" style="--w:88%;--d:1.4s"></span>
+                <span class="e1__line" style="--w:52%"></span>
+                <span class="e1__scan"></span>
+              </div>
+            </div>
+            <div class="e1__chips"><span class="e1__chip">passage 1 · p.4</span><span class="e1__chip">passage 2 · p.11</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> reading your documents top to bottom. <span>Best as the primary Ask retrieval surface.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">E2</span><h3>Spotlight</h3><span class="badge">focus</span></div>
+        <div class="stage" role="img" aria-label="A circular lens moving over document lines, lighting one passage">
+          <div class="e2">
+            <div class="e2__doc">
+              <div class="e2__body">
+                <span class="e2__line" style="--w:90%"></span>
+                <span class="e2__line is-hit" style="--w:82%;--d:.2s"></span>
+                <span class="e2__line" style="--w:96%"></span>
+                <span class="e2__line" style="--w:64%"></span>
+                <span class="e2__line" style="--w:88%"></span>
+                <span class="e2__line" style="--w:44%"></span>
+              </div>
+              <span class="e2__lens"></span>
+            </div>
+            <span class="e2__chip">“hybrid search” · p.4 · 0.91</span>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> focusing on one passage. <span>Best for single-document Q&amp;A.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">E3</span><h3>Tiles</h3><span class="badge">corpus</span></div>
+        <div class="stage" role="img" aria-label="A grid of document tiles with a magnifier hopping between them">
+          <div class="e3">
+            <div class="e3__grid">
+              <span class="e3__tile is-hit" style="--d:.05s"></span>
+              <span class="e3__tile"></span>
+              <span class="e3__tile is-hit" style="--d:1.05s"></span>
+              <span class="e3__tile"></span>
+              <span class="e3__tile"></span>
+              <span class="e3__tile is-hit" style="--d:2.05s"></span>
+              <span class="e3__tile"></span>
+              <span class="e3__tile is-hit" style="--d:1.55s"></span>
+              <span class="e3__lens"></span>
+            </div>
+            <span class="e3__cap"><b>5 docs</b> scanned · 3 hits</span>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> sampling across a corpus. <span>Best with many small documents or spaces.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">E4</span><h3>Pages</h3><span class="badge">paging</span></div>
+        <div class="stage" role="img" aria-label="Document pages flipping with a result counter">
+          <div class="e4">
+            <span class="e4__term">“rerank”</span>
+            <div class="e4__deck">
+              <div class="e4__card e4__card--2"><span class="e4__line" style="--w:78%"></span><span class="e4__line" style="--w:92%"></span><span class="e4__line" style="--w:58%"></span></div>
+              <div class="e4__card e4__card--1"><span class="e4__line" style="--w:86%"></span><span class="e4__line" style="--w:64%"></span><span class="e4__line" style="--w:94%"></span><span class="e4__line" style="--w:40%"></span></div>
+            </div>
+            <div class="e4__count">Results <span class="e4__num"><span style="--i:0">1 / 12</span><span style="--i:1">4 / 12</span><span style="--i:2">7 / 12</span></span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> paging through results. <span>Best for space-wide search with pagination.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">E5</span><h3>Threads</h3><span class="badge">evidence</span></div>
+        <div class="stage" role="img" aria-label="A query connecting to four documents, with one strong evidence link">
+          <div class="e5wrap">
+            <svg class="e5" viewBox="0 0 268 140" aria-hidden="true">
+              <g class="ln-group">
+                <path class="ln" d="M58 68 C130 68 140 17 204 17" pathLength="1" style="--d:0s"></path>
+                <path class="ln" d="M58 68 C130 68 140 51 204 51" pathLength="1" style="--d:.12s"></path>
+                <path class="ln ln--strong" d="M58 68 C130 68 140 85 204 85" pathLength="1" style="--d:.24s"></path>
+                <path class="ln" d="M58 68 C130 68 140 119 204 119" pathLength="1" style="--d:.36s"></path>
+              </g>
+              <g><rect class="q" x="0" y="56" width="58" height="24" rx="5"></rect><text class="t" x="29" y="71" text-anchor="middle">query</text></g>
+              <g><rect class="doc" x="204" y="6" width="64" height="22" rx="4"></rect><text class="t" x="236" y="20" text-anchor="middle">notes.md</text></g>
+              <g><rect class="doc" x="204" y="40" width="64" height="22" rx="4"></rect><text class="t" x="236" y="54" text-anchor="middle">spec.md</text></g>
+              <g><rect class="doc" x="204" y="74" width="64" height="22" rx="4"></rect><text class="t" x="236" y="88" text-anchor="middle">agents.md</text></g>
+              <g><rect class="doc" x="204" y="108" width="64" height="22" rx="4"></rect><text class="t" x="236" y="122" text-anchor="middle">log.txt</text></g>
+              <circle class="pulse" r="2">
+                <animateMotion dur="3.4s" repeatCount="indefinite" path="M58 68 C130 68 140 85 204 85"></animateMotion>
+                <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.85;1" dur="3.4s" repeatCount="indefinite"></animate>
+              </circle>
+            </svg>
+            <span class="e5__cap"><b>3 passages</b> · strongest link</span>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> the query connects to specific docs. <span>Best for showing evidence links early.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">E6</span><h3>Marker</h3><span class="badge">in-text</span></div>
+        <div class="stage" role="img" aria-label="A paragraph where search terms get highlighted one after another">
+          <div class="e6">
+            <div class="e6__doc">
+              Hybrid search combines dense embeddings with <mark style="--d:.3s">BM25 keyword matching</mark>,
+              then <mark style="--d:1.1s">reranks the top candidates</mark> before generation.
+              Keeping <mark style="--d:1.9s">passages small</mark> keeps context stable.
+            </div>
+            <div class="e6__meta"><span><b>3 matches</b> · 2 documents</span><span>0.91 / 0.84 / 0.77</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> terms were found inside text. <span>Best near the answer, as citations land.</span></p>
+      </article>
+
+    </div>
+  </section>
+
+  <!-- ══ 06 KNOWLEDGE · DO ═══════════════════════════════════════════════ -->
+  <section class="sec" id="do">
+    <div class="sec__head">
+      <div class="sec__idx">06</div>
+      <div class="sec__body">
+        <h2>Knowledge · do <em>— a change being written.</em></h2>
+        <p>“Do” should end in a visible mutation: a line typed, a diff applied, a file saved. The loading state is the change itself, not a wait around it.</p>
+        <span class="sec__tag">knowledge · do mode</span>
+      </div>
+    </div>
+    <div class="grid">
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">F1</span><h3>Writer</h3><span class="badge">draft</span></div>
+        <div class="stage" role="img" aria-label="A document being written line by line with a moving caret">
+          <div class="f1">
+            <div class="f1__head"><span>notes/retrieval.md</span><span>editing</span></div>
+            <div class="f1__page">
+              <span class="f1__caret"></span>
+              <span class="f1__line" style="--w:88%;--d:.1s"></span>
+              <span class="f1__line" style="--w:96%;--d:.35s"></span>
+              <span class="f1__line" style="--w:72%;--d:.6s"></span>
+              <span class="f1__line" style="--w:54%;--d:.85s"></span>
+            </div>
+            <div class="f1__meta"><span>128 words</span><span>saving</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> a document is being written. <span>Best for long-form generation into a file.</span></p>
+      </article>
+
+      <article class="tile tile--pick">
+        <div class="tile__head"><span class="tile__id">F2</span><h3>Diff</h3><span class="badge badge--pick">pick</span></div>
+        <div class="stage" role="img" aria-label="A unified diff with a removed line, two added lines and change counters">
+          <div class="f2">
+            <div class="f2__head"><span>diff · notes/retrieval.md</span><b>+18 −4</b></div>
+            <div class="f2__row f2__row--del" style="--d:0s"><span>−</span><span><s>rerank after generation</s></span></div>
+            <div class="f2__row" style="--d:.25s"><span> </span><span>run the hybrid search</span></div>
+            <div class="f2__row f2__row--add" style="--d:.5s"><span>+</span><span>rerank <em>before</em> generation</span></div>
+            <div class="f2__row f2__row--add" style="--d:.75s"><span>+</span><span>keep the top 8 passages</span></div>
+            <div class="f2__row" style="--d:1s"><span> </span><span>fold sources into the answer</span></div>
+            <div class="f2__foot"><span>3 lines changed</span><span class="f2__save"><i></i>saving</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> exactly what changed. <span>Best for edits to an existing document.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">F3</span><h3>Blocks</h3><span class="badge">structure</span></div>
+        <div class="stage" role="img" aria-label="A document assembling from a heading, paragraphs, list items and a quote">
+          <div class="f3">
+            <div class="f3__page">
+              <span class="f3__block f3__h" style="--d:.05s"></span>
+              <span class="f3__block f3__p" style="--d:.25s;--w:96%"></span>
+              <span class="f3__block f3__p" style="--d:.4s;--w:82%"></span>
+              <span class="f3__block f3__li" style="--d:.6s"><i></i><b style="--w:74%"></b></span>
+              <span class="f3__block f3__li" style="--d:.75s"><i></i><b style="--w:62%"></b></span>
+              <span class="f3__block f3__quote" style="--d:.95s"><span class="f3__p" style="--w:88%"></span><span class="f3__p" style="--w:56%"></span></span>
+              <span class="f3__block f3__p" style="--d:1.15s;--w:90%"></span>
+            </div>
+            <div class="f3__meta"><span class="f3__dot"></span>building document · 4 blocks</div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> a document is assembling section by section. <span>Best for reports, briefs and decks.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">F4</span><h3>Seal</h3><span class="badge">completion</span></div>
+        <div class="stage" role="img" aria-label="A progress line completing and a Saved stamp pressing down">
+          <div class="f4">
+            <div class="f4__bar"><i></i></div>
+            <span class="f4__ring"></span>
+            <span class="f4__stamp">SAVED</span>
+            <span class="f4__meta">notes/retrieval.md · 2.1 KB</span>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> the write completed and saved. <span>Best as the terminal beat, not the whole wait.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">F5</span><h3>Rows</h3><span class="badge">batch</span></div>
+        <div class="stage" role="img" aria-label="A list of files with individual progress bars updating">
+          <div class="f5">
+            <div class="f5__head"><span>Updating 3 of 5 files</span><span>00:12</span></div>
+            <div class="f5__row"><span class="f5__name">retrieval.md</span><span class="f5__st">done</span><span class="f5__bar"><i style="--w:1;--d:0s"></i></span></div>
+            <div class="f5__row"><span class="f5__name">agents.md</span><span class="f5__st">done</span><span class="f5__bar"><i style="--w:.88;--d:.4s"></i></span></div>
+            <div class="f5__row"><span class="f5__name">index.json</span><span class="f5__st">writing</span><span class="f5__bar"><i style="--w:.52;--d:1s"></i></span></div>
+            <div class="f5__row"><span class="f5__name">changelog.md</span><span class="f5__st">next</span><span class="f5__bar"><i style="--w:.16;--d:1.8s"></i></span></div>
+            <div class="f5__row"><span class="f5__name">sources.json</span><span class="f5__st">next</span><span class="f5__bar"><i style="--w:0;--d:2.4s"></i></span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> a batch of files is being updated. <span>Best for multi-file ingest or export.</span></p>
+      </article>
+
+      <article class="tile">
+        <div class="tile__head"><span class="tile__id">F6</span><h3>Type</h3><span class="badge">literal</span></div>
+        <div class="stage" role="img" aria-label="Text typing out inside a page with a block caret">
+          <div class="f6">
+            <div class="f6__page"><span class="f6__text">Rerank the top eight passages, then write.</span></div>
+            <div class="f6__meta"><span>writing</span><span><b>7 words</b> · 00:03</span></div>
+          </div>
+        </div>
+        <p class="note"><b>Says:</b> text is arriving word by word. <span>Best in the answer body itself, not in a card.</span></p>
+      </article>
+
+    </div>
+  </section>
+
+  </div><!-- /gallery -->
+
+  <footer class="foot">
+    <span class="step"><i></i><b>Next:</b> pick one per surface · then wire real run states</span>
+    <span>Palimind · loading lab · monochrome v1</span>
+  </footer>
+
+</div>
+
+<script>
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('themeBtn');
+  const motionBtn = document.getElementById('motionBtn');
+  const replayBtn = document.getElementById('replayBtn');
+
+  themeBtn.addEventListener('click', () => {
+    const light = root.classList.toggle('light');
+    themeBtn.setAttribute('aria-pressed', String(light));
+    themeBtn.textContent = light ? '◑ Dark' : '◐ Light';
+  });
+
+  motionBtn.addEventListener('click', () => {
+    const off = root.classList.toggle('no-motion');
+    motionBtn.setAttribute('aria-pressed', String(off));
+    motionBtn.textContent = off ? 'Motion on' : 'Reduced motion';
+  });
+
+  function restart(scope) {
+    const els = [scope, ...scope.querySelectorAll('*')];
+    els.forEach((el) => { el.style.animationName = 'none'; });
+    void document.body.offsetHeight;
+    els.forEach((el) => { el.style.animationName = ''; });
+    window.dispatchEvent(new CustomEvent('lab:replay', { detail: { scope } }));
+  }
+
+  replayBtn.addEventListener('click', () => restart(document.getElementById('gallery')));
+
+  // ── 16×16 dot boxes: spiral, orbit, ripple, wave, morph ───────────────
+  (() => {
+    const N = 16;
+    const SIZE = N * N;
+    const boxes = [];
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+    const cell = (c, r) => {
+      const cc = Math.round(c);
+      const rr = Math.round(r);
+      if (cc < 0 || cc >= N || rr < 0 || rr >= N) return -1;
+      return rr * N + cc;
+    };
+    const unique = (list) => {
+      const seen = new Set();
+      return list.filter((v) => {
+        if (v < 0 || seen.has(v)) return false;
+        seen.add(v);
+        return true;
+      });
+    };
+    const circle = (radius, count) => {
+      const pts = [];
+      for (let i = 0; i < count; i += 1) {
+        const a = (i / count) * Math.PI * 2 - Math.PI / 2;
+        pts.push(cell(7.5 + Math.cos(a) * radius, 7.5 + Math.sin(a) * radius));
+      }
+      return unique(pts);
+    };
+    const edge = (c0, r0, c1, r1) => {
+      const steps = Math.ceil(Math.hypot(c1 - c0, r1 - r0) * 2.2);
+      const pts = [];
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        pts.push(cell(c0 + (c1 - c0) * t, r0 + (r1 - r0) * t));
+      }
+      return unique(pts);
+    };
+    const square = () => {
+      const pts = [];
+      for (let c = 3; c <= 12; c += 1) pts.push(cell(c, 3), cell(c, 12));
+      for (let r = 3; r <= 12; r += 1) pts.push(cell(3, r), cell(12, r));
+      return unique(pts);
+    };
+    const triangle = () => unique([
+      ...edge(7.5, 2.4, 2.6, 12.4),
+      ...edge(2.6, 12.4, 12.4, 12.4),
+      ...edge(12.4, 12.4, 7.5, 2.4),
+    ]);
+    const check = () => unique([
+      ...edge(3, 8.5, 6.5, 12.2),
+      ...edge(6.5, 12.2, 13, 3.5),
+    ]);
+    const spiral = () => {
+      const pts = [];
+      for (let i = 0; i < 60; i += 1) {
+        const t = i / 59;
+        const a = t * Math.PI * 6.2 - Math.PI / 2;
+        const radius = 0.6 + t * 6.8;
+        pts.push(cell(7.5 + Math.cos(a) * radius, 7.5 + Math.sin(a) * radius));
+      }
+      return unique(pts);
+    };
+
+    const spiralPts = spiral();
+    const outerPts = circle(7.2, 44);
+    const innerPts = circle(4.0, 30).slice().reverse();
+    const center = cell(7.5, 7.5);
+    const shapes = [circle(6.0, 44), square(), triangle(), check()];
+
+    const build = (rootEl) => {
+      const grid = rootEl.querySelector('.dotbox__grid');
+      const anim = rootEl.dataset.anim;
+      const cells = [];
+      for (let i = 0; i < SIZE; i += 1) {
+        const el = document.createElement('i');
+        grid.appendChild(el);
+        cells.push(el);
+      }
+      const last = new Float32Array(SIZE).fill(-1);
+      const values = new Float32Array(SIZE);
+
+      const frame = (t) => {
+        values.fill(0);
+        if (anim === 'spiral') {
+          const cycle = spiralPts.length + 12;
+          const f = ((t * 12) % cycle + cycle) % cycle;
+          const head = Math.floor(f);
+          spiralPts.forEach((idx, i) => {
+            const d = head - i;
+            values[idx] = d >= 0 && d < 9 ? 1 - (d / 9) * 0.8 : 0.26;
+          });
+          if (head < spiralPts.length) {
+            const idx = spiralPts[Math.max(0, head)];
+            if (idx >= 0) values[idx] = 1;
+          }
+        } else if (anim === 'orbit') {
+          const oh = Math.floor(t * 11) % outerPts.length;
+          const ih = Math.floor(t * 15) % innerPts.length;
+          outerPts.forEach((idx, i) => {
+            const d = (oh - i + outerPts.length) % outerPts.length;
+            values[idx] = d < 8 ? 1 - (d / 8) * 0.78 : 0.26;
+          });
+          innerPts.forEach((idx, i) => {
+            const d = (ih - i + innerPts.length) % innerPts.length;
+            values[idx] = Math.max(values[idx], d < 6 ? 0.9 - (d / 6) * 0.65 : 0.18);
+          });
+          if (center >= 0) values[center] = Math.max(values[center], 0.5);
+        } else if (anim === 'ripple') {
+          const phase = ((t * 1.15) % 10.5 + 10.5) % 10.5;
+          for (let r = 0; r < N; r += 1) {
+            for (let c = 0; c < N; c += 1) {
+              const d = Math.hypot(c - 7.5, r - 7.5);
+              let a = 0;
+              for (const off of [0, 5.25]) {
+                const p = (phase + off) % 10.5;
+                a = Math.max(a, 1 - Math.abs(d - p) / 1.7);
+              }
+              values[r * N + c] = a > 0.75 ? 1 : a > 0.35 ? 0.55 : a > 0.12 ? 0.3 : 0;
+            }
+          }
+        } else if (anim === 'wave') {
+          for (let r = 0; r < N; r += 1) {
+            for (let c = 0; c < N; c += 1) {
+              const v = Math.sin((c + r) * 0.5 - t * 1.9) + 0.6 * Math.sin((c - r) * 0.34 + t * 0.8);
+              values[r * N + c] = v > 1.0 ? 1 : v > 0.2 ? 0.55 : v > -0.5 ? 0.25 : 0;
+            }
+          }
+        } else if (anim === 'morph') {
+          const cycle = 2.6;
+          const step = Math.floor(Math.max(t, 0) / cycle) % shapes.length;
+          const local = Math.max(t, 0) % cycle;
+          const current = shapes[step];
+          const next = shapes[(step + 1) % shapes.length];
+          if (local < 1.9) {
+            current.forEach((idx) => { values[idx] = 1; });
+          } else {
+            const p = clamp((local - 1.9) / 0.7, 0, 1);
+            current.forEach((idx) => { values[idx] = Math.max(values[idx], 1 - p); });
+            next.forEach((idx, i) => {
+              const q = clamp((local - 1.9 - i * 0.008) / 0.45, 0, 1);
+              values[idx] = Math.max(values[idx], q);
+            });
+          }
+        }
+      };
+
+      const apply = () => {
+        for (let i = 0; i < SIZE; i += 1) {
+          const v = values[i];
+          if (Math.abs(v - last[i]) < 0.03) continue;
+          last[i] = v;
+          const el = cells[i];
+          if (v > 0.02) {
+            el.classList.add('is-on');
+            el.classList.toggle('is-head', (anim === 'spiral' || anim === 'orbit') && v > 0.97);
+            el.style.opacity = v.toFixed(2);
+          } else {
+            el.classList.remove('is-on', 'is-head');
+            el.style.opacity = '';
+          }
+        }
+      };
+
+      const box = { rootEl, wrap: rootEl, anim, last, frame, apply, t0: 0, staticT: { spiral: 2.4, orbit: 1.6, ripple: 3.6, wave: 1.2, morph: 0.4 }[anim] || 1 };
+      box.staticFrame = () => {
+        frame(box.staticT);
+        last.fill(-1);
+        apply();
+      };
+      return box;
+    };
+
+    document.querySelectorAll('.dotbox').forEach((rootEl) => {
+      boxes.push(build(rootEl));
+    });
+    if (boxes.length === 0) return;
+
+    const now = performance.now() / 1000;
+    boxes.forEach((box, i) => {
+      box.t0 = now - i * 0.7;
+      box.staticFrame();
+    });
+
+    const reduced = () => root.classList.contains('no-motion')
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let raf = 0;
+    let lastTick = 0;
+    let visible = true;
+    let frozen = false;
+
+    function tick(ms) {
+      if (reduced()) {
+        if (!frozen) {
+          frozen = true;
+          boxes.forEach((box) => box.staticFrame());
+        }
+      } else {
+        frozen = false;
+        if (visible && ms - lastTick > 1000 / 12) {
+          lastTick = ms;
+          const t = ms / 1000;
+          boxes.forEach((box) => {
+            box.frame(t - box.t0);
+            box.apply();
+          });
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    }
+
+    const defaultSection = document.getElementById('default');
+    if (defaultSection) {
+      const io = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+      }, { threshold: 0.05 });
+      io.observe(defaultSection);
+    }
+
+    window.addEventListener('lab:replay', (event) => {
+      const scope = event.detail && event.detail.scope;
+      const nowS = performance.now() / 1000;
+      boxes.forEach((box, i) => {
+        if (scope && !scope.contains(box.rootEl)) return;
+        box.t0 = nowS - i * 0.35;
+        box.staticFrame();
+      });
+    });
+
+    window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
+      frozen = false;
+    });
+    motionBtn.addEventListener('click', () => { frozen = false; });
+
+    raf = requestAnimationFrame(tick);
+  })();
+
+  // Scrollspy for the section nav.
+  const links = [...document.querySelectorAll('.nav a')];
+  const sections = links.map((link) => document.querySelector(link.getAttribute('href')));
+  const spy = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const index = sections.indexOf(entry.target);
+      links.forEach((link, i) => link.classList.toggle('is-here', i === index));
+    }
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  sections.forEach((section) => section && spy.observe(section));
+
+  // Click any preview to replay just that one.
+  document.getElementById('gallery').addEventListener('click', (event) => {
+    const stage = event.target.closest('.stage');
+    if (!stage || !document.getElementById('gallery').contains(stage)) return;
+    restart(stage);
+  });
+</script>
+</body>
+</html>

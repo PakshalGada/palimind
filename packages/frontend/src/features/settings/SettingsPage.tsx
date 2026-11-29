@@ -1,18 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Search, X } from 'lucide-react';
 import { useApp } from '../../AppContext';
 import { api } from '../../api';
 import type { Theme } from '../../types';
 import { Button, SegmentedControl, Select, Toggle } from '../../ui/primitives';
+import { AppIcon, type AppIconName } from '../../ui/AppIcon';
 import {
   applyMotion,
-  applyPixelAccents,
   readMotion,
-  readPixelAccents,
   type MotionSetting,
-  type PixelAccents,
-} from '../../design/usePixelMotion';
-import { applyUiStyle, readUiStyle, type UiStyle } from '../../design/uiStyle';
+} from '../../design/useMotion';
 import { getUserName, setUserName } from '../../utils/userName';
 import {
   DEFAULT_TTS_VOICE,
@@ -45,7 +41,7 @@ interface SectionDef {
   key: SectionKey;
   label: string;
   group: NavGroup;
-  icon: ReactNode;
+  icon: AppIconName;
   keywords?: string[];
 }
 
@@ -56,86 +52,50 @@ const SECTIONS: SectionDef[] = [
     key: 'appearance',
     label: 'Appearance',
     group: 'Workspace',
-    keywords: ['theme', 'dark', 'light', 'name', 'motion', 'pixel', 'style'],
-    icon: (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 3a9 9 0 0 1 0 18V3z" fill="currentColor" stroke="none" opacity="0.55" />
-      </svg>
-    ),
+    keywords: ['theme', 'dark', 'light', 'name', 'motion', 'style'],
+    icon: 'sun',
   },
   {
     key: 'voice',
     label: 'Voice',
     group: 'Assistant',
     keywords: ['speak', 'tts', 'speech', 'read aloud', 'whisper', 'stt', 'kokoro', 'audio'],
-    icon: (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M11 5 6 9H3v6h3l5 4V5z" />
-        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-        <path d="M18.5 5.5a9 9 0 0 1 0 13" />
-      </svg>
-    ),
+    icon: 'volume',
   },
   {
     key: 'prompts',
     label: 'Prompt library',
     group: 'Assistant',
     keywords: ['prompt', 'template', 'slash', 'command', 'variable', 'snippet'],
-    icon: (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="m13 2-2 8h5l-7 12 2-8H6l7-12z" />
-      </svg>
-    ),
+    icon: 'bolt',
   },
   {
     key: 'opencode',
     label: 'OpenCode',
     group: 'Assistant',
     keywords: ['api key', 'cloud', 'connection'],
-    icon: (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="7.5" cy="15.5" r="3.5" />
-        <path d="M10.2 12.8 20 3M15 8l2.5 2.5" />
-      </svg>
-    ),
+    icon: 'key',
   },
   {
     key: 'models',
     label: 'Models',
     group: 'Assistant',
     keywords: ['embedding', 'index', 'whisper', 'transcribe'],
-    icon: (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-      </svg>
-    ),
+    icon: 'database',
   },
   {
     key: 'notifications',
     label: 'Notifications',
     group: 'Workspace',
     keywords: ['notify', 'desktop', 'permission', 'alert'],
-    icon: (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-        <path d="M13.7 21a2 2 0 0 1-3.4 0" />
-      </svg>
-    ),
+    icon: 'bell',
   },
   {
     key: 'desktop',
     label: 'Computer Use',
     group: 'System',
     keywords: ['desktop', 'accessibility', 'ghost cursor', 'agent', 'control'],
-    icon: (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="4" width="20" height="13" rx="2" />
-        <path d="M8 21h8M12 17v4" />
-        <path d="m9 9 2 2-2 2M13 13h3" />
-      </svg>
-    ),
+    icon: 'desktop',
   },
 ];
 
@@ -207,9 +167,7 @@ export default function SettingsPage() {
   const [embedModelBusy, setEmbedModelBusy] = useState(false);
 
   const [profileName, setProfileName] = useState(getUserName);
-  const [pixelAccents, setPixelAccents] = useState<PixelAccents>(readPixelAccents);
   const [motion, setMotion] = useState<MotionSetting>(readMotion);
-  const [uiStyle, setUiStyle] = useState<UiStyle>(readUiStyle);
 
   const [desktop, setDesktop] = useState<DesktopStatusView | null>(null);
   const [desktopBusy, setDesktopBusy] = useState(false);
@@ -575,7 +533,7 @@ export default function SettingsPage() {
         <div className="settings-page-header-inner">
           <h2>Settings</h2>
           <div className="settings-page-search">
-            <Search size={15} />
+            <AppIcon name="search" size={16} />
             <input
               type="text"
               placeholder="Search settings…"
@@ -592,7 +550,7 @@ export default function SettingsPage() {
             title="Close settings"
           >
             <kbd>Esc</kbd>
-            <X size={14} />
+            <AppIcon name="close" size={16} />
           </button>
         </div>
       </header>
@@ -613,7 +571,7 @@ export default function SettingsPage() {
                   className={`settings-nav-item${section === s.key ? ' active' : ''}`}
                   onClick={() => selectSection(s.key)}
                 >
-                  {s.icon}
+                  <AppIcon name={s.icon} size={16} />
                   <span>{s.label}</span>
                   {s.key === 'opencode' && (
                     <span
@@ -665,37 +623,12 @@ export default function SettingsPage() {
                   </button>
                 ))}
               </div>
-              <div className="settings-field">
-                <span className="settings-field-label">Interface style</span>
-                <SegmentedControl<UiStyle>
-                  value={uiStyle}
-                  ariaLabel="Interface style"
-                  options={[
-                    { value: 'pixel', label: 'Pixel' },
-                    { value: 'classic', label: 'Classic' },
-                  ]}
-                  onChange={(next) => {
-                    setUiStyle(next);
-                    applyUiStyle(next);
-                  }}
-                />
-              </div>
             </div>
             <div className="settings-card">
-              <div className="settings-card-title">Motion &amp; pixel accents</div>
+              <div className="settings-card-title">Motion</div>
               <p className="settings-hint">
-                Small step-timed marks for status and progress.
+                Controls interface transitions and animated status indicators.
               </p>
-              <Toggle
-                checked={pixelAccents === 'on'}
-                onChange={(on) => {
-                  const next: PixelAccents = on ? 'on' : 'off';
-                  setPixelAccents(next);
-                  applyPixelAccents(next);
-                }}
-                title="Pixel accents"
-                description="Status, streaming and progress."
-              />
               <div className="settings-field">
                 <span className="settings-field-label">Motion</span>
                 <SegmentedControl<MotionSetting>

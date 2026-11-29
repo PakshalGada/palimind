@@ -373,7 +373,12 @@ def test_agentic_retrieve_runs_parallel_plan_and_sufficiency(kb: Path, monkeypat
     merged = agentic.agentic_retrieve(
         engine, "compare part one and part two", limit=5, planner_model="m"
     )
-    assert sorted(engine.calls) == ["part one", "part two"]
+    # The original query is retrieved immediately while the planner runs.
+    assert sorted(engine.calls) == [
+        "compare part one and part two",
+        "part one",
+        "part two",
+    ]
     assert merged["rounds"] == 1
     assert merged["subqueries"] == ["part one", "part two"]
     assert merged["total_results"] >= 1

@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReasoningState } from '../model';
 import { formatRunDuration } from '../model';
 import { useBuffer } from '../hooks';
-import { Icon } from '../icons';
-import { PixelIcon } from '../../pixel/PixelIcon';
-import { PixelCaret } from '../../pixel/PixelCaret';
-import { PixelLoader } from '../../pixel/PixelLoader';
+import { AppIcon } from '../../../ui/AppIcon';
+import { Spinner } from '../../../ui/Spinner';
+import { StreamCaret } from '../../StreamCaret';
 import { LiveTimer } from '../primitives/LiveTimer';
 import type { ActivityStore } from '../store';
 
@@ -42,11 +41,11 @@ function LiveTrace({
       {showHeader && (
         <div className="act-reason__caption">
           <span className="act-reason__glyph" aria-hidden="true">
-            <PixelIcon name="spark" size={16} state="busy" />
+            <AppIcon name="spark" size={16} />
           </span>
           <span className="act-reason__caption-text">Thinking</span>
           <span className="act-reason__loader" aria-hidden="true">
-            <PixelLoader cell={1.5} label="Thinking" />
+            <Spinner size={16} decorative />
           </span>
           <LiveTimer startedAt={startedAt} active />
         </div>
@@ -60,7 +59,7 @@ function LiveTrace({
         }}
       >
         <span className="act-reason__tail-text">{text}</span>
-        <PixelCaret />
+        <StreamCaret />
       </div>
     </div>
   );
@@ -133,11 +132,11 @@ export function ReasoningBlock({
         onClick={() => setManual(!open)}
       >
         <span className="act-reason__settled-icon" aria-hidden="true">
-          <PixelIcon name="check" size={16} state="done" />
+          <AppIcon name="check" size={16} />
         </span>
         <span>{label}</span>
         <span className="act-chevron" data-open={open} aria-hidden="true">
-          <Icon name="chevron-right" size={13} />
+          <AppIcon name="chevron-right" size={16} />
         </span>
       </button>
       <SettledTrace store={store} fallback={reasoning.text} open={open} />

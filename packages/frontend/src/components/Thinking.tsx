@@ -1,10 +1,9 @@
 import type { CSSProperties } from 'react';
-import { PixelLoader } from './pixel/PixelLoader';
+import { Spinner } from '../ui/Spinner';
 
 /**
- * Small loading mark used by legacy call sites. It now renders the pixel
- * corner-walk instead of the old orbiting dots/rings, so the app has one
- * loading language: stepped pixel motion.
+ * Small loading mark used by legacy call sites. The old visual variants are
+ * kept as an API but now share the single SVG spinner family.
  */
 export type ThinkingVariant = 'orbit' | 'trace' | 'mesh' | 'ripple' | 'beacon' | 'bars';
 
@@ -17,21 +16,17 @@ interface ThinkingProps {
 }
 
 export default function Thinking({
-  size = 18,
+  size = 16,
   className = '',
   style,
   title,
 }: ThinkingProps) {
-  const cell = size >= 16 ? 2 : 1.5;
   return (
     <span
-      className={`tk tk--pixel${className ? ` ${className}` : ''}`}
+      className={`tk tk--spinner${className ? ` ${className}` : ''}`}
       style={{ width: size, height: size, display: 'inline-flex', ...style }}
-      role={title ? 'img' : undefined}
-      aria-label={title}
-      aria-hidden={title ? undefined : true}
     >
-      <PixelLoader cell={cell} label={title ?? 'Loading'} />
+      <Spinner size={size} label={title ?? 'Loading'} decorative={!title} />
     </span>
   );
 }

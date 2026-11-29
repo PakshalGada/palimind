@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from palimind.events import store
+
+_COUNT_LIMIT = 1000
 
 
 class StreamHub:
@@ -15,14 +18,30 @@ class StreamHub:
         self._queue_size = max(10, int(queue_size or 2000))
         self._counts: dict[str, int] = {}
 
-    async def publish(self, stream: str, event: dict[str, Any]) -> dict[str, Any]:
-        """Persist an event, then fan it out to live subscribers."""
-        stored = await asyncio.to_thread(store.append, stream, event)
+    async def publish(
+        self,
+        stream: str,
+        event: dict[str, Any],
+        *,
+        persist: bool = True,
+    ) -> dict[str, Any]:
+        """Fan out an event; optionally persist it for reconnect replay.
+
+        High-frequency frames (tokens) are published with ``persist=False``.
+        They still reach live subscribers, but a turn writes one final answer
+        instead of one SQLite row per token.
+        """
         stream = str(stream)
-        self._counts[stream] = self._counts.get(stream, 0) + 1
-        if self._counts[stream] % 500 == 0:
-            # Bound the log without blocking the producer's event loop.
-            await asyncio.to_thread(store.prune, stream, 5000)
+        if persist:
+            stored = await asyncio.to_thread(store.append, stream, event)
+            self._counts[stream] = self._counts.get(stream, 0) + 1
+            if self._counts[stream] % 500 == 0:
+                # Bound the log without blocking the producer's event loop.
+                await asyncio.to_thread(store.prune, stream, 5000)
+            if len(self._counts) > _COUNT_LIMIT:
+                self._counts.pop(next(iter(self._counts)), None)
+        else:
+            stored = {**event, "stream": stream, "created_at": time.time()}
         async with self._lock:
             queues = list(self._subs.get(stream, ()))
         for queue in queues:

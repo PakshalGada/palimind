@@ -54,7 +54,7 @@ function flushIntervalFor(length: number): number {
 export interface SendRequest {
   text: string;
   userText?: string;
-  mode: 'llm' | 'document';
+  mode: 'llm' | 'ask' | 'do';
   scope: string;
   sessionId: string | null;
   subMode?: string;
@@ -62,8 +62,8 @@ export interface SendRequest {
   webSearch?: boolean;
   /** What the user typed when `text` is an expanded hidden skill prompt. */
   displayText?: string;
-  /** Document-mode retrieval strategy: auto (default), off, or always. */
-  ragMode?: 'auto' | 'off' | 'always';
+  /** Retrieval strategy: fast (FlashAsk), auto, off, or always (Deep). */
+  ragMode?: 'fast' | 'auto' | 'off' | 'always';
   files?: string[];
   attachmentIds?: string[];
   /** Marker for a reply quote; stored on the user message. */
@@ -229,7 +229,10 @@ export function useChatStream(activityStore: ActivityStore): ChatStream {
 
       const params = new URLSearchParams({
         q: request.text,
-        chat_mode: request.mode,
+        // Ask is the document-RAG rail. Send the historical wire value so an
+        // older backend still routes it through retrieval instead of falling
+        // through to a plain LLM answer.
+        chat_mode: request.mode === 'ask' ? 'document' : request.mode,
         scope: request.scope,
       });
       if (request.subMode) params.set('llm_sub_mode', request.subMode);

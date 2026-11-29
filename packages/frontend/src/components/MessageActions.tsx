@@ -1,22 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  BookOpen,
-  Check,
-  ChevronDown,
-  Copy,
-  GitFork,
-  Loader2,
-  Pencil,
-  Pin,
-  RefreshCw,
-  Share2,
-  Square,
-  Star,
-  StarOff,
-  Trash2,
-  Volume2,
-} from 'lucide-react';
 import { useConfirm } from './ConfirmDialog';
+import { Spinner } from '../ui/Spinner';
+import { AppIcon } from '../ui/AppIcon';
 import { api } from '../api';
 import { saveToVault } from '../utils/artifactVault';
 import './MessageActions.css';
@@ -186,8 +171,8 @@ export default function MessageActions({
           aria-label="Copy message"
           onClick={() => setCopyMenuOpen((v) => !v)}
         >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-          <ChevronDown size={11} className="msg-action-caret" />
+          {copied ? <AppIcon name="check" size={16} /> : <AppIcon name="copy" size={16} />}
+          <AppIcon name="chevron-down" size={16} className="msg-action-caret" />
         </button>
         {copyMenuOpen && (
           <div className="msg-actions-menu" role="menu">
@@ -213,11 +198,11 @@ export default function MessageActions({
           onClick={onSpeak}
         >
           {speakLoading ? (
-            <Loader2 size={14} className="msg-action-spin" />
+            <Spinner size={16} decorative />
           ) : speaking ? (
-            <Square size={14} />
+            <AppIcon name="stop" size={16} />
           ) : (
-            <Volume2 size={14} />
+            <AppIcon name="volume" size={16} />
           )}
         </button>
       )}
@@ -230,7 +215,7 @@ export default function MessageActions({
           aria-label="Regenerate response"
           onClick={onRegenerate}
         >
-          <RefreshCw size={14} />
+          <AppIcon name="refresh" size={16} />
         </button>
       )}
 
@@ -242,7 +227,7 @@ export default function MessageActions({
           aria-label="Edit message"
           onClick={onEdit}
         >
-          <Pencil size={14} />
+          <AppIcon name="edit" size={16} />
         </button>
       )}
 
@@ -254,7 +239,7 @@ export default function MessageActions({
           aria-label="Fork conversation from this message"
           onClick={onFork}
         >
-          <GitFork size={14} />
+          <AppIcon name="fork" size={16} />
         </button>
       )}
 
@@ -265,7 +250,7 @@ export default function MessageActions({
         aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark message'}
         onClick={onToggleBookmark}
       >
-        {bookmarked ? <Star size={14} fill="currentColor" /> : <StarOff size={14} />}
+        <AppIcon name="bookmark" size={16} />
       </button>
 
       {onPin && (
@@ -276,7 +261,7 @@ export default function MessageActions({
           aria-label="Pin message to chat context"
           onClick={onPin}
         >
-          <Pin size={14} />
+          <AppIcon name="pin" size={16} />
         </button>
       )}
 
@@ -291,8 +276,8 @@ export default function MessageActions({
             aria-expanded={saveMenuOpen}
             onClick={() => setSaveMenuOpen((v) => !v)}
           >
-            <BookOpen size={14} />
-            <ChevronDown size={11} className="msg-action-caret" />
+            <AppIcon name="book" size={16} />
+            <AppIcon name="chevron-down" size={16} className="msg-action-caret" />
           </button>
           {saveMenuOpen && (
             <div className="msg-actions-menu" role="menu">
@@ -361,8 +346,8 @@ export default function MessageActions({
           aria-expanded={shareMenuOpen}
           onClick={() => setShareMenuOpen((v) => !v)}
         >
-          <Share2 size={14} />
-          <ChevronDown size={11} className="msg-action-caret" />
+          <AppIcon name="share" size={16} />
+          <AppIcon name="chevron-down" size={16} className="msg-action-caret" />
         </button>
         {shareMenuOpen && (
           <div className="msg-actions-menu" role="menu">
@@ -389,7 +374,7 @@ export default function MessageActions({
         aria-label="Delete message"
         onClick={handleDelete}
       >
-        <Trash2 size={14} />
+        <AppIcon name="trash" size={16} />
       </button>
     </div>
   );

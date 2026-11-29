@@ -1,0 +1,19 @@
+{
+  "mode": "fake",
+  "space": "/tmp/flashask-bench-yztwocnr",
+  "queries": 10,
+  "baseline": {
+    "p50_ms": 8.5,
+    "p95_ms": 11.2,
+    "mean_context_tokens": 258.6
+  },
+  "flash": {
+    "cold_p50_ms": 2.4,
+    "p50_ms": 2.2,
+    "p95_ms": 9.6,
+    "cached_p50_ms": 0.1,
+    "mean_context_tokens": 327.1,
+    "instant_answers": 7,
+    "early_exits": 6
+  }
+}

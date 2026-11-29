@@ -275,15 +275,28 @@ export function reduceActivity(state: ActivityState, event: ActivityEvent): Acti
       const experts = state.experts ?? [];
       const existing = experts.find((expert) => expert.id === event.id);
       if (existing) {
-        if (existing.name === event.name && existing.status === 'running') return state;
+        if (
+          existing.name === event.name &&
+          existing.task === event.task &&
+          existing.status === 'running'
+        ) {
+          return state;
+        }
         return {
           ...state,
           experts: experts.map((expert) =>
-            expert.id === event.id ? { ...expert, name: event.name } : expert,
+            expert.id === event.id
+              ? { ...expert, name: event.name, task: event.task ?? expert.task }
+              : expert,
           ),
         };
       }
-      const expert: Expert = { id: event.id, name: event.name, status: 'running' };
+      const expert: Expert = {
+        id: event.id,
+        name: event.name,
+        status: 'running',
+        task: event.task,
+      };
       return { ...state, experts: [...experts, expert], status: deriveStatus({ ...state, status: 'working' }) };
     }
 
@@ -306,6 +319,17 @@ export function reduceActivity(state: ActivityState, event: ActivityEvent): Acti
         snippet: snippet.length > MAX_EXPERT_SNIPPET ? snippet.slice(-MAX_EXPERT_SNIPPET) : snippet,
       };
       return { ...state, experts: next };
+    }
+
+    case 'expert.reset': {
+      const experts = state.experts ?? [];
+      if (!experts.some((expert) => expert.id === event.id)) return state;
+      return {
+        ...state,
+        experts: experts.map((expert) =>
+          expert.id === event.id ? { ...expert, snippet: '' } : expert,
+        ),
+      };
     }
 
     case 'expert.end': {

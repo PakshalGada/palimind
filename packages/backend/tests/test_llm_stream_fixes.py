@@ -387,7 +387,12 @@ def test_moe_failed_refine_keeps_good_synthesis(monkeypatch) -> None:
         _fake_llm_safe(
             {
                 "[router error": '{"simple": false, "needs_code": true}',
-                "[orchestrator error": json.dumps([{"agent_id": 1, "task": "t", "tools": []}]),
+                "[orchestrator error": json.dumps(
+                    [
+                        {"agent_id": 1, "task": "t1", "tools": []},
+                        {"agent_id": 2, "task": "t2", "tools": []},
+                    ]
+                ),
                 "[verify error": '{"answers_query": false, "missing_facts": "x"}',
             }
         ),
@@ -412,7 +417,7 @@ def test_moe_failed_refine_keeps_good_synthesis(monkeypatch) -> None:
             "http://x",
             "orch",
             "worker",
-            num_workers=1,
+            num_workers=2,
         )
     )
     assert calls["n"] == 2

@@ -70,7 +70,7 @@ export default function SetupProgress() {
             value={task.progress}
             label={
               <>
-                <Thinking variant="beacon" size={12} />
+                <Thinking variant="beacon" size={16} />
                 {task.label}
                 {task.message ? ` — ${task.message}` : ''}
               </>

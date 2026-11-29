@@ -12,9 +12,8 @@ import {
   type TextareaHTMLAttributes,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
-import { PixelMeter } from '../components/pixel/PixelMeter';
-import { PixelStamp } from '../components/pixel/PixelStamp';
+import { AppIcon, type AppIconName } from './AppIcon';
+import { Spinner as SvgSpinner } from './Spinner';
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
@@ -317,7 +316,7 @@ export function InlineError({
 }) {
   return (
     <div className={`ui-error-banner ${className}`.trim()} role="alert">
-      <AlertTriangle size={15} className="ui-error-banner__icon" />
+      <AppIcon name="alert" size={16} className="ui-error-banner__icon" />
       <div className="ui-error-banner__text">
         <span className="ui-error-banner__title">{title}</span>
         {message != null && <span className="ui-error-banner__message">{message}</span>}
@@ -334,7 +333,7 @@ export function InlineError({
           onClick={onDismiss}
           aria-label="Dismiss error"
         >
-          <X size={13} />
+          <AppIcon name="close" size={16} />
         </button>
       )}
     </div>
@@ -666,14 +665,7 @@ export function SegmentedControl<T extends string>({
 }
 
 export function Spinner({ size = 16, className = '' }: { size?: number; className?: string }) {
-  return (
-    <span
-      className={`ui-spinner ${className}`.trim()}
-      style={{ width: size, height: size }}
-      aria-label="Loading"
-      role="status"
-    />
-  );
+  return <SvgSpinner size={size} label="Loading" className={className} />;
 }
 
 export function EmptyState({
@@ -709,12 +701,12 @@ export function EmptyState({
 
 export type ToastTone = 'default' | 'success' | 'warning' | 'error' | 'info';
 
-const TOAST_ICONS = {
-  warning: AlertTriangle,
-  error: XCircle,
-  info: Info,
-  default: Info,
-} as const;
+const TOAST_ICONS: Record<'warning' | 'error' | 'info' | 'default', AppIconName> = {
+  warning: 'alert',
+  error: 'cross',
+  info: 'info',
+  default: 'info',
+};
 
 export function Toast({
   title,
@@ -734,11 +726,11 @@ export function Toast({
   duration?: number;
   className?: string;
 }) {
-  const Icon = TOAST_ICONS[tone === 'success' ? 'default' : tone];
+  const iconName = TOAST_ICONS[tone === 'success' ? 'default' : tone];
   return (
     <div className={`ui-toast ui-toast--${tone} ${className}`.trim()} role={tone === 'error' ? 'alert' : 'status'}>
       <span className="ui-toast__icon" aria-hidden="true">
-        {tone === 'success' ? <PixelStamp tone="done" size={16} /> : <Icon size={16} />}
+        {tone === 'success' ? <AppIcon name="check" size={16} /> : <AppIcon name={iconName} size={16} />}
       </span>
       <div className="ui-toast__body">
         {title != null && <div className="ui-toast__title">{title}</div>}
@@ -758,7 +750,7 @@ export function Toast({
       )}
       {onDismiss && (
         <button type="button" className="ui-toast__close" onClick={onDismiss} aria-label="Dismiss notification">
-          <X size={14} />
+          <AppIcon name="close" size={16} />
         </button>
       )}
       {duration != null && duration > 0 && (
@@ -931,9 +923,8 @@ export function Tabs<T extends string>({
 }
 
 /**
- * Progress. Renders the discrete pixel meter (eight cells) rather than a
- * smooth bar. Pass `value` (0–1) for determinate progress or `null` for an
- * indeterminate march.
+ * Progress. Renders a standard rounded progress bar. Pass `value` (0–1) for
+ * determinate progress or `null` for an indeterminate slide.
  */
 export function ProgressBar({
   value,
@@ -946,13 +937,34 @@ export function ProgressBar({
   showPercent?: boolean;
   className?: string;
 }) {
+  const indeterminate = value == null;
+  const pct = indeterminate
+    ? undefined
+    : Math.round(Math.min(1, Math.max(0, value)) * 100);
   return (
-    <PixelMeter
-      value={value ?? null}
-      label={label}
-      showPercent={showPercent}
-      ariaLabel={typeof label === 'string' ? label : 'Progress'}
-      className={className}
-    />
+    <div
+      className={`ui-progress${indeterminate ? ' is-indeterminate' : ''} ${className}`.trim()}
+    >
+      {label != null && <div className="ui-progress__label">{label}</div>}
+      <div
+        className="ui-progress__track"
+        role="progressbar"
+        aria-label={typeof label === 'string' ? label : 'Progress'}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+      >
+        <span
+          className="ui-progress__fill"
+          style={indeterminate ? undefined : { width: `${pct}%` }}
+        />
+      </div>
+      {showPercent && pct != null && (
+        <div className="ui-progress__meta">
+          <span />
+          <span>{pct}%</span>
+        </div>
+      )}
+    </div>
   );
 }

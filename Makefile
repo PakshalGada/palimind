@@ -16,7 +16,7 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev build test lint fmt typecheck icons check-imports backend-test frontend-test frontend-deps frontend-build desktop-native desktop-bundle desktop-test desktop-dogfood desktop-x11-check desktop-x11-gate desktop-lint desktop-smoke agent-benchmark agent-benchmark-live agent-benchmark-vs-grok routing-probe clean
+.PHONY: help dev build test lint fmt typecheck icons check-imports backend-test frontend-test frontend-deps frontend-build desktop-native desktop-bundle desktop-test desktop-dogfood desktop-x11-check desktop-x11-gate desktop-lint desktop-smoke agent-benchmark agent-benchmark-live agent-benchmark-vs-grok routing-probe ask-bench ask-bench-live ask-e2e clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "\033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -109,6 +109,15 @@ agent-benchmark-vs-grok: ## Head-to-head local model vs hosted Grok baseline
 		--baseline-model $(AGENT_BASELINE_MODEL) \
 		--baseline-url $(AGENT_BASELINE_URL) \
 		--json benchmarks/agent-capability-vs-grok.json
+
+ask-bench: ## Benchmark FlashAsk retrieval (offline fixture)
+	$(PY_BIN) scripts/ask_bench.py
+
+ask-bench-live: ## Benchmark FlashAsk retrieval with real Ollama embeddings
+	$(PY_BIN) scripts/ask_bench.py --live --copies 10
+
+ask-e2e: ## End-to-end FlashAsk answer benchmark (ASK_MODEL=...)
+	$(PY_BIN) scripts/ask_e2e_bench.py --model $${ASK_MODEL:-gemma4:e2b}
 
 routing-probe: ## Prove capability routing on a hard task (local vs frontier)
 	PALIMIND_AGENT_MODEL_ROUTING=off $(PY_BIN) scripts/routing_live_probe.py \

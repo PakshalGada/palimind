@@ -251,6 +251,20 @@ IMAGE_MAX_SIDE: int = _env_int("PALIMIND_IMAGE_MAX_SIDE", 1024)
 # Run the post-synthesis verification/critique pass (uses the light model).
 MOE_VERIFY: bool = _env_bool("PALIMIND_MOE_VERIFY", True)
 
+# Chat continuity: how much recent transcript (after stripping the process
+# block) and attachment text the planner/experts may see.
+MOE_HISTORY_MAX_CHARS: int = _env_int("PALIMIND_MOE_HISTORY_MAX_CHARS", 4000)
+MOE_ATTACHMENT_MAX_CHARS: int = _env_int("PALIMIND_MOE_ATTACHMENT_MAX_CHARS", 8000)
+
+# Keep the synthesis prompt inside the context window even with four verbose
+# experts. Outputs are clipped per expert and as a whole.
+MOE_EXPERT_OUTPUT_CHARS: int = _env_int("PALIMIND_MOE_EXPERT_OUTPUT_CHARS", 4000)
+MOE_SYNTHESIS_INPUT_CHARS: int = _env_int("PALIMIND_MOE_SYNTHESIS_INPUT_CHARS", 12000)
+
+# Per-agent wall-clock budget. A hung worker must not stall the whole chat
+# turn; the pipeline synthesizes whatever finished by the deadline.
+MOE_AGENT_TIMEOUT: float = _env_float("PALIMIND_MOE_AGENT_TIMEOUT", 420.0)
+
 # Bounded retries for transient LLM failures (timeout / HTTP 5xx / 429).
 LLM_RETRIES: int = _env_int("PALIMIND_LLM_RETRIES", 2)
 

@@ -210,6 +210,7 @@ def generate_embeddings_batch(
     root: Path | None = None,
     *,
     expected_dim: int | None = None,
+    timeout: float = 300.0,
 ) -> list[list[float]]:
     """Generate embeddings for multiple texts with per-text cache check."""
     if not texts:
@@ -234,7 +235,7 @@ def generate_embeddings_batch(
     url = f"{ollama_url.rstrip('/')}/api/embed"
     payload = {"model": embed_model, "input": uncached, "keep_alive": "1h"}
     try:
-        response = httpx.post(url, json=payload, timeout=300.0, headers=proxy_auth_headers(url))
+        response = httpx.post(url, json=payload, timeout=timeout, headers=proxy_auth_headers(url))
         response.raise_for_status()
     except httpx.TimeoutException as e:
         raise EmbeddingError(f"Batch embedding request timed out: {e}") from e

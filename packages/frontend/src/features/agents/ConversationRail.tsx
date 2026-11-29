@@ -16,8 +16,7 @@ import { useApp } from '../../AppContext';
 import AgentAvatar from '../../components/AgentAvatar';
 import ContextMenu from '../../components/ContextMenu';
 import { useConfirm } from '../../components/ConfirmDialog';
-import { PixelGlyph } from '../../components/pixel/PixelGlyph';
-import { pixelForStatus } from '../../components/pixel/pixelStatus';
+import { StatusMark } from '../../ui/StatusMark';
 import { botStateFor } from '../../bots/config';
 import type { AgentListItem, BrowserTakeover, Channel, Team } from '../../types';
 import './ConversationRail.css';
@@ -354,7 +353,7 @@ export default function ConversationRail({
           onClick={() => window.dispatchEvent(new CustomEvent('palimind:open-inbox'))}
         >
           <span className="ag-rail__needs-dot">
-            <PixelGlyph sprite={pixelForStatus('waiting')} cell={1.15} />
+            <StatusMark status="waiting" size={14} />
           </span>
           <span className="ag-rail__needs-text">
             {needsYou} waiting on you
@@ -400,7 +399,7 @@ export default function ConversationRail({
                   </span>
                   <span className="ag-rail__row-trail">
                     {status === 'working' && (
-                      <PixelGlyph sprite={pixelForStatus('working')} cell={1.1} />
+                      <StatusMark status="running" size={14} />
                     )}
                     {(agent.unread_count || 0) > 0 && (
                       <span className="ag-rail__unread" aria-label={`${agent.unread_count} unread`}>
@@ -491,7 +490,7 @@ export default function ConversationRail({
                     {team.members.length} members{team.running ? ' · working' : ''}
                   </span>
                 </span>
-                {team.running && <PixelGlyph sprite={pixelForStatus('working')} cell={1.1} />}
+                {team.running && <StatusMark status="running" size={14} />}
               </button>
             ))}
           </section>

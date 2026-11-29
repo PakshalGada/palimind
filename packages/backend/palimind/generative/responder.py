@@ -62,6 +62,9 @@ def generate_response_stream(
     is_chat_only: bool = False,
     num_ctx: int | None = None,
     on_reasoning: Callable[[str], None] | None = None,
+    num_predict: int | None = None,
+    think: bool | None = None,
+    keep_alive: str | None = None,
 ) -> Iterator[str]:
     """Yield response tokens from Ollama.
 
@@ -118,6 +121,12 @@ def generate_response_stream(
     eff_ctx = _effective_num_ctx(messages, num_ctx)
     if eff_ctx and eff_ctx > 0:
         payload["options"] = {"num_ctx": eff_ctx}
+    if num_predict is not None and int(num_predict) > 0:
+        payload.setdefault("options", {})["num_predict"] = int(num_predict)
+    if think is not None:
+        payload["think"] = bool(think)
+    if keep_alive:
+        payload["keep_alive"] = str(keep_alive)
 
     # Transient failures (connection dropped mid-stream before any tokens were
     # produced, connect/read errors, timeouts) are retried with a short backoff.

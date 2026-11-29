@@ -13,9 +13,8 @@ import { api } from '../../api';
 import { useApp } from '../../AppContext';
 import { useConfirm } from '../../components/ConfirmDialog';
 import SurfaceHeader from '../../components/layout/SurfaceHeader';
-import { PixelGlyph } from '../../components/pixel/PixelGlyph';
-import { PixelMeter } from '../../components/pixel/PixelMeter';
-import { Dialog, EmptyState, InlineError, SkeletonList } from '../../ui/primitives';
+import { AppIcon } from '../../ui/AppIcon';
+import { Dialog, EmptyState, InlineError, ProgressBar, SkeletonList } from '../../ui/primitives';
 import type { Project, ProjectArtifact } from '../../types';
 import { relativeTime } from '../../utils/time';
 import './projects.css';
@@ -295,7 +294,7 @@ export default function ProjectsView() {
           ) : projects.length === 0 ? (
             <EmptyState
               compact
-              glyph={<PixelGlyph sprite="folder" cell={3} />}
+              glyph={<AppIcon name="folder" size={32} />}
               title="No projects yet"
               description="Use a template to create your first project."
             />
@@ -356,7 +355,7 @@ export default function ProjectsView() {
               <div className="projects-zero">
                 <div className="projects-zero__head">
                   <span className="projects-zero__glyph">
-                    <PixelGlyph sprite="projects" cell={4} />
+                    <AppIcon name="projects" size={32} />
                   </span>
                   <div>
                     <h2>Create your first project</h2>
@@ -388,7 +387,7 @@ export default function ProjectsView() {
               </div>
             ) : (
               <EmptyState
-                glyph={<PixelGlyph sprite="folder" cell={4} />}
+                glyph={<AppIcon name="folder" size={32} />}
                 title="Select a project"
                 description="Select a project or create one."
               />
@@ -476,10 +475,10 @@ export default function ProjectsView() {
                       <dt>Index health</dt>
                       <dd>
                         {syncing ? (
-                          <PixelMeter value={null} label="Syncing…" />
+                          <ProgressBar value={null} label="Syncing…" />
                         ) : indexed ? (
                           <span className="projects-health is-ready">
-                            <PixelGlyph sprite="check" cell={1.5} />
+                            <AppIcon name="check" size={16} />
                             {kb?.indexed_files ?? 0} files · {kb?.chunks ?? 0} chunks
                           </span>
                         ) : (

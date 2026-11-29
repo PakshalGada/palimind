@@ -187,6 +187,21 @@ everything you want to search: a folder on disk, saved web pages, notes, PDFs
 and feeds. You don't need an existing folder — PaliMind can create one anywhere
 you choose.
 
+Knowledge has two modes:
+
+- **Ask** — a question answered only from this space, with inline citations.
+  **Fast** (default) runs FlashAsk: factual lookups are resolved from the FTS
+  lane in a few milliseconds without an embedding call or the model; everything
+  else uses one embedding, parallel keyword/summary/vector lanes with a 220 ms
+  deadline, query-focused sentence compression, and an instant extractive
+  answer when a passage already contains it. **Deep** switches to the agentic
+  multi-hop loop.
+- **Do** — an instruction that produces a deliverable from the space and saves
+  it back as a source. Use `/notes`, `/brief`, `/docx`, `/pptx`, `/timeline`,
+  `/compare` or just say what you want ("make a deck about the renewal risks").
+  Outputs are tagged `generated` and write into `sources/`, so they are
+  searchable next time.
+
 1. Open **Knowledge** and choose **Create a space**. Name it and pick any parent
    folder on disk, or choose **Connect a folder** to index one you already have.
 2. In **Sources**, paste one or more links (one per line) or write a note.

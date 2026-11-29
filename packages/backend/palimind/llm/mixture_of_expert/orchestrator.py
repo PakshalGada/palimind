@@ -9,16 +9,21 @@ from pathlib import Path
 from typing import Any
 
 from palimind.llm.mixture_of_expert.agents import run_agent
-from palimind.llm.mixture_of_expert.llm import llm_chat_safe
+from palimind.llm.mixture_of_expert.llm import llm_chat_safe, llm_chat_stream
 from palimind.llm.mixture_of_expert.planner import (
+    _is_agent_failure,
     build_planner_prompt,
     build_synthesis_prompt,
     build_verify_prompt,
+    normalize_plan,
     parse_plan,
 )
 from palimind.llm.mixture_of_expert.tools import set_tool_context
 from palimind.opencode.client import proxy_auth_headers
 from palimind.settings import (
+    MOE_AGENT_TIMEOUT,
+    MOE_ATTACHMENT_MAX_CHARS,
+    MOE_HISTORY_MAX_CHARS,
     MOE_MAX_CONCURRENCY,
     MOE_NUM_CTX,
     MOE_VERIFY,
@@ -44,6 +49,141 @@ _CODE_HINTS = re.compile(
 _SIMPLE_HINTS = re.compile(
     r"^(hi|hello|hey|thanks|thank you|ok|okay|great|cool)[\s!.?]*$", re.IGNORECASE
 )
+_ATTACHMENT_HINTS = re.compile(
+    r"\b(attached|attachment|uploaded|this (file|document|pdf|spreadsheet)|"
+    r"the (file|document|pdf|spreadsheet) I (attached|uploaded))\b",
+    re.IGNORECASE,
+)
+_PROCESS_DETAILS_RE = re.compile(
+    r'\n?<details class="moe-process-details">.*?</details>\n?', re.DOTALL
+)
+_FOLLOWUP_START_RE = re.compile(
+    r"^(and|but|so|then|also|what about|how about|why|how so|can you|could you|"
+    r"please|continue|keep going|go on|expand|elaborate|more|tell me more|"
+    r"the (first|second|third|last|other|same)|it|that|this|those|these)\b",
+    re.IGNORECASE,
+)
+_FOLLOWUP_REFERENCE_RE = re.compile(
+    r"\b(previous|above|earlier|last (answer|response|message)|your answer|"
+    r"the (first|second|third|last) (one|option|point|item)|that list|this list)\b",
+    re.IGNORECASE,
+)
+_SHORT_FOLLOWUP_RE = re.compile(
+    r"^(why|how|and|so|then|more|continue|keep going|go on|really|elaborate|expand)\b",
+    re.IGNORECASE,
+)
+
+
+def _clip_text(text: str, limit: int, *, label: str = "content") -> str:
+    """Keep the useful head and tail of a prompt section under *limit* chars."""
+    value = str(text or "").strip()
+    if limit <= 0 or len(value) <= limit:
+        return value
+    marker = f"\n\n… [{len(value) - limit} characters of {label} elided] …\n\n"
+    budget = max(0, limit - len(marker))
+    head = int(budget * 0.7)
+    tail = max(0, budget - head)
+    return f"{value[:head]}{marker}{value[-tail:] if tail else ''}"
+
+
+def _strip_process_details(text: str) -> str:
+    """Remove the saved "View Agent Process" block from prior assistant turns."""
+    return _PROCESS_DETAILS_RE.sub("\n", str(text or "")).strip()
+
+
+def format_chat_history(
+    short_term: list[dict] | None,
+    max_chars: int = MOE_HISTORY_MAX_CHARS,
+) -> str:
+    """Format recent chat turns for MoE prompts without the saved process block.
+
+    The session stores the full assistant answer (including the collapsible
+    agent-process details) as message content. Feeding that back verbatim
+    wastes context and lets stale tool logs leak into new plans, so strip it
+    and keep a bounded transcript with the most recent turns last.
+    """
+    if not short_term:
+        return ""
+    lines: list[str] = []
+    for message in short_term[-10:]:
+        if not isinstance(message, dict):
+            continue
+        role = str(message.get("role") or "")
+        if role not in ("user", "assistant", "system"):
+            continue
+        content = _strip_process_details(str(message.get("content") or ""))
+        if not content:
+            continue
+        speaker = "User" if role == "user" else "Assistant"
+        per_message = 1200 if role == "user" else 2400
+        lines.append(f"{speaker}: {_clip_text(content, per_message, label='message')}")
+
+    while len(lines) > 1 and sum(len(line) + 2 for line in lines) > max_chars:
+        lines.pop(0)
+    return _clip_text("\n\n".join(lines), max_chars, label="conversation history")
+
+
+def _looks_like_followup(query: str) -> bool:
+    value = (query or "").strip()
+    if not value or _SIMPLE_HINTS.match(value):
+        return False
+    if _FOLLOWUP_START_RE.match(value) or _FOLLOWUP_REFERENCE_RE.search(value):
+        return True
+    # Very short messages ("Why?", "And the cost?") depend on the previous
+    # turn; a short standalone question ("What is MoE?") does not.
+    if len(value.split()) <= 4 and _SHORT_FOLLOWUP_RE.match(value):
+        return True
+    return False
+
+
+def rewrite_followup_query(
+    query: str,
+    history_context: str,
+    router_model: str,
+    ollama_url: str,
+    usage_cb: Callable[[dict], None] | None = None,
+) -> str:
+    """Turn a context-dependent follow-up into a standalone planning query."""
+    if not history_context.strip():
+        return query
+    prompt = (
+        "Rewrite the user's latest message as a standalone question or task for a "
+        "planning system. Resolve pronouns and references such as 'the second one' "
+        "using the conversation history. Preserve the user's intent. Return ONLY the "
+        "rewritten message, in under 60 words, with no quotes or explanation.\n\n"
+        f"Conversation history:\n{history_context}\n\n"
+        f"Latest user message: {query}"
+    )
+    result = llm_chat_safe(
+        [{"role": "user", "content": prompt}],
+        router_model,
+        ollama_url,
+        temperature=0.0,
+        num_predict=90,
+        read_timeout=30.0,
+        num_ctx=MOE_NUM_CTX,
+        error_prefix="[rewrite error",
+    )
+    if usage_cb is not None:
+        usage_cb(result.get("usage") or {})
+    text = str(result.get("content") or "").strip()
+    if not text or text.startswith("[rewrite error"):
+        return query
+    text = re.sub(
+        r"^(rewritten( query| message)?|standalone( query)?)\s*:\s*", "", text, flags=re.I
+    )
+    text = text.strip().strip('"').strip("'").strip()
+    if not text or len(text) > 500:
+        return query
+    return text
+
+
+def _usage_totals(usage: dict[str, dict]) -> dict[str, int]:
+    prompt = sum(int((entry or {}).get("prompt_tokens", 0) or 0) for entry in usage.values())
+    completion = sum(
+        int((entry or {}).get("completion_tokens", 0) or 0) for entry in usage.values()
+    )
+    return {"prompt_tokens": prompt, "completion_tokens": completion}
 
 
 def heuristic_route(query: str) -> dict[str, Any]:
@@ -111,7 +251,12 @@ def _is_trivial_query(query: str) -> bool:
         return True
     if _SIMPLE_HINTS.match(q):
         return True
-    if len(q) <= 60 and not (_WEB_HINTS.search(q) or _DOC_HINTS.search(q) or _CODE_HINTS.search(q)):
+    if len(q) <= 60 and not (
+        _WEB_HINTS.search(q)
+        or _DOC_HINTS.search(q)
+        or _CODE_HINTS.search(q)
+        or _ATTACHMENT_HINTS.search(q)
+    ):
         return True
     return False
 
@@ -167,17 +312,44 @@ def _default_plan(query: str, route: dict[str, Any], num_workers: int) -> list[d
                 "context": query,
             }
         )
+    return plan[:num_workers]
+
+
+def _ensure_plan_capability(
+    plan: list[dict[str, Any]],
+    num_workers: int,
+    tool_names: list[str],
+    label: str,
+    task: str,
+    context: str,
+) -> list[dict[str, Any]]:
+    """Guarantee a tool-backed expert without dropping another required aspect.
+
+    The planner is given routing hints, but a lazy/invalid plan can still miss
+    web, document or code coverage. Add an expert when there is room; when the
+    plan is full, fold the tools into the last expert instead of replacing it
+    (replacing would silently drop another aspect the user asked for).
+    """
+    wanted = set(tool_names)
+    if any(wanted & set(agent.get("tools", [])) for agent in plan):
+        return plan
     if len(plan) < num_workers:
         plan.append(
             {
                 "agent_id": len(plan) + 1,
-                "label": "Reviewer & Synthesizer",
-                "task": f"Review and verify output accuracy for: {query}",
-                "tools": [],
-                "context": query,
+                "label": label,
+                "task": task,
+                "tools": list(tool_names),
+                "context": context,
             }
         )
-    return plan[:num_workers]
+        return plan
+    if not plan:
+        return plan
+    last = plan[-1]
+    last["tools"] = list(dict.fromkeys([*last.get("tools", []), *tool_names]))
+    last["task"] = f"{last.get('task', '')}\nAlso handle: {task}".strip()
+    return plan
 
 
 def _with_tag(model: str) -> str:
@@ -239,7 +411,7 @@ def _needs_refinement(critique: dict[str, Any]) -> bool:
         return False
     if critique.get("answers_query") is False:
         return True
-    for key in ("missing_scope", "missing_facts", "conflicts"):
+    for key in ("missing_scope", "missing_facts", "conflicts", "unsupported_citations"):
         if str(critique.get(key) or "").strip():
             return True
     return False
@@ -251,6 +423,7 @@ def _format_verify_feedback(critique: dict[str, Any]) -> str:
         ("missing_scope", "Did not fully answer the query"),
         ("missing_facts", "Missing important facts"),
         ("conflicts", "Conflicting or unsupported claims"),
+        ("unsupported_citations", "Citations not supported by the expert outputs"),
         ("suggestions", "Suggestions"),
     ):
         value = str(critique.get(key) or "").strip()
@@ -266,6 +439,76 @@ def _format_verify_feedback(critique: dict[str, Any]) -> str:
 # ── pipeline ──────────────────────────────────────────────────────────────
 
 
+async def _stream_completion(
+    prompt: str,
+    model: str,
+    ollama_url: str,
+    emit: Callable[[dict], Awaitable[None]],
+    *,
+    read_timeout: float = 600.0,
+) -> tuple[str, dict, bool, str]:
+    """Stream a synthesis call and forward tokens as ``synthesis_token`` events.
+
+    Returns ``(content, usage, streamed, error)``. The worker thread owns the
+    blocking HTTP stream; tokens are put on an asyncio queue so the event loop
+    can keep flushing SSE progress while the model writes.
+    """
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+
+    def worker() -> None:
+        parts: list[str] = []
+        fallback_content = ""
+        usage: dict = {}
+        error = ""
+        try:
+            for event in llm_chat_stream(
+                [{"role": "user", "content": prompt}],
+                model,
+                ollama_url,
+                read_timeout=read_timeout,
+                num_ctx=MOE_NUM_CTX,
+            ):
+                if event.get("type") == "token":
+                    text = str(event.get("text") or "")
+                    if text:
+                        parts.append(text)
+                        try:
+                            loop.call_soon_threadsafe(queue.put_nowait, ("token", text))
+                        except RuntimeError:  # event loop already closed
+                            pass
+                elif event.get("type") == "usage":
+                    usage = event.get("usage") or {}
+                if event.get("type") in ("tool_calls", "usage"):
+                    # Some OpenAI-compatible endpoints send the whole content
+                    # in the final event instead of token deltas.
+                    fallback_content = str(event.get("content") or fallback_content)
+        except Exception as exc:  # noqa: BLE001 - caller falls back / keeps partial
+            error = str(exc)
+        finally:
+            final_content = "".join(parts) or fallback_content
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, ("done", final_content, usage, error))
+            except RuntimeError:
+                pass
+
+    future = loop.run_in_executor(None, worker)
+    streamed = False
+    content = ""
+    usage: dict = {}
+    error = ""
+    while True:
+        item = await queue.get()
+        if item[0] == "token":
+            streamed = True
+            await emit({"type": "synthesis_token", "text": item[1]})
+            continue
+        content, usage, error = str(item[1] or ""), item[2] or {}, str(item[3] or "")
+        break
+    await future
+    return content, usage, streamed, error
+
+
 async def run_moe_pipeline(
     user_query: str,
     ollama_url: str,
@@ -279,10 +522,25 @@ async def run_moe_pipeline(
     root: Path | None = None,
     worker_url: str | None = None,
     force_web: bool = False,
+    attachment_context: str = "",
+    files_filter: list[str] | None = None,
+    stream_synthesis: bool = False,
 ) -> dict[str, Any]:
     from palimind.memory.hierarchical import format_hierarchical_memory_context
 
-    memory_ctx = format_hierarchical_memory_context(mid_term_summary, long_term_episodes or [])
+    memory_ctx = _strip_process_details(
+        format_hierarchical_memory_context(mid_term_summary, long_term_episodes or [])
+    )
+    history_context = format_chat_history(short_term)
+    attachment_context = _clip_text(
+        attachment_context, MOE_ATTACHMENT_MAX_CHARS, label="attachments"
+    )
+    if files_filter:
+        selected = "\n".join(f"- {name}" for name in files_filter if str(name).strip())
+        if selected:
+            attachment_context = (
+                f"{attachment_context}\n\n[SELECTED WORKSPACE FILES]\n{selected}"
+            ).strip()
 
     async def emit(event: dict):
         if on_progress:
@@ -332,21 +590,42 @@ async def run_moe_pipeline(
             usage[stage] = u
 
     # ── Route ────────────────────────────────────────────────────────────
+    planning_query = user_query
+    follow_up = bool(history_context) and _looks_like_followup(user_query)
+    if follow_up:
+        await emit({"type": "planning", "text": "Using the conversation so far..."})
+        t = time.monotonic()
+        planning_query = await asyncio.to_thread(
+            rewrite_followup_query,
+            user_query,
+            history_context,
+            light_model or orchestrator_model,
+            light_url if light_model else ollama_url,
+            lambda u: _capture("rewrite", {"usage": u}),
+        )
+        timings["rewrite"] = time.monotonic() - t
+
     await emit({"type": "planning", "text": "Routing query..."})
     t = time.monotonic()
-    if _is_trivial_query(user_query):
+    if _is_trivial_query(planning_query) and not follow_up:
         # High-confidence trivial query: skip the router LLM call entirely.
-        route = heuristic_route(user_query)
+        route = heuristic_route(planning_query)
         route["simple"] = True
     else:
         route = await asyncio.to_thread(
             route_query,
-            user_query,
+            planning_query,
             light_model or orchestrator_model,  # classification → cheap model
             light_url if light_model else ollama_url,
             lambda u: _capture("route", {"usage": u}),
         )
     timings["route"] = time.monotonic() - t
+
+    # Keep the full chat turn's context visible to the planner and experts.
+    route["has_attachments"] = bool(attachment_context)
+    if files_filter:
+        # Explicitly selected workspace files are a document-search request.
+        route["needs_docs"] = True
 
     # The user explicitly enabled web search for this turn: never take the
     # tool-less direct path, and always gather live sources.
@@ -366,7 +645,7 @@ async def run_moe_pipeline(
                 "type": "agent:tool_call",
                 "agent_id": 0,
                 "tool": "web_search",
-                "args": {"query": user_query},
+                "args": {"query": planning_query},
             }
         )
         t = time.monotonic()
@@ -377,7 +656,7 @@ async def run_moe_pipeline(
 
             if settings.SEARCH_PIPELINE:
                 bundle = await run_search_pipeline(
-                    user_query,
+                    planning_query,
                     ollama_url=ollama_url,
                     model=light_model or orchestrator_model,
                     depth=settings.SEARCH_DEPTH or "standard",
@@ -392,7 +671,7 @@ async def run_moe_pipeline(
                 from palimind.core.web_search import perform_web_search
 
                 briefing = await asyncio.to_thread(
-                    perform_web_search, user_query, max_results=6, fetch_content=True
+                    perform_web_search, planning_query, max_results=6, fetch_content=True
                 )
                 try:
                     from palimind.generative.citation import parse_web_sources
@@ -406,7 +685,7 @@ async def run_moe_pipeline(
                 from palimind.core.web_search import perform_web_search
 
                 briefing = await asyncio.to_thread(
-                    perform_web_search, user_query, max_results=6, fetch_content=True
+                    perform_web_search, planning_query, max_results=6, fetch_content=True
                 )
             except Exception:
                 briefing = ""
@@ -429,7 +708,7 @@ async def run_moe_pipeline(
             {
                 "agent_id": 1,
                 "label": "Direct Responder",
-                "task": f"Answer the user's question directly and concisely: {user_query}",
+                "task": f"Answer the user's question directly and concisely: {planning_query}",
                 "tools": [],
                 "context": "",
             }
@@ -438,7 +717,12 @@ async def run_moe_pipeline(
         await emit({"type": "planning", "text": "Planning with orchestrator model..."})
         t = time.monotonic()
         plan_prompt = build_planner_prompt(
-            user_query, num_workers, memory_context=memory_ctx, route_hints=route
+            planning_query,
+            num_workers,
+            memory_context=memory_ctx,
+            route_hints=route,
+            history_context=history_context,
+            attachment_context=attachment_context,
         )
         plan_result = await asyncio.to_thread(
             llm_chat_safe,
@@ -456,28 +740,44 @@ async def run_moe_pipeline(
         plan = parse_plan(plan_result["content"], num_workers)
 
         if not plan:
-            plan = _default_plan(user_query, route, num_workers)
+            plan = _default_plan(planning_query, route, num_workers)
 
-        # Apply routing hints: ensure the web researcher exists only when needed
-        has_web_agent = any("web_search" in a.get("tools", []) for a in plan)
-        if route.get("needs_web") and not has_web_agent:
-            researcher = {
-                "agent_id": 0,
-                "label": "Researcher (Web Search)",
-                "task": f"Search the web for up-to-date information and facts about: {user_query}",
-                "tools": ["web_search", "fetch_url"],
-                "context": user_query,
-            }
-            if len(plan) < num_workers:
-                researcher["agent_id"] = len(plan) + 1
-                plan.append(researcher)
-            else:
-                plan[-1] = researcher
+        # Apply routing hints: guarantee the required capabilities exist.
+        if route.get("needs_web"):
+            plan = _ensure_plan_capability(
+                plan,
+                num_workers,
+                ["web_search", "fetch_url"],
+                "Researcher (Web Search)",
+                (f"Search the web for up-to-date information and facts about: {planning_query}"),
+                planning_query,
+            )
         if route.get("needs_docs"):
-            for a in plan:
-                if not a.get("tools"):
-                    a["tools"] = ["document_search"]
-                    break
+            plan = _ensure_plan_capability(
+                plan,
+                num_workers,
+                ["document_search"],
+                "Document Analyst",
+                (
+                    "Search the user's indexed workspace documents and extract "
+                    f"the facts needed for: {planning_query}"
+                ),
+                planning_query,
+            )
+        if route.get("needs_code"):
+            plan = _ensure_plan_capability(
+                plan,
+                num_workers,
+                ["run_python", "write_file"],
+                "Engineer",
+                f"Implement and verify the code needed for: {planning_query}",
+                planning_query,
+            )
+        # Re-validate after hint injection: cap the count, filter tools and
+        # drop any duplicated task.
+        plan = normalize_plan(plan, num_workers)
+        if not plan:
+            plan = _default_plan(planning_query, route, num_workers)
 
     # Surface the finalized plan so the activity surface can show the expert
     # lanes (and their status) from the first moment, not only once they start.
@@ -516,6 +816,8 @@ async def run_moe_pipeline(
         )
 
         def on_step_callback(step_text: str):
+            if stopped[0]:
+                return
             asyncio.run_coroutine_threadsafe(
                 emit(
                     {
@@ -530,16 +832,19 @@ async def run_moe_pipeline(
         def on_agent_event(etype: str, payload: dict):
             # Stream every expert tool call/result and thought live. The event
             # callback runs in a worker thread, so hop back to the event loop.
+            if stopped[0]:
+                return
             asyncio.run_coroutine_threadsafe(
                 emit({"type": etype, "agent_id": agent_id, **payload}),
                 loop,
             )
 
         agent_usage: dict[str, int] = {}
+        stopped = [False]
 
         try:
             async with semaphore:
-                output = await asyncio.to_thread(
+                agent_call = asyncio.to_thread(
                     run_agent,
                     agent_id,
                     sub_task,
@@ -548,13 +853,24 @@ async def run_moe_pipeline(
                     None,  # adaptive per-agent budget
                     on_step_callback,
                     briefing=briefing,
+                    history_context=history_context,
+                    attachment_context=attachment_context,
                     usage_cb=agent_usage.update,
                     event_cb=on_agent_event,
+                    token_stream=True,
                 )
+                if MOE_AGENT_TIMEOUT and MOE_AGENT_TIMEOUT > 0:
+                    output = await asyncio.wait_for(agent_call, timeout=MOE_AGENT_TIMEOUT)
+                else:
+                    output = await agent_call
+        except TimeoutError:
+            stopped[0] = True
+            output = f"[Agent {agent_id} timed out after {MOE_AGENT_TIMEOUT:.0f}s]"
         except Exception as e:  # noqa: BLE001 - one failing worker must not sink the run
             output = f"[Agent {agent_id} error: {e}]"
         if agent_usage:
             usage[f"agent_{agent_id}"] = dict(agent_usage)
+            await emit({"type": "moe_usage", **_usage_totals(usage)})
 
         await emit(
             {
@@ -576,35 +892,99 @@ async def run_moe_pipeline(
     timings["agents"] = time.monotonic() - t
 
     # ── Synthesize ───────────────────────────────────────────────────────
-    # Direct path: a single tool-less agent already answered the query —
-    # re-synthesizing its output through another LLM call is pure latency.
-    direct_answer = simple_route and len(agent_outputs) == 1
+    usable_outputs = [ao for ao in agent_outputs if not _is_agent_failure(ao.get("output", ""))]
+    # Direct path: a single expert already answered the query — re-running the
+    # whole synthesis (and verification) through another LLM call is pure
+    # latency. A failed lone expert falls through to the error path below.
+    direct_answer = len(agent_outputs) == 1 and bool(usable_outputs)
+    synthesis_streamed = False
+    synthesis_prompt = ""
     if direct_answer:
-        synthesis = agent_outputs[0].get("output", "") or "No output produced."
+        synthesis = str(agent_outputs[0].get("output") or "").strip()
+    elif not usable_outputs:
+        synthesis = (
+            "I couldn't complete this request — every expert agent failed or timed out. "
+            "Please retry, or switch to the default chat mode."
+        )
     else:
         await emit({"type": "synthesizing", "text": "Synthesizing results..."})
         t = time.monotonic()
         synthesis_prompt = build_synthesis_prompt(
-            user_query, agent_outputs, memory_context=memory_ctx
+            user_query,
+            agent_outputs,
+            memory_context=memory_ctx,
+            history_context=history_context,
+            attachment_context=attachment_context,
         )
-        synthesis_result = await asyncio.to_thread(
-            llm_chat_safe,
-            [{"role": "user", "content": synthesis_prompt}],
-            orchestrator_model,
-            ollama_url,
-            read_timeout=600.0,
-            num_ctx=MOE_NUM_CTX,
-            error_prefix="[synthesis error",
-        )
-        _capture("synthesis", synthesis_result)
+        if stream_synthesis:
+            synthesis, stream_usage, streamed, stream_error = await _stream_completion(
+                synthesis_prompt, orchestrator_model, ollama_url, emit
+            )
+            if stream_usage:
+                _capture("synthesis", {"usage": stream_usage})
+            if stream_error and synthesis.strip():
+                # A mid-stream failure can leave a truncated answer. Retry once
+                # without streaming and replace the visible draft.
+                print(f"[moe] streaming synthesis interrupted, retrying: {stream_error}")
+                retry_result = await asyncio.to_thread(
+                    llm_chat_safe,
+                    [{"role": "user", "content": synthesis_prompt}],
+                    orchestrator_model,
+                    ollama_url,
+                    read_timeout=600.0,
+                    num_ctx=MOE_NUM_CTX,
+                    error_prefix="[synthesis error",
+                )
+                retry_content = str(retry_result.get("content") or "").strip()
+                if retry_content and not retry_content.startswith("[synthesis error"):
+                    synthesis = retry_content
+                    _capture("synthesis", retry_result)
+                synthesis_streamed = streamed
+            elif synthesis.strip():
+                synthesis_streamed = streamed
+            else:
+                if stream_error:
+                    print(f"[moe] streaming synthesis failed, retrying: {stream_error}")
+                synthesis_result = await asyncio.to_thread(
+                    llm_chat_safe,
+                    [{"role": "user", "content": synthesis_prompt}],
+                    orchestrator_model,
+                    ollama_url,
+                    read_timeout=600.0,
+                    num_ctx=MOE_NUM_CTX,
+                    error_prefix="[synthesis error",
+                )
+                _capture("synthesis", synthesis_result)
+                synthesis = synthesis_result["content"]
+        else:
+            synthesis_result = await asyncio.to_thread(
+                llm_chat_safe,
+                [{"role": "user", "content": synthesis_prompt}],
+                orchestrator_model,
+                ollama_url,
+                read_timeout=600.0,
+                num_ctx=MOE_NUM_CTX,
+                error_prefix="[synthesis error",
+            )
+            _capture("synthesis", synthesis_result)
+            synthesis = synthesis_result["content"]
         timings["synthesis"] = time.monotonic() - t
-        synthesis = synthesis_result["content"]
+        if usage:
+            await emit({"type": "moe_usage", **_usage_totals(usage)})
 
     # ── Verify / refine (one bounded re-synthesis pass) ──────────────────
-    if MOE_VERIFY and synthesis and not direct_answer:
+    if (
+        MOE_VERIFY
+        and synthesis
+        and usable_outputs
+        and not direct_answer
+        and not synthesis.startswith("[synthesis error")
+    ):
         await emit({"type": "verifying", "text": "Verifying synthesis quality..."})
         verify_model = light_model or orchestrator_model
-        verify_prompt = build_verify_prompt(user_query, synthesis, agent_outputs)
+        verify_prompt = build_verify_prompt(
+            user_query, synthesis, usable_outputs, history_context=history_context
+        )
         t = time.monotonic()
         verify_result = await asyncio.to_thread(
             llm_chat_safe,
@@ -631,21 +1011,53 @@ async def run_moe_pipeline(
                 f"{synthesis_prompt}\n\nREVIEW FEEDBACK (address these issues and "
                 f"return the improved final answer):\n{feedback}"
             )
-            refined_result = await asyncio.to_thread(
-                llm_chat_safe,
-                [{"role": "user", "content": refined_prompt}],
-                orchestrator_model,
-                ollama_url,
-                read_timeout=600.0,
-                num_ctx=MOE_NUM_CTX,
-                error_prefix="[synthesis error",
-            )
-            _capture("synthesis_refine", refined_result)
-            refined = refined_result["content"]
+            if stream_synthesis:
+                # Replace the visible draft before streaming the improved one.
+                await emit({"type": "synthesis_reset"})
+                synthesis_streamed = True
+                refined, refine_usage, _refined_streamed, refine_error = await _stream_completion(
+                    refined_prompt, orchestrator_model, ollama_url, emit
+                )
+                if refine_usage:
+                    _capture("synthesis_refine", {"usage": refine_usage})
+                if refine_error:
+                    # A partial refined draft is worse than a clean retry; use
+                    # the non-streaming path so the final answer is complete.
+                    print(f"[moe] streaming refine failed, retrying: {refine_error}")
+                    refined = ""
+                refined = refined.strip()
+                if not refined:
+                    if refine_error:
+                        print(f"[moe] streaming refine failed, retrying: {refine_error}")
+                    refined_result = await asyncio.to_thread(
+                        llm_chat_safe,
+                        [{"role": "user", "content": refined_prompt}],
+                        orchestrator_model,
+                        ollama_url,
+                        read_timeout=600.0,
+                        num_ctx=MOE_NUM_CTX,
+                        error_prefix="[synthesis error",
+                    )
+                    _capture("synthesis_refine", refined_result)
+                    refined = str(refined_result.get("content") or "").strip()
+            else:
+                refined_result = await asyncio.to_thread(
+                    llm_chat_safe,
+                    [{"role": "user", "content": refined_prompt}],
+                    orchestrator_model,
+                    ollama_url,
+                    read_timeout=600.0,
+                    num_ctx=MOE_NUM_CTX,
+                    error_prefix="[synthesis error",
+                )
+                _capture("synthesis_refine", refined_result)
+                refined = str(refined_result.get("content") or "").strip()
             # A failed refine returns its error text as content; keep the
             # good first-pass synthesis instead of replacing it with that.
             if refined and not refined.startswith("[synthesis error"):
                 synthesis = refined
+        if usage:
+            await emit({"type": "moe_usage", **_usage_totals(usage)})
 
     timings["total"] = time.monotonic() - t_start
 
@@ -669,6 +1081,7 @@ async def run_moe_pipeline(
         "plan": plan,
         "outputs": agent_outputs,
         "synthesis": synthesis,
+        "synthesis_streamed": synthesis_streamed,
         "route": route,
         "usage": usage,
         "timings": timings,

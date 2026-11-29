@@ -1,6 +1,5 @@
 import { memo, useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, BarChart3, Camera, Clipboard, Code2, FileText, Globe2, Loader2, Mic, Paperclip, Plus, Presentation, Search, Sparkles, Square, Users } from "lucide-react";
 import ModelSwitcher from "./ModelSwitcher";
 import ModelPicker from "../features/agents/ModelPicker";
 import OfficeExportWatcher, { type OfficeJob } from "./OfficeExportWatcher";
@@ -11,6 +10,7 @@ import {
   type MentionToken,
 } from "../utils/mentions";
 import {
+  DO_COMMANDS,
   SLASH_COMMANDS,
   commandBadge,
   filterSlashCommands,
@@ -27,8 +27,8 @@ import {
   CREATE_ARTIFACT_OPTIONS,
   buildArtifactPrompt,
 } from "../utils/artifactPrompts";
-import { PixelBurst } from "./pixel/PixelBurst";
-import { useOneShot } from "./pixel/useOneShot";
+import { Spinner } from "../ui/Spinner";
+import { AppIcon } from "../ui/AppIcon";
 import LoadingSpinner from "./LoadingSpinner";
 import AgentAvatar from "./AgentAvatar";
 import { ComposerCaption } from "./ComposerCaption";
@@ -74,26 +74,26 @@ async function fileToBase64(file: File): Promise<string> {
 const TEXT_ATTACHMENT_RE =
   /\.(txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|toml|ini|xml|html?|py|js|ts|tsx|jsx|sql|log|rst)$/i;
 
-function SlashCommandIcon({ command, size = 15 }: { command: SlashCommand; size?: number }) {
+function SlashCommandIcon({ command }: { command: SlashCommand; size?: number }) {
   if (command.artifact === 'word' || command.artifact === 'document') {
-    return <FileText size={size} strokeWidth={1.9} />;
+    return <AppIcon name="document" size={16} />;
   }
   if (command.artifact === 'pptx') {
-    return <Presentation size={size} strokeWidth={1.9} />;
+    return <AppIcon name="presentation" size={16} />;
   }
   if (command.artifact === 'webpage') {
-    return <Globe2 size={size} strokeWidth={1.9} />;
+    return <AppIcon name="globe" size={16} />;
   }
   if (command.artifact === 'code') {
-    return <Code2 size={size} strokeWidth={1.9} />;
+    return <AppIcon name="code" size={16} />;
   }
   if (command.mode === 'moe') {
-    return <Users size={size} strokeWidth={1.9} />;
+    return <AppIcon name="users" size={16} />;
   }
-  if (command.mode === 'deep_research' || command.mode === 'default') {
-    return command.mode === 'default' ? <Sparkles size={size} strokeWidth={1.9} /> : <Search size={size} strokeWidth={1.9} />;
+  if (command.mode === 'deep_research') {
+    return <AppIcon name="search" size={16} />;
   }
-  return <Sparkles size={size} strokeWidth={1.9} />;
+  return <AppIcon name="spark" size={16} />;
 }
 
 /**
@@ -212,6 +212,20 @@ function InputArea({
   });
   const [captureBusy, setCaptureBusy] = useState<"clipboard" | "screenshot" | null>(null);
   const [dataFile, setDataFile] = useState<File | null>(null);
+  const [askDepth, setAskDepth] = useState<"fast" | "deep">(() => {
+    try {
+      return localStorage.getItem("palimind:ask-depth") === "deep" ? "deep" : "fast";
+    } catch {
+      return "fast";
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("palimind:ask-depth", askDepth);
+    } catch {
+      // Storage is optional; the in-memory choice still applies.
+    }
+  }, [askDepth]);
   const draftKey = `palimind:draft:${activeSessionId ?? "new"}`;
   const restoredDraftRef = useRef<string | null>(null);
   // Drafts survive session switches and reloads.
@@ -259,7 +273,6 @@ function InputArea({
   const sendingRef = useRef(false);
 
   const [moePopupOpen, setMoePopupOpen] = useState(false);
-  const [burstNonce, fireBurst] = useOneShot();
   const moeBtnRef = useRef<HTMLButtonElement>(null);
   const moePopupRef = useRef<HTMLDivElement>(null);
   const [models, setModels] = useState<ModelItem[]>([]);
@@ -514,8 +527,13 @@ function InputArea({
     [prompts],
   );
   const slashCommands = useMemo(
-    () => [...SLASH_COMMANDS, ...extraSkills, ...promptCommands],
-    [extraSkills, promptCommands],
+    () => [
+      ...SLASH_COMMANDS,
+      ...(!isChatView && chatMode === "do" ? DO_COMMANDS : []),
+      ...extraSkills,
+      ...promptCommands,
+    ],
+    [extraSkills, promptCommands, isChatView, chatMode],
   );
   const slashMatches = slash ? filterSlashCommands(slash.query, slashCommands) : [];
   const activeCommand = useMemo(
@@ -585,10 +603,11 @@ function InputArea({
         requestAnimationFrame(() => textareaRef.current?.focus());
         return;
       }
-      if (command.artifact || command.skillId) {
+      if (command.artifact || command.skillId || command.id.startsWith("do-")) {
         // Keep the command in the composer so the user can see and edit what
         // will run. The transcript keeps the same text; the detailed skill
-        // prompt is still assembled only at send time.
+        // prompt is still assembled only at send time. Do commands are parsed
+        // by the backend, so they stay literal.
         const result = insertSlashCommand(value, slash, command);
         pendingSkillRef.current = null;
         setPendingSkill(null);
@@ -635,7 +654,11 @@ function InputArea({
       ? "Describe the new direction for this branch..."
       : activeCommand && !commandQuery
       ? `Describe the ${activeCommand.label.toLowerCase()} you need...`
-      : placeholder;
+      : !isChatView && chatMode === "do"
+        ? "Tell this space what to make — notes, a document, a deck…"
+        : !isChatView
+          ? "Ask this space — answers cite their sources…"
+          : placeholder;
 
   const adjustHeight = useCallback(() => {
     const ta = textareaRef.current;
@@ -915,7 +938,12 @@ function InputArea({
     const text = (override ?? value).trim();
     if (!text && files.length === 0) return;
 
-    const exactSkill = fromComposer
+    // Do mode owns its deliverable commands (/pptx, /docx, /notes …). The
+    // composer's artifact skills would otherwise rewrite the command into a
+    // hidden prompt before the backend can read it.
+    const isDoMode = !isChatView && chatMode === "do";
+
+    const exactSkill = fromComposer && !isDoMode
       ? slashCommands.find(
           (item) =>
             (item.artifact || item.skillId) &&
@@ -943,10 +971,10 @@ function InputArea({
 
     // A skill selected in the composer is visible in the transcript, but the
     // model receives the detailed skill prompt instead of the raw command.
-    const pending = fromComposer ? pendingSkillRef.current : null;
+    const pending = fromComposer && !isDoMode ? pendingSkillRef.current : null;
     pendingSkillRef.current = null;
     setPendingSkill(null);
-    const direct = parseArtifactCommand(text, slashCommands);
+    const direct = isDoMode ? null : parseArtifactCommand(text, slashCommands);
     const activeSkill = pending ?? direct?.command ?? null;
     const skillQuery = pending ? text : (direct?.query ?? "");
     if (activeSkill?.skillId || activeSkill?.artifact) {
@@ -1072,9 +1100,12 @@ function InputArea({
       if (activeView === "agents") {
         actMode = "agent";
         actTitle = agentInfo?.display_name || agentInfo?.name || "Agent";
-      } else if (chatMode === "document") {
+      } else if (chatMode === "ask") {
         actMode = "document";
-        actTitle = "Document";
+        actTitle = "Ask";
+      } else if (chatMode === "do") {
+        actMode = "document";
+        actTitle = "Do";
       } else if (activeSkill) {
         actMode = "llm";
         actTitle = "LLM";
@@ -1136,6 +1167,9 @@ function InputArea({
         subMode: mode === "llm" ? (activeSkill ? "default" : routedSubMode) : undefined,
         // Web search is controlled from the composer tools menu.
         webSearch,
+        // Ask uses the FlashAsk fast path by default; Deep runs the original
+        // agentic multi-hop loop.
+        ragMode: chatMode === "ask" ? (askDepth === "deep" ? "always" : "fast") : undefined,
         displayText: activeSkill ? visibleText : undefined,
         files: selectedFiles.size > 0 ? Array.from(selectedFiles) : undefined,
         attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
@@ -1162,6 +1196,7 @@ function InputArea({
     value,
     isGenerating,
     chatMode,
+    askDepth,
     isChatView,
     scope,
     llmSubMode,
@@ -1395,22 +1430,50 @@ function InputArea({
   return (
     <div className="input-area">
       {!isChatView && (
-      <div
-        className="chat-mode-toggle"
-        title="Document: answers only from your indexed files. LLM: chat directly with the model."
-      >
-        <label className="toggle-switch">
-          <input
-            type="checkbox"
-            checked={chatMode === "llm"}
-            onChange={(e) => setChatMode(e.target.checked ? "llm" : "document")}
-          />
-          <div className="toggle-slider">
-            <span className="toggle-label document-mode">Document</span>
-            <span className="toggle-label llm-mode">LLM</span>
+        <div className="chat-mode-toggle">
+          <div className="mode-switch" role="tablist" aria-label="Knowledge mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chatMode !== "do"}
+              className={`mode-switch__btn${chatMode !== "do" ? " is-active" : ""}`}
+              title="Ask: answers only, cited from this space"
+              onClick={() => setChatMode("ask")}
+            >
+              Ask
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chatMode === "do"}
+              className={`mode-switch__btn${chatMode === "do" ? " is-active" : ""}`}
+              title="Do: build notes, documents or decks from this space"
+              onClick={() => setChatMode("do")}
+            >
+              Do
+            </button>
           </div>
-        </label>
-      </div>
+          {chatMode === "ask" && (
+            <div className="depth-switch" role="group" aria-label="Ask depth">
+              <button
+                type="button"
+                className={askDepth === "fast" ? "is-active" : ""}
+                title="Fast: single-pass retrieval and instant factual answers"
+                onClick={() => setAskDepth("fast")}
+              >
+                Fast
+              </button>
+              <button
+                type="button"
+                className={askDepth === "deep" ? "is-active" : ""}
+                title="Deep: agentic multi-hop retrieval"
+                onClick={() => setAskDepth("deep")}
+              >
+                Deep
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
 
@@ -1435,7 +1498,7 @@ function InputArea({
         <div className="prompt-form" role="form" aria-label={`Fill in ${promptForm.command.label}`}>
           <div className="prompt-form__head">
             <span className="prompt-form__icon">
-              <Sparkles size={13} />
+              <AppIcon name="spark" size={16} />
             </span>
             <code className="prompt-form__command">{promptForm.command.command}</code>
             <span className="prompt-form__label">{promptForm.command.label}</span>
@@ -1531,9 +1594,9 @@ function InputArea({
             title="Improve the selected text with the local model"
           >
             {coaching ? (
-              <Loader2 size={13} className="spin" aria-hidden="true" />
+              <Spinner size={16} decorative />
             ) : (
-              <Sparkles size={13} aria-hidden="true" />
+              <AppIcon name="spark" size={16} />
             )}
             Improve selection
           </button>
@@ -1568,7 +1631,7 @@ function InputArea({
                     title="Profile this data"
                     onClick={() => setDataFile(file)}
                   >
-                    <BarChart3 size={11} />
+                    <AppIcon name="chart" size={16} />
                     Profile
                   </button>
                 )}
@@ -1743,7 +1806,7 @@ function InputArea({
                   if (event.key === "Enter" || event.key === " ") event.stopPropagation();
                 }}
               >
-                <Plus size={17} aria-hidden="true" />
+                <AppIcon name="plus" size={16} />
               </button>
             }
           >
@@ -1757,7 +1820,7 @@ function InputArea({
                     close();
                   }}
                 >
-                  <Paperclip size={15} aria-hidden="true" />
+                  <AppIcon name="paperclip" size={16} />
                   <span className="composer-menu-item__label">Attach files</span>
                 </button>
                 <button
@@ -1770,9 +1833,9 @@ function InputArea({
                   }}
                 >
                   {captureBusy === "clipboard" ? (
-                    <Loader2 size={15} className="spin" aria-hidden="true" />
+                    <Spinner size={16} decorative />
                   ) : (
-                    <Clipboard size={15} aria-hidden="true" />
+                    <AppIcon name="clipboard" size={16} />
                   )}
                   <span className="composer-menu-item__label">Paste from clipboard</span>
                 </button>
@@ -1786,9 +1849,9 @@ function InputArea({
                   }}
                 >
                   {captureBusy === "screenshot" ? (
-                    <Loader2 size={15} className="spin" aria-hidden="true" />
+                    <Spinner size={16} decorative />
                   ) : (
-                    <Camera size={15} aria-hidden="true" />
+                    <AppIcon name="camera" size={16} />
                   )}
                   <span className="composer-menu-item__label">Capture screen</span>
                 </button>
@@ -1802,9 +1865,9 @@ function InputArea({
                   }}
                 >
                   {coaching ? (
-                    <Loader2 size={15} className="spin" aria-hidden="true" />
+                    <Spinner size={16} decorative />
                   ) : (
-                    <Sparkles size={15} aria-hidden="true" />
+                    <AppIcon name="spark" size={16} />
                   )}
                   <span className="composer-menu-item__label">Improve prompt</span>
                 </button>
@@ -1816,7 +1879,7 @@ function InputArea({
                   className="composer-menu-item composer-menu-item--switch"
                   onClick={() => setWebSearch((next) => !next)}
                 >
-                  <Globe2 size={15} aria-hidden="true" />
+                  <AppIcon name="globe" size={16} />
                   <span className="composer-menu-item__label">Use web search</span>
                   <span className={`composer-switch${webSearch ? " is-on" : ""}`} aria-hidden="true">
                     <span className="composer-switch__knob" />
@@ -2041,10 +2104,6 @@ function InputArea({
             <ModelSwitcher />
           )}
 
-          {burstNonce > 0 && (
-            <PixelBurst key={burstNonce} className="composer-burst" />
-          )}
-
           <PromptInputActions className="prompt-composer-actions">
             {isRecording && (
               <span className="mic-listening" role="status" aria-live="polite">
@@ -2070,9 +2129,9 @@ function InputArea({
                 onClick={() => (isRecording ? stopRecording() : startRecording())}
               >
                 {isTranscribing ? (
-                  <Loader2 size={16} className="spin" aria-hidden="true" />
+                  <Spinner size={16} decorative />
                 ) : (
-                  <Mic size={16} aria-hidden="true" />
+                  <AppIcon name="mic" size={16} />
                 )}
               </button>
             </PromptInputAction>
@@ -2091,15 +2150,14 @@ function InputArea({
                   if (showStop) {
                     stopStream();
                   } else {
-                    fireBurst();
                     handleSend();
                   }
                 }}
               >
                 {showStop ? (
-                  <Square className="stop-icon" aria-hidden="true" />
+                  <AppIcon name="stop" size={16} className="stop-icon" />
                 ) : (
-                  <ArrowUp className="send-icon" aria-hidden="true" />
+                  <AppIcon name="arrow-up" size={16} className="send-icon" />
                 )}
               </Button>
             </PromptInputAction>

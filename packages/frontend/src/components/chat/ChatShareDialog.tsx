@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Download, FileText, Link2, Loader2, Package } from 'lucide-react';
+import { Download, FileText, Link2, Package } from 'lucide-react';
 import { useApp } from '../../AppContext';
 import { api } from '../../api';
 import { Dialog } from '../../ui/primitives';
+import { Spinner } from '../../ui/Spinner';
 import { collectArtifacts } from '../../utils/artifacts';
 import './ChatShareDialog.css';
 
@@ -135,7 +136,7 @@ export default function ChatShareDialog({
           onClick={() => void download()}
           disabled={busy || messages.length === 0}
         >
-          {busy ? <Loader2 size={15} className="spin" /> : <Download size={15} />}
+          {busy ? <Spinner size={16} decorative /> : <Download size={15} />}
           {busy ? 'Building bundle…' : 'Download bundle'}
         </button>
       </div>

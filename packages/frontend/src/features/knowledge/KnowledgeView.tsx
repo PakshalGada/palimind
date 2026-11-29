@@ -16,7 +16,7 @@ import { useApp } from '../../AppContext';
 import { api } from '../../api';
 import { runCommand } from '../../commands/registry';
 import { EmptyState, Popover } from '../../ui/primitives';
-import { PixelGlyph } from '../../components/pixel/PixelGlyph';
+import { AppIcon } from '../../ui/AppIcon';
 import type { KnowledgeSpace } from '../../types';
 import CreateSpaceDialog from './CreateSpaceDialog';
 import CrossSpaceSearchDialog from './CrossSpaceSearchDialog';
@@ -387,7 +387,7 @@ export default function KnowledgeView() {
       ) : (
         <div className="view-frame__body">
           <EmptyState
-            glyph={<PixelGlyph sprite="book" cell={4} />}
+            glyph={<AppIcon name="book" size={32} />}
             title="Create your first knowledge space"
             description="Create a space or connect a folder, then ask questions with citations."
             action={

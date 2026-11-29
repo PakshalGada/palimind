@@ -9,12 +9,13 @@ import {
   Download,
   FolderOpen,
   Package,
-  RefreshCw,
   Search,
   Trash2,
 } from 'lucide-react';
 import { api } from '../api';
 import { useConfirm } from './ConfirmDialog';
+import { Spinner } from '../ui/Spinner';
+import { AppIcon } from '../ui/AppIcon';
 import {
   EmptyState,
   InlineError,
@@ -416,7 +417,11 @@ export default function ArtifactLibrary({
                   disabled={loading}
                   onClick={() => void load()}
                 >
-                  <RefreshCw size={14} className={loading ? 'is-spinning' : undefined} />
+                  {loading ? (
+                    <Spinner size={16} decorative />
+                  ) : (
+                    <AppIcon name="refresh" size={16} />
+                  )}
                 </button>
               </div>
             )}

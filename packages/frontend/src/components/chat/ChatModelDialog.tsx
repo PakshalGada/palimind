@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Columns2, Gavel, Loader2, Send, ShieldCheck, Users, Wand2 } from 'lucide-react';
+import { Columns2, Gavel, Send, ShieldCheck, Users, Wand2 } from 'lucide-react';
 import { useApp } from '../../AppContext';
 import { api } from '../../api';
 import { resolveScope } from '../../lib/scope';
@@ -7,6 +7,7 @@ import { runCommand } from '../../commands/registry';
 import { Dialog } from '../../ui/primitives';
 import { formatMarkdown } from '../../utils/markdown';
 import { routeLabel } from '../../utils/chatRouting';
+import { Spinner } from '../../ui/Spinner';
 import './ChatModelDialog.css';
 
 const MODES = [
@@ -17,7 +18,7 @@ const MODES = [
   },
   {
     id: 'moe' as const,
-    label: 'Council',
+    label: 'Experts',
     detail: 'Mixture of Experts: parallel workers plus a synthesizer.',
   },
   {
@@ -170,7 +171,7 @@ export default function ChatModelDialog({
             disabled={busy !== null || !lastAssistant.trim()}
             onClick={() => void runCritic()}
           >
-            {busy === 'critic' ? <Loader2 size={15} className="spin" /> : <Gavel size={15} />}
+            {busy === 'critic' ? <Spinner size={16} decorative /> : <Gavel size={15} />}
             <span>
               <strong>Critic pass</strong>
               <small>Review the last answer and propose a corrected version.</small>
@@ -181,7 +182,7 @@ export default function ChatModelDialog({
             disabled={busy !== null || !lastUser.trim()}
             onClick={() => void runCouncil()}
           >
-            {busy === 'council' ? <Loader2 size={15} className="spin" /> : <Users size={15} />}
+            {busy === 'council' ? <Spinner size={16} decorative /> : <Users size={15} />}
             <span>
               <strong>Run council</strong>
               <small>Ask several local models and synthesize their answers.</small>

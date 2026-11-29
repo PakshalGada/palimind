@@ -354,7 +354,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.sb-row .sb-row__icon[aria-label="Pinned"] {
+.sb-row .sb-row__icon--pinned {
     color: var(--color-accent, var(--color-text-primary));
 }
 

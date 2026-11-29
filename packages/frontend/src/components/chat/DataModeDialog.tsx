@@ -3,7 +3,6 @@ import {
   BarChart3,
   Download,
   FileSpreadsheet,
-  Loader2,
   Play,
   Sparkles,
   Table2,
@@ -11,6 +10,7 @@ import {
 import { useApp } from '../../AppContext';
 import { api } from '../../api';
 import { Dialog } from '../../ui/primitives';
+import { Spinner } from '../../ui/Spinner';
 import { saveToVault } from '../../utils/artifactVault';
 import { fileToBase64 } from '../../utils/capture';
 import type { DeckChart } from '../../utils/deckPlan';
@@ -222,7 +222,7 @@ export default function DataModeDialog({
       <div className="data-mode">
         {loading && (
           <div className="data-mode__loading">
-            <Loader2 size={18} className="spin" />
+            <Spinner size={16} decorative />
             Profiling the file…
           </div>
         )}
@@ -287,7 +287,7 @@ export default function DataModeDialog({
                   aria-label="Ask a question about the data"
                 />
                 <button type="button" onClick={() => void runQuery()} disabled={queryBusy || !question.trim()}>
-                  {queryBusy ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
+                  {queryBusy ? <Spinner size={16} decorative /> : <Play size={14} />}
                   Run
                 </button>
               </div>
@@ -336,7 +336,7 @@ export default function DataModeDialog({
                   </select>
                 </label>
                 <button type="button" onClick={() => void runChart()} disabled={chartBusy || !chartY}>
-                  {chartBusy ? <Loader2 size={14} className="spin" /> : <BarChart3 size={14} />}
+                  {chartBusy ? <Spinner size={16} decorative /> : <BarChart3 size={14} />}
                   Build chart
                 </button>
               </div>
@@ -351,15 +351,15 @@ export default function DataModeDialog({
               <h3><Download size={14} /> Export</h3>
               <div className="data-mode__exports">
                 <button type="button" onClick={() => void exportData('csv')} disabled={exportBusy !== null}>
-                  {exportBusy === 'csv' ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                  {exportBusy === 'csv' ? <Spinner size={16} decorative /> : <Download size={14} />}
                   Cleaned CSV
                 </button>
                 <button type="button" onClick={() => void exportData('xlsx')} disabled={exportBusy !== null}>
-                  {exportBusy === 'xlsx' ? <Loader2 size={14} className="spin" /> : <FileSpreadsheet size={14} />}
+                  {exportBusy === 'xlsx' ? <Spinner size={16} decorative /> : <FileSpreadsheet size={14} />}
                   Cleaned XLSX
                 </button>
                 <button type="button" onClick={() => void makeDashboard()} disabled={exportBusy !== null}>
-                  {exportBusy === 'dashboard' ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
+                  {exportBusy === 'dashboard' ? <Spinner size={16} decorative /> : <Sparkles size={14} />}
                   Create dashboard artifact
                 </button>
               </div>

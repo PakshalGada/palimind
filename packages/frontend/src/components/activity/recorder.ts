@@ -175,6 +175,7 @@ export class RunRecorder {
             type: 'expert.start',
             id,
             name: event.label || `Expert ${event.agent_id}`,
+            task: typeof event.task === 'string' ? event.task : undefined,
           });
           this.store.dispatch({ type: 'phase', phase: 'analyzing' });
         }
@@ -203,6 +204,18 @@ export class RunRecorder {
           text: `${String(event.text ?? '')}\n`,
         });
         break;
+
+      case 'agent:output_delta': {
+        const id = `expert-${event.agent_id ?? 0}`;
+        if (event.reset) {
+          this.store.dispatch({ type: 'expert.reset', id });
+          break;
+        }
+        const text = String(event.text ?? '');
+        if (!text) break;
+        this.store.dispatch({ type: 'expert.delta', id, text });
+        break;
+      }
 
       case 'agent:thought': {
         const text = String(event.text ?? '').replace(/\s+/g, ' ').trim();

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,113 @@ def _media_refs(results: list[dict]) -> list[dict]:
             }
         )
     return refs
+
+
+_WORD_RE = re.compile(r"[a-z0-9]{3,}")
+
+
+def _fallback_context(
+    root: Path,
+    query: str,
+    files_filter: list[str] | None = None,
+    limit: int = 6,
+) -> dict[str, Any] | None:
+    """Build context without the vector lane.
+
+    Used when hybrid retrieval returns nothing: the space's summary FTS, then
+    filename/summary overlap, then raw chunk excerpts. Ask must still answer
+    from the documents (or say it cannot) rather than fall back to the model's
+    general knowledge.
+    """
+    from palimind import knowledge
+    from palimind.storage.db import get_connection, get_rich_chunks_for_file, search_summary_files
+
+    root = Path(root)
+    allowed = set(files_filter or [])
+    picked: list[dict[str, Any]] = []
+    try:
+        conn = get_connection(root)
+    except Exception:  # noqa: BLE001 - no index means no fallback
+        return None
+    try:
+        try:
+            picked = search_summary_files(conn, query, limit)
+        except Exception:  # noqa: BLE001
+            picked = []
+
+        if not picked:
+            listing = knowledge.list_files(root, limit=300)
+            terms = set(_WORD_RE.findall((query or "").lower()))
+            scored: list[tuple[int, dict[str, Any]]] = []
+            for item in listing.get("files") or []:
+                path = str(item.get("path") or "")
+                if not path or (allowed and path not in allowed):
+                    continue
+                hay = f"{path} {item.get('summary') or ''}".lower()
+                overlap = len(terms & set(_WORD_RE.findall(hay)))
+                if overlap:
+                    scored.append((overlap, item))
+            scored.sort(
+                key=lambda pair: (
+                    -pair[0],
+                    -(pair[1].get("last_indexed") or 0),
+                )
+            )
+            picked = [
+                {"file_path": item["path"], "summary": item.get("summary") or ""}
+                for _, item in scored[:limit]
+            ]
+
+        if not picked:
+            listing = knowledge.list_files(root, limit=100)
+            picked = [
+                {"file_path": item["path"], "summary": item.get("summary") or ""}
+                for item in listing.get("files") or []
+                if item.get("has_summary") and (not allowed or item["path"] in allowed)
+            ][:limit]
+
+        parts: list[str] = []
+        sources: list[str] = []
+        results: list[dict[str, Any]] = []
+        for item in picked[:limit]:
+            path = str(item.get("file_path") or "")
+            if not path or (allowed and path not in allowed):
+                continue
+            summary = str(item.get("summary") or "").strip()
+            text = summary
+            section = "Document Summary"
+            if not text:
+                rows = get_rich_chunks_for_file(conn, path)
+                text = "\n\n".join(
+                    str(row.get("content") or "") for row in rows[:6]
+                ).strip()[:3_000]
+                section = "Excerpt"
+            if not text:
+                continue
+            parts.append(f"--- Document: {path} → {section} ---\n{text}")
+            sources.append(path)
+            results.append(
+                {
+                    "file_path": path,
+                    "section_title": section,
+                    "page_number": None,
+                    "content": text,
+                    "chunk_db_id": None,
+                }
+            )
+    finally:
+        conn.close()
+
+    if not parts:
+        return None
+    return {
+        "content": "\n\n".join(parts),
+        "sources": sources,
+        "results": results,
+        "total_results": len(results),
+        "has_media": False,
+        "errors": [],
+    }
 
 
 def _text_refs(results: list[dict]) -> list[dict]:
@@ -280,11 +388,24 @@ async def document_mode_stream(
 
         engine = DocumentEngine(active_field, ollama_url, chat_model, rerank=rerank)
 
+        indexed_total = -1
+        try:
+            from palimind import knowledge as knowledge_mod
+
+            indexed_total = int(
+                knowledge_mod.list_files(active_field, limit=1).get("total") or 0
+            )
+        except Exception:  # noqa: BLE001 - diagnostics must not block the turn
+            indexed_total = -1
+
         if use_agentic:
             yield _reasoning("Agentic RAG — planning document searches")
         else:
             yield _reasoning("Document Mode — searching indexed documents only")
-
+        if indexed_total >= 0:
+            yield _reasoning(
+                f"Space: {active_field.name} · {indexed_total} indexed file(s)"
+            )
         yield _reasoning("Loading document knowledge graph...")
         try:
             graph = await asyncio.to_thread(engine.ensure_graph)
@@ -312,7 +433,14 @@ async def document_mode_stream(
                     limit=retrieval_limit,
                     files_filter=files_filter,
                     max_subqueries=int(config.get("agentic_rag_max_subqueries", 6)),
-                    max_rounds=int(config.get("agentic_rag_max_rounds", 2)),
+                    # Auto mode is a one-round plan: it keeps multi-hop breadth
+                    # without paying for a second planner/sufficiency call.
+                    # Explicit "always" keeps the configured thoroughness.
+                    max_rounds=(
+                        max(1, int(config.get("agentic_rag_max_rounds", 1)))
+                        if mode == "always"
+                        else 1
+                    ),
                     token_budget=config.get("context_token_budget"),
                     parent_retrieval=bool(config.get("parent_retrieval", True)),
                     parent_max_tokens=int(config.get("parent_max_tokens", 1500)),
@@ -370,6 +498,72 @@ async def document_mode_stream(
                 long_term_episodes=long_term_episodes,
                 files_filter=files_filter,
             )
+
+        results = context.get("results") or []
+        source_files = context.get("sources") or []
+        index_error = str(context.get("index_error") or "").strip()
+        retrieval_errors = [str(err) for err in (context.get("errors") or []) if str(err)]
+        print(
+            f"[ask] root={active_field} indexed={indexed_total} "
+            f"passages={len(results)} documents={len(source_files)} "
+            f"vector={'off' if index_error else 'on'}"
+        )
+        if files_filter:
+            yield _reasoning(f"File filter active: {len(files_filter)} file(s).")
+        if index_error:
+            yield _reasoning(
+                f"Vector lane unavailable ({index_error}) — using keyword and summary lanes."
+            )
+        else:
+            yield _reasoning("Hybrid search: semantic + keyword lanes complete.")
+        for err in retrieval_errors[:2]:
+            yield _reasoning(f"[retrieval] {err}")
+        if results or str(context.get("content") or "").strip():
+            yield _reasoning(
+                f"Context ready: {len(results)} passage(s) from "
+                f"{len(source_files)} document(s)."
+            )
+        else:
+            # Vector + keyword retrieval came back empty. Use the space's
+            # summaries/excerpts before deciding there is nothing to answer from.
+            yield _reasoning(
+                "No passage matched — trying document summaries and excerpts…"
+            )
+            fallback = await asyncio.to_thread(
+                _fallback_context,
+                active_field,
+                visible_query,
+                files_filter,
+            )
+            if fallback:
+                context = fallback
+                yield _reasoning(
+                    f"Fallback context: {len(fallback.get('results') or [])} "
+                    f"document(s) from the space."
+                )
+            else:
+                scope_note = (
+                    f"The space **{active_field.name}** has {indexed_total} indexed file(s); "
+                    if indexed_total >= 0
+                    else ""
+                )
+                message = (
+                    f"I couldn't find anything in this space for that question. {scope_note}"
+                    "no indexed passage, summary, or excerpt matched. Try different "
+                    "wording, or add sources and run Sync, then ask again."
+                )
+                yield _reasoning("No indexed content matched this question.")
+                yield _sse({"type": "token", "text": message})
+                if active_sess_id:
+                    await asyncio.to_thread(
+                        append_message_to_session,
+                        active_field,
+                        active_sess_id,
+                        "system",
+                        message,
+                    )
+                yield _sse({"type": "done"})
+                return
 
         async for event in _answer_stream(
             engine=engine,

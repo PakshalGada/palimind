@@ -120,6 +120,7 @@ export type StreamEvent =
       label?: string;
     }
   | { type: 'agent_thinking'; agent_id: number; text?: string }
+  | { type: 'agent:output_delta'; agent_id?: number; text?: string; reset?: boolean }
   | { type: 'agent:thought'; text?: string; iteration?: number }
   | { type: 'agent:tool_call'; tool?: string; args?: unknown }
   | { type: 'agent:tool_result'; tool?: string; result?: unknown }

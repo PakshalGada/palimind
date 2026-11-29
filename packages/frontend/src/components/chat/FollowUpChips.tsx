@@ -1,5 +1,5 @@
-import { ArrowUpRight, Sparkles } from 'lucide-react';
 import type { Artifact } from '../../utils/artifacts';
+import { AppIcon } from '../../ui/AppIcon';
 import './FollowUpChips.css';
 
 const DEFAULT_PROMPTS = [
@@ -36,7 +36,7 @@ export default function FollowUpChips({
           onClick={() => onOpenArtifact(firstArtifact.id)}
           title={firstArtifact.title}
         >
-          <ArrowUpRight size={12} />
+          <AppIcon name="arrow-up-right" size={16} />
           Open {firstArtifact.title.slice(0, 32)}
         </button>
       )}
@@ -47,7 +47,7 @@ export default function FollowUpChips({
           className="follow-up-chip"
           onClick={() => prefill(prompt)}
         >
-          <Sparkles size={11} />
+          <AppIcon name="spark" size={16} />
           {prompt}
         </button>
       ))}

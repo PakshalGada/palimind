@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
 import { useApp } from '../../AppContext';
 import { Dialog } from '../../ui/primitives';
+import { AppIcon } from '../../ui/AppIcon';
 import './ChatSearchDialog.css';
 
 export default function ChatSearchDialog({
@@ -45,7 +45,7 @@ export default function ChatSearchDialog({
     >
       <div className="chat-search">
         <label className="chat-search__input">
-          <Search size={15} />
+          <AppIcon name="search" size={16} />
           <input
             autoFocus
             value={query}

@@ -3,7 +3,7 @@ import { captionFor, type Caption } from './activity/caption';
 import { useActivitySelector } from './activity/hooks';
 import { isTerminal, type ActivityState } from './activity/model';
 import { useOptionalActivitySurface } from '../stream/context';
-import { PixelIcon } from './pixel/PixelIcon';
+import { AppIcon } from '../ui/AppIcon';
 
 const captionSelector = (state: ActivityState | null): string => {
   if (!state || state.status === 'idle' || isTerminal(state.status)) return '';
@@ -36,10 +36,9 @@ export const ComposerCaption = memo(function ComposerCaption() {
   const approval = caption.kind === 'approval';
   const line = (
     <>
-      <PixelIcon
+      <AppIcon
         name={approval ? 'diamond' : caption.live ? 'spark' : 'check'}
         size={16}
-        state={caption.live ? 'busy' : 'done'}
       />
       <span className="act-caption-line__text">{caption.text}</span>
     </>

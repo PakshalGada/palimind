@@ -353,7 +353,7 @@ export interface Recommendation {
   fit: 'FITS_PERFECTLY' | 'FITS_TIGHT' | 'CPU_FALLBACK' | 'TOO_LARGE';
 }
 
-export type ChatMode = 'document' | 'llm';
+export type ChatMode = 'ask' | 'do' | 'llm';
 export type LlmSubMode = 'default' | 'moe' | 'deep_research';
 
 /** One editable sub-topic in a deep-research plan. */

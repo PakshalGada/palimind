@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTheme } from '../../../design/ThemeProvider';
 import { useActivityState } from '../hooks';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 import { ActivityStore } from '../store';
 import type { ActivityState } from '../model';
 import { RunSurface } from '../shell/RunSurface';
@@ -138,7 +138,7 @@ export default function ActivityPlayground() {
           </span>
           <span style={{ marginInlineStart: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
             <button type="button" className="act-btn" onClick={toggleTheme}>
-              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={13} />
+              <AppIcon name={theme === 'dark' ? 'sun' : 'moon'} size={16} />
               {theme === 'dark' ? 'Light' : 'Dark'}
             </button>
             <button
@@ -189,7 +189,7 @@ export default function ActivityPlayground() {
               setRunToken((value) => value + 1);
             }}
           >
-            <Icon name="play" size={13} />
+            <AppIcon name="play" size={16} />
             Replay
           </button>
           {!restored && (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Passage, ResultItem } from '../model';
-import { Icon } from '../icons';
+import { AppIcon } from '../../../ui/AppIcon';
 import { Favicon } from '../primitives/Favicon';
 
 const MAX_FILMSTRIP = 5;
@@ -25,7 +25,7 @@ function Filmstrip({
           {chip.kind === 'web' ? (
             <Favicon domain={chip.domain} title={chip.title} />
           ) : (
-            <Icon name="file-text" size={13} />
+            <AppIcon name="document" size={16} />
           )}
         </span>
       ))}
@@ -87,7 +87,7 @@ export function SourcesList({
         <Filmstrip sources={sources} passages={passages} />
         <span className="act-sources__label">Sources · {items.length}</span>
         <span className="act-chevron" data-open={open} aria-hidden="true">
-          <Icon name="chevron-right" size={13} />
+          <AppIcon name="chevron-right" size={16} />
         </span>
       </button>
       <div className="act-disclosure" data-open={open}>
@@ -134,7 +134,7 @@ export function SourcesList({
                   <span className="act-sources__marker">
                     [{item.marker ?? sources.length + index + 1}]
                   </span>
-                  <Icon name="file-text" size={13} />
+                  <AppIcon name="document" size={16} />
                   <span style={{ minWidth: 0 }}>
                     <span className="act-row__label">{item.docName}</span>
                     {item.page != null && <span className="act-muted"> p. {item.page}</span>}

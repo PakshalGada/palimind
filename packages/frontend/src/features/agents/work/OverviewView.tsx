@@ -3,8 +3,7 @@ import { MessageCircle, Play, Square, ArrowUpRight } from 'lucide-react';
 import { api } from '../../../api';
 import { useApp } from '../../../AppContext';
 import AgentAvatar from '../../../components/AgentAvatar';
-import { PixelGlyph } from '../../../components/pixel/PixelGlyph';
-import { pixelForStatus } from '../../../components/pixel/pixelStatus';
+import { StatusMark } from '../../../ui/StatusMark';
 import { Button, Chip } from '../../../ui/primitives';
 import type { AgentListItem, AgentQuestion, OverviewTarget, RecentRun, Team } from '../../../types';
 import './OverviewView.css';
@@ -394,7 +393,7 @@ export default function OverviewView({
                   </span>
                 </div>
                 <Chip tone={statusTone(target.status)}>
-                  {target.status === 'waiting' && <PixelGlyph sprite={pixelForStatus('waiting')} cell={1} />}
+                  {target.status === 'waiting' && <StatusMark status="waiting" size={14} />}
                   {target.status}
                 </Chip>
               </div>

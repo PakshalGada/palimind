@@ -321,14 +321,10 @@
     border: 1px solid var(--ink);
     color: var(--ink);
 }
-.send-btn .send-icon {
-    width: 18px;
-    height: 18px;
-}
+.send-btn .send-icon,
 .send-btn .stop-icon {
-    width: 12px;
-    height: 12px;
-    fill: currentColor;
+    width: 16px;
+    height: 16px;
 }
 
 /* ── slash command popup ── */
@@ -742,6 +738,70 @@ input:checked + .toggle-slider .llm-mode {
     color: var(--primary-text);
 }
 
+/* ── Ask / Do mode switch (Knowledge) ── */
+.chat-mode-toggle {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+.mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--input-bg);
+}
+.mode-switch__btn {
+    appearance: none;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--type-sm);
+    font-weight: 600;
+    padding: 4px 18px;
+    border-radius: calc(var(--radius-lg) - 2px);
+    cursor: pointer;
+    transition:
+        background 0.15s,
+        color 0.15s;
+}
+.mode-switch__btn:hover {
+    color: var(--text-main);
+}
+.mode-switch__btn.is-active {
+    background: var(--primary-color);
+    color: var(--primary-text);
+}
+.depth-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+.depth-switch button {
+    appearance: none;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition:
+        background 0.15s,
+        color 0.15s;
+}
+.depth-switch button:hover {
+    color: var(--text-main);
+}
+.depth-switch button.is-active {
+    background: var(--bg-hover);
+    color: var(--text-main);
+}
 /* ── moe-toggle ── */
 .moe-toggle-wrapper {
     position: relative;

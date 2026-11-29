@@ -134,6 +134,8 @@ export interface Expert {
   name: string;
   status: 'running' | 'done';
   snippet?: string;
+  /** The aspect/task assigned by the MoE planner. */
+  task?: string;
 }
 
 export type SearchAspectStatus = 'pending' | 'searching' | 'done' | 'gap';
@@ -246,8 +248,9 @@ export type ActivityEvent =
         source_count?: number;
       }[];
     }
-  | { type: 'expert.start'; id: string; name: string }
+  | { type: 'expert.start'; id: string; name: string; task?: string }
   | { type: 'expert.delta'; id: string; text: string }
+  | { type: 'expert.reset'; id: string }
   | { type: 'expert.end'; id: string }
   | {
       type: 'tool.start';

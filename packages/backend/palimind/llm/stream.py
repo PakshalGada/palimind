@@ -362,6 +362,44 @@ def _progress_event_to_sse(event: dict) -> list[str]:
                 )
             }\n\n"
         ]
+    elif etype == "agent:token":
+        # An expert's final answer (or its reset). This belongs to that
+        # expert's lane, not to the chat answer the synthesizer is writing.
+        text = str(event.get("text") or "")
+        reset = bool(event.get("reset"))
+        if not text and not reset:
+            return []
+        return [
+            f"data: {
+                json.dumps(
+                    {
+                        'type': 'agent:output_delta',
+                        'agent_id': event.get('agent_id', 0),
+                        'text': text,
+                        **({'reset': True} if reset else {}),
+                    }
+                )
+            }\n\n"
+        ]
+    elif etype == "synthesis_token":
+        text = str(event.get("text") or "")
+        if not text:
+            return []
+        return [f"data: {json.dumps({'type': 'token', 'text': text})}\n\n"]
+    elif etype == "synthesis_reset":
+        return [f"data: {json.dumps({'type': 'agent:token', 'reset': True})}\n\n"]
+    elif etype == "moe_usage":
+        return [
+            f"data: {
+                json.dumps(
+                    {
+                        'type': 'agent:usage',
+                        'prompt_tokens': int(event.get('prompt_tokens', 0) or 0),
+                        'completion_tokens': int(event.get('completion_tokens', 0) or 0),
+                    }
+                )
+            }\n\n"
+        ]
     elif etype == "agent:tool_call":
         return [
             f"data: {
@@ -433,6 +471,8 @@ async def moe_mode_stream(
     long_term_episodes: list[dict] | None = None,
     display_text: str | None = None,
     attachments: list[dict] | None = None,
+    attachment_context: str = "",
+    image_paths: list[str] | None = None,
 ) -> StreamingResponse:
     """MOE MODE: Uses an orchestrator LLM to create a plan, dispatches to 4 smaller
     agent LLMs that run in parallel with tool access, then synthesizes the results."""
@@ -466,6 +506,61 @@ async def moe_mode_stream(
         async def on_progress(event: dict):
             await progress_queue.put(event)
 
+        prompt_attachment_context = attachment_context or ""
+        if attachments:
+            manifest = "\n".join(
+                f"- {item.get('name') or 'attachment'} ({item.get('kind') or 'file'})"
+                for item in attachments
+                if isinstance(item, dict)
+            )
+            if manifest:
+                prompt_attachment_context = (
+                    f"[ATTACHMENT MANIFEST]\n{manifest}\n\n{prompt_attachment_context}"
+                ).strip()
+        if image_paths:
+            # MoE experts are text-only. Describe images once with the vision
+            # model so every expert and the synthesis can use their content.
+            yield (
+                f"data: {json.dumps({'type': 'reasoning', 'text': 'Reading attached images...'})}\n\n"
+            )
+            try:
+                from palimind.generative.responder import generate_response_stream
+
+                def _describe_images() -> str:
+                    parts: list[str] = []
+                    stream = generate_response_stream(
+                        query=(
+                            "Describe the attached image(s) in enough detail that a "
+                            "text-only expert team can answer this user request: "
+                            f"{visible_query}. Include visible text, numbers, charts, "
+                            "UI elements and any other relevant details."
+                        ),
+                        context="",
+                        image_paths=list(image_paths),
+                        ollama_url=ollama_url,
+                        chat_model=chat_model,
+                        system_prompt=(
+                            "You are a precise image analyst. Describe only what is "
+                            "visible; do not guess or add outside information."
+                        ),
+                        is_chat_only=True,
+                    )
+                    for token in stream:
+                        parts.append(str(token))
+                    return "".join(parts)
+
+                description = (await asyncio.to_thread(_describe_images)).strip()
+                if description:
+                    prompt_attachment_context = (
+                        f"[IMAGE DESCRIPTION]\n{description[:6000]}\n\n{prompt_attachment_context}"
+                    ).strip()
+            except Exception as exc:  # noqa: BLE001 - text experts can still try
+                print(f"[moe] image description failed: {exc}")
+                prompt_attachment_context = (
+                    f"[IMAGE NOTE]\n{len(image_paths)} image(s) are attached but "
+                    f"automatic description failed: {exc}\n\n{prompt_attachment_context}"
+                ).strip()
+
         pipeline_task = asyncio.create_task(
             run_moe_pipeline(
                 user_query=q,
@@ -480,6 +575,9 @@ async def moe_mode_stream(
                 long_term_episodes=long_term_episodes,
                 root=active_field,
                 force_web=_truthy(web_search) and _web_worth_searching(visible_query),
+                attachment_context=prompt_attachment_context,
+                files_filter=files_filter,
+                stream_synthesis=True,
             )
         )
 
@@ -514,16 +612,29 @@ async def moe_mode_stream(
                 plan = result.get("plan", [])
                 outputs = result.get("outputs", [])
                 synthesis = result.get("synthesis", "")
+                synthesis_streamed = bool(result.get("synthesis_streamed"))
                 citation_payload = result.get("citations")
 
                 if synthesis:
                     full_text += synthesis
-                    yield f"data: {json.dumps({'type': 'token', 'text': synthesis})}\n\n"
+                    if not synthesis_streamed:
+                        # The pipeline did not stream tokens (fallback path or a
+                        # non-streaming caller); emit the answer once.
+                        yield f"data: {json.dumps({'type': 'token', 'text': synthesis})}\n\n"
                 if citation_payload:
                     cited_text = citation_payload.get("text") or ""
                     if cited_text:
                         full_text = cited_text
                     yield f"data: {json.dumps(citation_payload)}\n\n"
+                if (
+                    synthesis_streamed
+                    and synthesis
+                    and not (citation_payload and citation_payload.get("text"))
+                ):
+                    # Tokens were already shown, but verification may have
+                    # replaced the draft. Replace the visible answer with the
+                    # final text (no duplicate append).
+                    yield (f"data: {json.dumps({'type': 'answer_final', 'text': synthesis})}\n\n")
 
                 process_block = '\n\n<details class="moe-process-details">\n<summary class="moe-process-summary">View Agent Process</summary>\n<div class="moe-process-content">\n'
                 if plan:
