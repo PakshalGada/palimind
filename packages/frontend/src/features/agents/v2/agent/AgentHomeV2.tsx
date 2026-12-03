@@ -6,8 +6,10 @@ import { StatusMark } from '../../../../ui/StatusMark';
 import ReviewCard from '../components/ReviewCard';
 import TriggerDialog from '../work/TriggerDialog';
 import {
+  confirmMemory,
   decideReview,
   deleteTrigger,
+  dismissMemory,
   getTriggerHistory,
   openIndex,
   refreshTriggers,
@@ -266,7 +268,29 @@ export default function AgentHomeV2({ agentId, home, loading }: {
           ) : (
             <ul className="a2-list">
               {home.memory.map((item, index) => (
-                <li key={String(item.id || index)}>{String(item.content || '')}</li>
+                <li key={String(item.id || index)} className="a2-list__item">
+                  <span>{String(item.content || '')}</span>
+                  {String(item.status || 'confirmed') === 'pending' ? (
+                    <>
+                      <button
+                        type="button"
+                        className="a2-link"
+                        onClick={() => void confirmMemory(agentId, String(item.id))}
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        className="a2-link"
+                        onClick={() => void dismissMemory(agentId, String(item.id))}
+                      >
+                        Dismiss
+                      </button>
+                    </>
+                  ) : (
+                    <span className="a2-mono">{String(item.type || '')}</span>
+                  )}
+                </li>
               ))}
             </ul>
           )}

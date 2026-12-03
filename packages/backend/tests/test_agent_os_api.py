@@ -499,6 +499,73 @@ def test_desk_and_teach_routes(client, tmp_path, monkeypatch) -> None:
     assert client.post(f"/api/v2/agents/{agent_id}/desk/stop").json()["state"]["state"] == "stopped"
 
 
+def test_group_timeline_handoff_and_memory_routes(client) -> None:
+    first = client.post("/api/v2/agents", json=_payload("group-first")).json()["agent"]["id"]
+    second = client.post("/api/v2/agents", json=_payload("group-second")).json()["agent"]["id"]
+
+    group = client.post(
+        "/api/v2/groups",
+        json={
+            "kind": "team",
+            "name": "Launch",
+            "purpose": "Ship",
+            "lead_agent_id": first,
+            "members": [first, second],
+        },
+    )
+    assert group.status_code == 201
+    group_id = group.json()["group"]["id"]
+    assert client.get("/api/v2/groups").json()["groups"][0]["id"] == group_id
+
+    message = client.post(f"/api/v2/groups/{group_id}/messages", json={"text": "Kickoff"})
+    assert message.status_code == 201
+    assert client.get(f"/api/v2/groups/{group_id}/messages").json()["messages"][0]["content"] == "Kickoff"
+
+    task = client.post(
+        f"/api/v2/groups/{group_id}/tasks",
+        json={"title": "Draft", "brief": "Write", "agent_id": second},
+    )
+    assert task.status_code == 201
+    task_id = task.json()["task"]["id"]
+    assigned = client.post(
+        f"/api/v2/groups/{group_id}/tasks/{task_id}/assign", json={"agent_id": first}
+    )
+    assert assigned.json()["task"]["agent"]["id"] == first
+
+    parent = client.post(
+        f"/api/v2/agents/{first}/tasks", json={"title": "Research", "group_id": group_id}
+    ).json()["task"]
+    handoff = client.post(
+        f"/api/v2/tasks/{parent['id']}/handoff",
+        json={"agent_id": second, "group_id": group_id, "brief": "Continue"},
+    )
+    assert handoff.status_code == 201
+    child = handoff.json()["child"]
+    assert child["parent_task_id"] == parent["id"]
+    assert child["agent"]["id"] == second
+    assert any(item["kind"] == "task" for item in client.get(f"/api/v2/groups/{group_id}/timeline").json()["items"])
+
+    memory = client.post(
+        f"/api/v2/agents/{first}/memory",
+        json={"content": "Prefers short briefs.", "type": "preference"},
+    )
+    assert memory.status_code == 201
+    memory_id = memory.json()["memory"]["id"]
+    assert client.get(f"/api/v2/agents/{first}/memory").json()["memory"][0]["content"] == "Prefers short briefs."
+    assert client.patch(f"/api/v2/memory/{memory_id}", json={"content": "Prefers concise briefs."}).status_code == 200
+
+    pending = client.post(
+        f"/api/v2/agents/{first}/memory",
+        json={"content": "Use APA citations.", "type": "preference", "status": "pending"},
+    ).json()["memory"]
+    assert client.get(f"/api/v2/agents/{first}/memory").json()["learning"][0]["id"] == pending["id"]
+    assert client.post(f"/api/v2/memory/{pending['id']}/confirm").json()["memory"]["status"] == "confirmed"
+    assert client.get(f"/api/v2/agents/{first}/memory").json()["learning"] == []
+
+    settings = client.get(f"/api/v2/agents/{first}/settings").json()
+    assert settings["memory"]
+
+
 def test_sse_feed_replays_after_last_event_id(client) -> None:
     first = events.publish_sync("agent.created", {"agent_id": "one"})
     second = events.publish_sync("agent.updated", {"agent_id": "two"})

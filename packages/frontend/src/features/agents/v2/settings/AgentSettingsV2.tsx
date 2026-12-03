@@ -9,12 +9,17 @@ import {
   TextArea,
 } from '../../../../ui/primitives';
 import {
+  addMemory,
   archiveAgent,
+  confirmMemory,
+  deleteMemory,
+  dismissMemory,
   openIndex,
+  refreshMemory,
   saveAgentSettings,
   useAgentsV2,
 } from '../store/agentsStore';
-import type { AgentSettingsV2, PolicyDecisionV2, PolicyMatrixRowV2 } from '../types';
+import type { AgentSettingsV2, MemoryItemV2, PolicyDecisionV2, PolicyMatrixRowV2 } from '../types';
 
 const ACTION_LABELS: Record<string, string> = {
   read_local: 'Read workspace files',
@@ -69,6 +74,12 @@ export default function AgentSettingsV2({
   const [minuteBudget, setMinuteBudget] = useState(0);
   const [runBudget, setRunBudget] = useState(0);
   const [matrix, setMatrix] = useState<Record<string, PolicyDecisionV2>>({});
+  const [newMemory, setNewMemory] = useState('');
+  const [memoryType, setMemoryType] = useState('fact');
+
+  useEffect(() => {
+    void refreshMemory(agentId);
+  }, [agentId]);
 
   useEffect(() => {
     if (!settings) return;
@@ -104,6 +115,9 @@ export default function AgentSettingsV2({
 
   const usage = settings?.usage;
   const audit = settings?.policy.audit || [];
+  const memoryStore = state.memory[agentId];
+  const memory: MemoryItemV2[] = memoryStore?.memory || settings?.memory || [];
+  const learning: MemoryItemV2[] = memoryStore?.learning || [];
 
   const save = async () => {
     const policyMatrix: PolicyMatrixRowV2[] = (settings?.policy.matrix || []).map((row) => ({
@@ -337,6 +351,63 @@ export default function AgentSettingsV2({
             </Select>
           </Field>
         </div>
+      </section>
+
+      <section className="a2-settings__section">
+        <h3 className="a2-panel__title">Memory</h3>
+        {learning.length > 0 && (
+          <div className="a2-memory__learning">
+            <p className="a2-settings__hint">Learned from your reviews — confirm or dismiss.</p>
+            {learning.map((item) => (
+              <div key={item.id} className="a2-memory__row">
+                <span>{item.content}</span>
+                <span className="a2-mono">{item.type}</span>
+                <Button size="sm" onClick={() => void confirmMemory(agentId, item.id)}>Confirm</Button>
+                <Button size="sm" variant="ghost" onClick={() => void dismissMemory(agentId, item.id)}>Dismiss</Button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="a2-memory__add">
+          <Input
+            value={newMemory}
+            onChange={(event) => setNewMemory(event.target.value)}
+            placeholder="Add a fact or preference"
+          />
+          <Select value={memoryType} onChange={(event) => setMemoryType(event.target.value)}>
+            <option value="fact">Fact</option>
+            <option value="preference">Preference</option>
+            <option value="decision">Decision</option>
+            <option value="contact">Contact</option>
+          </Select>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!newMemory.trim()}
+            onClick={() => {
+              void addMemory(agentId, { content: newMemory.trim(), type: memoryType });
+              setNewMemory('');
+            }}
+          >
+            Remember
+          </Button>
+        </div>
+        {memory.length === 0 ? (
+          <p className="a2-section__empty">Nothing remembered yet.</p>
+        ) : (
+          <ul className="a2-list">
+            {memory.slice(0, 12).map((item) => (
+              <li key={item.id} className="a2-list__item">
+                <span>{item.content}</span>
+                <span className="a2-mono">{item.type}</span>
+                <span className="a2-mono">{item.status}</span>
+                <button type="button" className="a2-link" onClick={() => void deleteMemory(agentId, item.id)}>
+                  Forget
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="a2-settings__section">

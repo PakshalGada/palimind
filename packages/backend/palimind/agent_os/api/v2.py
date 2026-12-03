@@ -25,6 +25,8 @@ from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import chat as chat_service
 from palimind.agent_os.services import control_room as control_room_service
 from palimind.agent_os.services import desk as desk_service
+from palimind.agent_os.services import groups as group_service
+from palimind.agent_os.services import memory as memory_service
 from palimind.agent_os.services import policy as policy_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import reviews as review_service
@@ -561,6 +563,208 @@ async def replay_teach(session_id: str, payload: dto.TeachReplayIn | None = None
     return {}
 
 
+# ── groups ───────────────────────────────────────────────────────────────
+
+
+@router.get("/groups")
+def list_groups(agent_id: str = "", kind: str = "") -> dict[str, Any]:
+    return {"groups": group_service.list_groups(agent_id, kind=kind)}
+
+
+@router.post("/groups", status_code=201)
+def create_group(payload: dto.GroupCreateIn) -> dict[str, Any]:
+    try:
+        return {"group": group_service.create_group(dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/groups/{group_id}")
+def get_group(group_id: str) -> dict[str, Any]:
+    try:
+        return {"group": group_service.get_group(group_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/groups/{group_id}")
+def update_group(group_id: str, payload: dto.GroupUpdateIn) -> dict[str, Any]:
+    try:
+        return {"group": group_service.update_group(group_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/groups/{group_id}")
+def delete_group(group_id: str) -> dict[str, Any]:
+    try:
+        return group_service.delete_group(group_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/members", status_code=201)
+def add_group_member(group_id: str, payload: dto.GroupMemberIn) -> dict[str, Any]:
+    try:
+        return {"group": group_service.add_member(group_id, payload.agent_id, role=payload.role)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/groups/{group_id}/members/{agent_id}")
+def remove_group_member(group_id: str, agent_id: str) -> dict[str, Any]:
+    try:
+        return {"group": group_service.remove_member(group_id, agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/groups/{group_id}/messages")
+def group_messages(group_id: str, limit: int = 100) -> dict[str, Any]:
+    try:
+        return {"messages": group_service.list_messages(group_id, limit=limit)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/messages", status_code=201)
+def post_group_message(group_id: str, payload: dto.GroupMessageIn) -> dict[str, Any]:
+    try:
+        return {"message": group_service.post_message(group_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/groups/{group_id}/timeline")
+def group_timeline(group_id: str, limit: int = 100) -> dict[str, Any]:
+    try:
+        return group_service.timeline(group_id, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/groups/{group_id}/tasks")
+def group_tasks(group_id: str) -> dict[str, Any]:
+    try:
+        return {"tasks": group_service.list_group_tasks(group_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/tasks", status_code=201)
+def create_group_task(group_id: str, payload: dto.GroupTaskIn) -> dict[str, Any]:
+    try:
+        return {"task": group_service.create_group_task(group_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/tasks/{task_id}/assign")
+def assign_group_task(group_id: str, task_id: str, payload: dto.AssignTaskIn) -> dict[str, Any]:
+    try:
+        return {"task": group_service.assign_task(group_id, task_id, payload.agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/tasks/{task_id}/handoff", status_code=201)
+def handoff_task(task_id: str, payload: dto.HandoffIn) -> dict[str, Any]:
+    try:
+        return group_service.handoff(task_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+# ── memory ───────────────────────────────────────────────────────────────
+
+
+@router.get("/agents/{agent_id}/memory")
+def list_memory(
+    agent_id: str,
+    status: str = "",
+    scope: str = "",
+    type: str = "",
+    limit: int = 100,
+) -> dict[str, Any]:
+    try:
+        return {
+            "memory": memory_service.list_memory(
+                agent_id, status=status, scope=scope, type=type, limit=limit
+            ),
+            "learning": memory_service.learning_queue(agent_id),
+        }
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/memory", status_code=201)
+def create_memory(agent_id: str, payload: dto.MemoryCreateIn) -> dict[str, Any]:
+    try:
+        return {"memory": memory_service.create_memory(agent_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/memory/{memory_id}")
+def update_memory(memory_id: str, payload: dto.MemoryUpdateIn) -> dict[str, Any]:
+    try:
+        return {"memory": memory_service.update_memory(memory_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/memory/{memory_id}")
+def delete_memory(memory_id: str) -> dict[str, Any]:
+    try:
+        return memory_service.delete_memory(memory_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/memory/{memory_id}/confirm")
+def confirm_memory(memory_id: str) -> dict[str, Any]:
+    try:
+        return {"memory": memory_service.confirm_memory(memory_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/memory/{memory_id}/dismiss")
+def dismiss_memory(memory_id: str) -> dict[str, Any]:
+    try:
+        return memory_service.dismiss_memory(memory_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/memory/consolidate")
+def consolidate_memory(agent_id: str) -> dict[str, Any]:
+    try:
+        return memory_service.consolidate(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
 @router.get("/reviews")
 def list_reviews(
     status: str = "",
@@ -736,6 +940,7 @@ def agent_settings(agent_id: str) -> dict[str, Any]:
         "readiness": agent_service.readiness(agent),
         "policy": policy_service.settings(agent),
         "usage": usage_service.summary(agent),
+        "memory": memory_service.list_memory(agent_id),
         "capabilities": {
             "tools": tool_inventory(agent),
         },

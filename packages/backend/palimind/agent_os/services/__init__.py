@@ -15,6 +15,8 @@ _SUBMODULES = {
     "chat",
     "control_room",
     "desk",
+    "groups",
+    "memory",
     "policy",
     "read_models",
     "reviews",

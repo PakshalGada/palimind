@@ -143,6 +143,8 @@ class TaskCreateIn(BaseModel):
     title: str
     brief: str = ""
     goal_id: str = ""
+    group_id: str = ""
+    parent_task_id: str = ""
     origin: str = "user"
     priority: int = 0
     due_at: str | None = None
@@ -155,6 +157,8 @@ class TaskUpdateIn(BaseModel):
     title: str | None = None
     brief: str | None = None
     goal_id: str | None = None
+    group_id: str | None = None
+    parent_task_id: str | None = None
     priority: int | None = None
     due_at: str | None = None
     status: str | None = None
@@ -231,6 +235,75 @@ class TeachUpdateIn(BaseModel):
 
 class TeachReplayIn(BaseModel):
     dry_run: bool = False
+
+
+class GroupCreateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    kind: str = "team"
+    name: str
+    purpose: str = ""
+    lead_agent_id: str = ""
+    members: list[str] = Field(default_factory=list)
+
+
+class GroupUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    name: str | None = None
+    purpose: str | None = None
+    lead_agent_id: str | None = None
+    memory: dict[str, Any] | None = None
+    status: str | None = None
+
+
+class GroupMessageIn(BaseModel):
+    text: str
+    author_kind: str = "user"
+    author_id: str = "user"
+    task_id: str = ""
+
+
+class GroupMemberIn(BaseModel):
+    agent_id: str
+    role: str = "member"
+
+
+class GroupTaskIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    title: str
+    brief: str = ""
+    agent_id: str = ""
+    goal_id: str = ""
+    priority: int = 0
+    origin: str = "channel"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class AssignTaskIn(BaseModel):
+    agent_id: str
+
+
+class HandoffIn(BaseModel):
+    agent_id: str
+    group_id: str = ""
+    brief: str = ""
+    title: str = ""
+    status: str = "backlog"
+
+
+class MemoryCreateIn(BaseModel):
+    content: str
+    scope: str = "agent"
+    type: str = "fact"
+    confidence: float = 0.9
+    status: str = "confirmed"
+
+
+class MemoryUpdateIn(BaseModel):
+    content: str | None = None
+    scope: str | None = None
+    type: str | None = None
+    status: str | None = None
+    confidence: float | None = None
 
 
 def dump(model: BaseModel) -> dict[str, Any]:

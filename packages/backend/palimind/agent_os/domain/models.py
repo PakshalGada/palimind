@@ -779,6 +779,7 @@ class MemoryItem:
     type: MemoryType = MemoryType.FACT
     source: str = ""
     confidence: float = 0.5
+    status: str = "confirmed"
     last_used_at: str | None = None
     expires_at: str | None = None
     created_at: str = field(default_factory=utc_now)
@@ -792,6 +793,7 @@ class MemoryItem:
             "type": self.type.value,
             "source": self.source,
             "confidence": self.confidence,
+            "status": self.status,
             "last_used_at": self.last_used_at,
             "expires_at": self.expires_at,
             "created_at": self.created_at,
@@ -812,6 +814,7 @@ class MemoryItem:
             type=_enum(data.get("type"), MemoryType, MemoryType.FACT),
             source=_str(data.get("source")),
             confidence=max(0.0, min(confidence, 1.0)),
+            status=_str(data.get("status"), "confirmed") or "confirmed",
             last_used_at=_str(data.get("last_used_at")) or None,
             expires_at=_str(data.get("expires_at")) or None,
             created_at=_str(data.get("created_at")) or utc_now(),

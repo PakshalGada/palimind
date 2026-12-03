@@ -354,6 +354,8 @@ def create_task(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         priority=priority,
         metadata=metadata,
     )
+    task.group_id = _string(payload.get("group_id"))
+    task.parent_task_id = _string(payload.get("parent_task_id"))
     if payload.get("due_at"):
         task.due_at = _string(payload.get("due_at"))
     status = _string(payload.get("status"), TaskStatus.BACKLOG.value)
@@ -416,6 +418,10 @@ def update_task(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             task.priority = int(payload.get("priority") or 0)
         except (TypeError, ValueError) as exc:
             raise ValidationError("priority must be an integer") from exc
+    if "group_id" in payload:
+        task.group_id = _string(payload.get("group_id"))
+    if "parent_task_id" in payload:
+        task.parent_task_id = _string(payload.get("parent_task_id"))
     if "due_at" in payload:
         task.due_at = _string(payload.get("due_at")) or None
     if "metadata" in payload:

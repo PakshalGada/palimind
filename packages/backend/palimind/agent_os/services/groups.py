@@ -1,0 +1,357 @@
+"""Groups (teams/channels), shared timelines, task ownership and handoff."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from palimind.agent_os.domain import events as ev
+from palimind.agent_os.domain.errors import ValidationError
+from palimind.agent_os.domain.models import Group, GroupKind
+from palimind.agent_os.services import agents as agent_service
+from palimind.agent_os.services import read_models
+from palimind.agent_os.services import work as work_service
+from palimind.agent_os.store import agents as agent_store
+from palimind.agent_os.store import groups as group_store
+from palimind.agent_os.store import runs as run_store
+from palimind.agent_os.store import work as work_store
+
+
+def _publish(event_type: str, data: dict[str, Any]) -> None:
+    try:
+        ev.publish_sync(event_type, data)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _member_view(member: dict[str, Any]) -> dict[str, Any]:
+    agent = agent_store.get_agent(str(member.get("agent_id") or ""))
+    return {
+        **member,
+        "agent": read_models.agent_ref(agent),
+    }
+
+
+def group_view(group: Group) -> dict[str, Any]:
+    tasks = work_store.list_tasks(group_id=group.id, limit=100)[0]
+    messages = group_store.list_messages(group, limit=100)
+    lead = agent_store.get_agent(group.lead_agent_id) if group.lead_agent_id else None
+    return {
+        **group.to_dict(),
+        "lead": read_models.agent_ref(lead),
+        "members": [_member_view(item) for item in group.members],
+        "task_count": len(tasks),
+        "message_count": len(messages),
+    }
+
+
+def list_groups(agent_id: str = "", *, kind: str = "") -> list[dict[str, Any]]:
+    groups = group_store.list_groups(kind=kind)
+    if agent_id:
+        groups = [
+            group
+            for group in groups
+            if any(str(item.get("agent_id")) == agent_id for item in group.members)
+        ]
+    return [group_view(group) for group in groups]
+
+
+def get_group(group_id: str) -> dict[str, Any]:
+    return group_view(group_store.require_group(group_id))
+
+
+def create_group(payload: dict[str, Any]) -> dict[str, Any]:
+    kind = str(payload.get("kind") or "team")
+    try:
+        kind_value = GroupKind(kind)
+    except ValueError as exc:
+        raise ValidationError("kind must be team or channel") from exc
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        raise ValidationError("Group name is required")
+    member_ids = [str(item) for item in (payload.get("members") or []) if str(item)]
+    lead = str(payload.get("lead_agent_id") or "").strip()
+    if lead and lead not in member_ids:
+        member_ids.insert(0, lead)
+    if member_ids:
+        for agent_id in member_ids:
+            agent_service.get_agent(agent_id)
+        lead = lead or member_ids[0]
+    members = [
+        {
+            "agent_id": agent_id,
+            "role": "lead" if agent_id == lead else "member",
+        }
+        for agent_id in member_ids
+    ]
+    group = group_store.new_group(
+        kind=kind_value,
+        name=name,
+        purpose=str(payload.get("purpose") or ""),
+        lead_agent_id=lead,
+        members=members,
+    )
+    group_store.create_group(group)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id})
+    return group_view(group)
+
+
+def update_group(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    if "name" in payload:
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise ValidationError("Group name cannot be empty")
+        group.name = name
+    if "purpose" in payload:
+        group.purpose = str(payload.get("purpose") or "")
+    if "lead_agent_id" in payload:
+        lead = str(payload.get("lead_agent_id") or "")
+        if lead and not any(str(item.get("agent_id")) == lead for item in group.members):
+            raise ValidationError("The lead must be a group member")
+        group.lead_agent_id = lead
+        for member in group.members:
+            member["role"] = "lead" if str(member.get("agent_id")) == lead else "member"
+    if "memory" in payload and isinstance(payload.get("memory"), dict):
+        group.memory = dict(payload["memory"])
+    if "status" in payload:
+        group.status = str(payload.get("status") or "active")
+    group_store.update_group(group)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id})
+    return group_view(group)
+
+
+def delete_group(group_id: str) -> dict[str, Any]:
+    group_store.require_group(group_id)
+    deleted = group_store.delete_group(group_id)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group_id, "deleted": True})
+    return {"deleted": deleted, "group_id": group_id}
+
+
+def add_member(group_id: str, agent_id: str, *, role: str = "member") -> dict[str, Any]:
+    agent_service.get_agent(agent_id)
+    group = group_store.add_member(group_id, agent_id, role=role)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id})
+    return group_view(group)
+
+
+def remove_member(group_id: str, agent_id: str) -> dict[str, Any]:
+    group = group_store.remove_member(group_id, agent_id)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id})
+    return group_view(group)
+
+
+def list_messages(group_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
+    group = group_store.require_group(group_id)
+    messages = group_store.list_messages(group, limit=limit)
+    out = []
+    for message in messages:
+        author = agent_store.get_agent(message.author_id) if message.author_kind == "agent" else None
+        out.append(
+            {
+                **message.to_dict(),
+                "author": (
+                    read_models.agent_ref(author)
+                    if author is not None
+                    else {"id": message.author_id or "user", "name": "You", "display_name": "You"}
+                ),
+            }
+        )
+    return out
+
+
+def post_message(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    content = str(payload.get("text") or payload.get("content") or "").strip()
+    if not content:
+        raise ValidationError("Message text is required")
+    author_kind = str(payload.get("author_kind") or "user")
+    author_id = str(payload.get("author_id") or "user")
+    if author_kind == "agent":
+        agent_service.get_agent(author_id)
+    message = group_store.post_message(
+        group,
+        author_kind=author_kind,
+        author_id=author_id,
+        content=content,
+        task_id=str(payload.get("task_id") or ""),
+    )
+    _publish(
+        ev.GROUP_MESSAGE,
+        {"group_id": group.id, "message_id": message.id, "author_id": author_id},
+    )
+    return message.to_dict()
+
+
+def _ensure_member(group: Group, agent_id: str) -> None:
+    if not any(str(item.get("agent_id")) == agent_id for item in group.members):
+        raise ValidationError("That agent is not a member of this group")
+
+
+def create_group_task(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    agent_id = str(payload.get("agent_id") or group.lead_agent_id or "")
+    if not agent_id:
+        raise ValidationError("Choose an owner for this task")
+    _ensure_member(group, agent_id)
+    task = work_service.create_task(
+        agent_id,
+        {
+            **payload,
+            "group_id": group_id,
+            "origin": payload.get("origin") or "channel",
+        },
+    )
+    _publish(ev.GROUP_TASK, {"group_id": group_id, "task_id": task["id"], "agent_id": agent_id})
+    group_store.post_message(
+        group,
+        author_kind="system",
+        author_id="system",
+        content=f"Task assigned to {task['agent']['display_name'] or task['agent']['name']}: {task['title']}",
+        task_id=task["id"],
+    )
+    return task
+
+
+def assign_task(group_id: str, task_id: str, agent_id: str) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    _ensure_member(group, agent_id)
+    task = work_store.require_task(task_id)
+    if task.agent_id != agent_id:
+        task = work_store.require_task(work_service.reassign_task(task_id, agent_id)["id"])
+    task.group_id = group_id
+    work_store.update_task(task)
+    view = work_service.get_task(task_id)
+    group_store.post_message(
+        group,
+        author_kind="system",
+        author_id="system",
+        content=f"{view['agent']['display_name'] or view['agent']['name']} now owns: {view['title']}",
+        task_id=task_id,
+    )
+    _publish(ev.GROUP_TASK, {"group_id": group_id, "task_id": task_id, "agent_id": agent_id})
+    return view
+
+
+def list_group_tasks(group_id: str) -> list[dict[str, Any]]:
+    group_store.require_group(group_id)
+    return [work_service.get_task(task.id) for task in work_store.list_tasks(group_id=group_id, limit=200)[0]]
+
+
+def timeline(group_id: str, *, limit: int = 100) -> dict[str, Any]:
+    group_store.require_group(group_id)
+    messages = list_messages(group_id, limit=limit)
+    tasks = list_group_tasks(group_id)
+    items: list[dict[str, Any]] = []
+    for message in messages:
+        items.append(
+            {
+                "kind": "message",
+                "id": message["id"],
+                "at": message["created_at"],
+                "text": message["content"],
+                "author": message.get("author", {}),
+                "task_id": message.get("task_id") or "",
+            }
+        )
+    for task in tasks:
+        items.append(
+            {
+                "kind": "task",
+                "id": task["id"],
+                "at": task["created_at"],
+                "text": task["title"],
+                "status": task["status"],
+                "owner": task["agent"],
+                "task_id": task["id"],
+            }
+        )
+    items.sort(key=lambda item: str(item.get("at") or ""))
+    return {"group_id": group_id, "items": items[-limit:]}
+
+
+def handoff(task_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    parent = work_store.require_task(task_id)
+    to_agent_id = str(payload.get("agent_id") or "")
+    if not to_agent_id:
+        raise ValidationError("Choose an agent to hand off to")
+    agent_service.get_agent(to_agent_id)
+    group_id = str(payload.get("group_id") or parent.group_id or "")
+    group = group_store.require_group(group_id) if group_id else None
+    if group is not None:
+        _ensure_member(group, to_agent_id)
+    parent_runs = run_store.list_runs(agent_id=parent.agent_id, task_id=parent.id, limit=1)
+    latest = parent_runs[0] if parent_runs else None
+    evidence = {
+        "from_task_id": parent.id,
+        "from_agent_id": parent.agent_id,
+        "run_id": latest.id if latest is not None else "",
+        "run_status": latest.status.value if latest is not None else "",
+        "output": (latest.output if latest is not None else "")[:4000],
+        "artifacts": list(latest.artifacts) if latest is not None else [],
+    }
+    instructions = str(payload.get("brief") or "").strip()
+    context = evidence["output"]
+    brief = instructions or f"Continue from {parent.title}."
+    if context:
+        brief += f"\n\nHandoff context:\n{context}"
+    goal_id = ""
+    if parent.goal_id:
+        goal = work_store.get_goal(parent.goal_id)
+        if goal is not None and goal.agent_id == to_agent_id:
+            goal_id = goal.id
+    child = work_service.create_task(
+        to_agent_id,
+        {
+            "title": str(payload.get("title") or f"Handoff: {parent.title}")[:120],
+            "brief": brief,
+            "goal_id": goal_id,
+            "group_id": group_id,
+            "parent_task_id": parent.id,
+            "origin": "agent",
+            "status": str(payload.get("status") or "backlog"),
+            "metadata": {"handoff": evidence, "handoff_of": parent.id},
+        },
+    )
+    if group is not None:
+        group_store.post_message(
+            group,
+            author_kind="system",
+            author_id="system",
+            content=(
+                f"Handoff: {parent.title} → {child['agent']['display_name'] or child['agent']['name']}"
+            ),
+            task_id=child["id"],
+        )
+        _publish(
+            ev.GROUP_TASK,
+            {"group_id": group.id, "task_id": child["id"], "agent_id": to_agent_id},
+        )
+    _publish(
+        ev.TASK_ASSIGNED,
+        {
+            "task_id": child["id"],
+            "parent_task_id": parent.id,
+            "agent_id": to_agent_id,
+            "group_id": group_id,
+        },
+    )
+    return {"parent": parent.to_dict(), "child": child, "evidence": evidence}
+
+
+__all__ = [
+    "add_member",
+    "assign_task",
+    "create_group",
+    "create_group_task",
+    "delete_group",
+    "get_group",
+    "group_view",
+    "handoff",
+    "list_group_tasks",
+    "list_groups",
+    "list_messages",
+    "post_message",
+    "remove_member",
+    "timeline",
+    "update_group",
+]

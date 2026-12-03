@@ -154,12 +154,6 @@ export interface LiveStepV2 {
   detail: string;
 }
 
-export interface AgentsRouteV2 {
-  view: 'index' | 'agent' | 'work';
-  agentId: string | null;
-  tab: AgentTabV2;
-}
-
 export type AgentTabV2 = 'home' | 'chat' | 'work' | 'desk' | 'files' | 'settings';
 
 export interface GoalV2 {
@@ -364,6 +358,53 @@ export interface OptionFieldV2 {
   label: string;
 }
 
+export interface MemoryItemV2 {
+  id: string;
+  agent_id: string;
+  content: string;
+  scope: string;
+  type: string;
+  source: string;
+  confidence: number;
+  status: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface GroupMemberV2 {
+  agent_id: string;
+  role: string;
+  joined_at?: string;
+  agent: { id: string; name: string; display_name: string };
+}
+
+export interface GroupV2 {
+  id: string;
+  kind: 'team' | 'channel';
+  name: string;
+  purpose: string;
+  lead_agent_id: string;
+  lead: { id: string; name: string; display_name: string };
+  members: GroupMemberV2[];
+  status: string;
+  memory: Record<string, unknown>;
+  created_at: string;
+  task_count: number;
+  message_count: number;
+}
+
+export interface GroupTimelineItemV2 {
+  kind: 'message' | 'task';
+  id: string;
+  at: string;
+  text: string;
+  author?: { id: string; name: string; display_name: string };
+  owner?: { id: string; name: string; display_name: string };
+  status?: string;
+  task_id?: string;
+}
+
 export interface AgentSettingsV2 {
   agent: AgentV2;
   readiness: ReadinessV2;
@@ -380,11 +421,13 @@ export interface AgentSettingsV2 {
   };
   usage: UsageSummaryV2;
   capabilities: { tools: { name: string; description: string; action_classes?: string[] }[] };
+  memory: MemoryItemV2[];
 }
 
 export interface AgentsRouteV2 {
-  view: 'index' | 'agent' | 'work';
+  view: 'index' | 'agent' | 'work' | 'group';
   agentId: string | null;
+  groupId?: string | null;
   tab: AgentTabV2;
 }
 

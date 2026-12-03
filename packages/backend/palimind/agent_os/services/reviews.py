@@ -335,6 +335,7 @@ def _after_outcome_approve(review: Review, preference: str) -> None:
             type=MemoryType.PREFERENCE,
             source=review.id,
             confidence=0.9,
+            status="pending",
         )
     task_id = _task_id_from_review(review)
     if task_id:

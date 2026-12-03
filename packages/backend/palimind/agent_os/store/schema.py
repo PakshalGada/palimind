@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _ready: set[str] = set()
 
@@ -320,6 +320,10 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_teach_agent
     ON agent_os_teach_sessions(agent_id, created_at);
 """
 
+_V5 = """
+ALTER TABLE agent_os_memory ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
+"""
+
 
 def _connect() -> sqlite3.Connection:
     from palimind.storage import state_store
@@ -360,6 +364,15 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 4:
             conn.executescript(_V4)
             current = 4
+        if current < 5:
+            # Older databases may already have the column if a crash happened
+            # between the ALTER and the version write; tolerate that.
+            try:
+                conn.executescript(_V5)
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc).lower():
+                    raise
+            current = 5
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

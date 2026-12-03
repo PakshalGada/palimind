@@ -4,9 +4,12 @@ import { StatusMark } from '../../../../ui/StatusMark';
 import {
   connectEvents,
   ensureAgentsLoaded,
+  openGroup,
   openNewAgent,
+  openNewGroup,
   openIndex,
   openWork,
+  refreshGroups,
   selectAgent,
   useAgentsV2,
 } from '../store/agentsStore';
@@ -18,6 +21,7 @@ export default function AgentsNavV2() {
 
   useEffect(() => {
     void ensureAgentsLoaded();
+    void refreshGroups();
     connectEvents();
   }, []);
 
@@ -96,6 +100,33 @@ export default function AgentsNavV2() {
         </p>
       )}
 
+      {state.groups.length > 0 && (
+        <div className="a2-nav__groups">
+          <p className="a2-nav__section">Groups</p>
+          {state.groups.map((group) => (
+            <button
+              key={group.id}
+              type="button"
+              className={`a2-nav__agent${
+                state.route.view === 'group' && state.route.groupId === group.id ? ' is-active' : ''
+              }`}
+              onClick={() => {
+                setActiveView('agents');
+                void openGroup(group.id);
+              }}
+            >
+              <span className="a2-nav__agent-top">
+                <span className="a2-nav__name">{group.name}</span>
+                <span className="a2-mono">{group.kind}</span>
+              </span>
+              <span className="a2-nav__meta">
+                {group.members.length} members · {group.task_count} tasks
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="a2-nav__foot">
         <button type="button" className="a2-nav__link" onClick={() => {
           setActiveView('agents');
@@ -108,6 +139,9 @@ export default function AgentsNavV2() {
           openWork();
         }}>
           All work
+        </button>
+        <button type="button" className="a2-nav__link" onClick={() => openNewGroup()}>
+          New group
         </button>
         <button type="button" className="a2-nav__link" onClick={() => openNewAgent()}>
           New agent

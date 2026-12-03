@@ -9,7 +9,10 @@ import type {
   DeskViewV2,
   GoalV2,
   GoalsResponseV2,
+  GroupTimelineItemV2,
+  GroupV2,
   MessageV2,
+  MemoryItemV2,
   NewAgentPayloadV2,
   PolicyMatrixRowV2,
   ReadinessV2,
@@ -230,6 +233,63 @@ export const agentsV2Api = {
     post<Record<string, unknown>>(`/teach/${sessionId}/save`),
   replayTeach: (sessionId: string, dryRun = false) =>
     post<Record<string, unknown>>(`/teach/${sessionId}/replay`, { dry_run: dryRun }),
+
+  // ── groups ────────────────────────────────────────────────────────────
+  groups: (agentId = '') =>
+    request<{ groups: GroupV2[] }>(`/groups?agent_id=${encodeURIComponent(agentId)}`),
+  group: (groupId: string) => request<{ group: GroupV2 }>(`/groups/${groupId}`),
+  createGroup: (payload: Record<string, unknown>) =>
+    post<{ group: GroupV2 }>('/groups', payload),
+  updateGroup: (groupId: string, changes: Record<string, unknown>) =>
+    request<{ group: GroupV2 }>(`/groups/${groupId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    }),
+  addGroupMember: (groupId: string, agentId: string, role = 'member') =>
+    post<{ group: GroupV2 }>(`/groups/${groupId}/members`, { agent_id: agentId, role }),
+  removeGroupMember: (groupId: string, agentId: string) =>
+    request<{ group: GroupV2 }>(`/groups/${groupId}/members/${agentId}`, { method: 'DELETE' }),
+  groupMessages: (groupId: string) =>
+    request<{ messages: Record<string, unknown>[] }>(`/groups/${groupId}/messages`),
+  postGroupMessage: (groupId: string, text: string, taskId = '') =>
+    post<{ message: Record<string, unknown> }>(`/groups/${groupId}/messages`, {
+      text,
+      task_id: taskId,
+    }),
+  groupTimeline: (groupId: string) =>
+    request<{ group_id: string; items: GroupTimelineItemV2[] }>(`/groups/${groupId}/timeline`),
+  groupTasks: (groupId: string) =>
+    request<{ tasks: TaskV2[] }>(`/groups/${groupId}/tasks`),
+  createGroupTask: (groupId: string, payload: Record<string, unknown>) =>
+    post<{ task: TaskV2 }>(`/groups/${groupId}/tasks`, payload),
+  assignGroupTask: (groupId: string, taskId: string, agentId: string) =>
+    post<{ task: TaskV2 }>(`/groups/${groupId}/tasks/${taskId}/assign`, { agent_id: agentId }),
+  handoffTask: (taskId: string, payload: Record<string, unknown>) =>
+    post<{ parent: Record<string, unknown>; child: TaskV2; evidence: Record<string, unknown> }>(
+      `/tasks/${taskId}/handoff`,
+      payload,
+    ),
+
+  // ── memory ────────────────────────────────────────────────────────────
+  memory: (agentId: string, status = '') =>
+    request<{ memory: MemoryItemV2[]; learning: MemoryItemV2[] }>(
+      `/agents/${agentId}/memory?status=${encodeURIComponent(status)}`,
+    ),
+  createMemory: (agentId: string, payload: Record<string, unknown>) =>
+    post<{ memory: MemoryItemV2 }>(`/agents/${agentId}/memory`, payload),
+  updateMemory: (memoryId: string, changes: Record<string, unknown>) =>
+    request<{ memory: MemoryItemV2 }>(`/memory/${memoryId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    }),
+  deleteMemory: (memoryId: string) =>
+    request<{ deleted: boolean }>(`/memory/${memoryId}`, { method: 'DELETE' }),
+  confirmMemory: (memoryId: string) =>
+    post<{ memory: MemoryItemV2 }>(`/memory/${memoryId}/confirm`),
+  dismissMemory: (memoryId: string) =>
+    post<{ dismissed: boolean }>(`/memory/${memoryId}/dismiss`),
+  consolidateMemory: (agentId: string) =>
+    post<{ removed: number; remaining: number }>(`/agents/${agentId}/memory/consolidate`),
   listThreads: (agentId: string) =>
     request<{ threads: ThreadV2[] }>(`/agents/${agentId}/threads`),
   createThread: (agentId: string, title = '') =>

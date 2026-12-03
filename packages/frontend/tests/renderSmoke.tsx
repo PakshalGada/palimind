@@ -661,6 +661,7 @@ check('agents v2 settings', settingsHtml, [
   'Autonomy',
   'Policy matrix',
   'Workspace',
+  'Memory',
   'Danger zone',
   'Save changes',
 ]);

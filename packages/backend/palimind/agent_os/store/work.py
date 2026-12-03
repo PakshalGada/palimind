@@ -367,12 +367,13 @@ def update_task(task: Task) -> Task:
             cursor = conn.execute(
                 """
                 UPDATE agent_os_tasks
-                   SET goal_id = ?, group_id = ?, thread_id = ?, title = ?,
+                   SET agent_id = ?, goal_id = ?, group_id = ?, thread_id = ?, title = ?,
                        status = ?, priority = ?, origin = ?, parent_task_id = ?,
                        due_at = ?, data = ?, updated_at = ?
                  WHERE id = ?
                 """,
                 (
+                    task.agent_id,
                     task.goal_id or None,
                     task.group_id or None,
                     task.thread_id or None,
@@ -398,6 +399,7 @@ def list_tasks(
     *,
     agent_id: str = "",
     goal_id: str = "",
+    group_id: str = "",
     status: str = "",
     origin: str = "",
     limit: int = 100,
@@ -413,6 +415,9 @@ def list_tasks(
         if goal_id:
             clauses.append("goal_id = ?")
             params.append(str(goal_id))
+        if group_id:
+            clauses.append("group_id = ?")
+            params.append(str(group_id))
         if status:
             statuses = [item.strip() for item in str(status).split(",") if item.strip()]
             clauses.append("status IN (" + ",".join("?" for _ in statuses) + ")")

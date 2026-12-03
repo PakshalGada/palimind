@@ -13,9 +13,12 @@ import type {
   DeskFrameV2,
   DeskViewV2,
   GoalV2,
+  GroupTimelineItemV2,
+  GroupV2,
   LiveRunV2,
   LiveStepV2,
   MessageV2,
+  MemoryItemV2,
   NewAgentPayloadV2,
   PolicyMatrixRowV2,
   ReviewV2,
@@ -41,6 +44,7 @@ export interface AgentsV2Snapshot {
   connected: boolean;
   newAgentOpen: boolean;
   newAgentPreset: string;
+  newGroupOpen: boolean;
   controlRoom: ControlRoomV2 | null;
   controlLoading: boolean;
   reviews: ReviewV2[];
@@ -64,6 +68,13 @@ export interface AgentsV2Snapshot {
   teachSessions: Record<string, TeachSessionV2[]>;
   teachSession: Record<string, TeachSessionV2>;
   teachBusy: Record<string, boolean>;
+  groups: GroupV2[];
+  group: Record<string, GroupV2>;
+  groupTimeline: Record<string, GroupTimelineItemV2[]>;
+  groupTasks: Record<string, TaskV2[]>;
+  groupLoading: Record<string, boolean>;
+  memory: Record<string, { memory: MemoryItemV2[]; learning: MemoryItemV2[] }>;
+  memoryBusy: Record<string, boolean>;
 }
 
 function currentRoute(): AgentsRouteV2 {
@@ -72,6 +83,9 @@ function currentRoute(): AgentsRouteV2 {
   const parts = value.split('/');
   if (parts[0] === 'agents' && parts[1] === 'work') {
     return { view: 'work', agentId: null, tab: 'home' };
+  }
+  if (parts[0] === 'agents' && parts[1] === 'groups' && parts[2]) {
+    return { view: 'group', agentId: null, groupId: parts[2], tab: 'home' };
   }
   if (parts[0] === 'agents' && parts[1] === 'agent' && parts[2]) {
     return {
@@ -110,6 +124,7 @@ const INITIAL: AgentsV2Snapshot = {
   connected: false,
   newAgentOpen: false,
   newAgentPreset: '',
+  newGroupOpen: false,
   controlRoom: null,
   controlLoading: false,
   reviews: [],
@@ -133,6 +148,13 @@ const INITIAL: AgentsV2Snapshot = {
   teachSessions: {},
   teachSession: {},
   teachBusy: {},
+  groups: [],
+  group: {},
+  groupTimeline: {},
+  groupTasks: {},
+  groupLoading: {},
+  memory: {},
+  memoryBusy: {},
 };
 
 let snapshot: AgentsV2Snapshot = INITIAL;
@@ -569,6 +591,210 @@ export async function replayTeach(
   }
 }
 
+// ── groups ───────────────────────────────────────────────────────────────
+
+export async function refreshGroups(agentId = ''): Promise<void> {
+  try {
+    const data = await agentsV2Api.groups(agentId);
+    emit({ groups: data.groups || [] });
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function loadGroup(groupId: string): Promise<void> {
+  if (snapshot.groupLoading[groupId]) return;
+  emit({ groupLoading: { ...snapshot.groupLoading, [groupId]: true } });
+  try {
+    const [group, timeline, tasks] = await Promise.all([
+      agentsV2Api.group(groupId),
+      agentsV2Api.groupTimeline(groupId),
+      agentsV2Api.groupTasks(groupId),
+    ]);
+    emit({
+      group: { ...snapshot.group, [groupId]: group.group },
+      groupTimeline: { ...snapshot.groupTimeline, [groupId]: timeline.items || [] },
+      groupTasks: { ...snapshot.groupTasks, [groupId]: tasks.tasks || [] },
+      groupLoading: { ...snapshot.groupLoading, [groupId]: false },
+    });
+  } catch (reason) {
+    emit({
+      groupLoading: { ...snapshot.groupLoading, [groupId]: false },
+      error: errorText(reason),
+    });
+  }
+}
+
+export async function createGroup(payload: Record<string, unknown>): Promise<GroupV2 | null> {
+  try {
+    const data = await agentsV2Api.createGroup(payload);
+    emit({
+      groups: [data.group, ...snapshot.groups.filter((item) => item.id !== data.group.id)],
+      group: { ...snapshot.group, [data.group.id]: data.group },
+    });
+    return data.group;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function addGroupMember(
+  groupId: string,
+  agentId: string,
+  role = 'member',
+): Promise<void> {
+  try {
+    const data = await agentsV2Api.addGroupMember(groupId, agentId, role);
+    emit({ group: { ...snapshot.group, [groupId]: data.group } });
+    await loadGroup(groupId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function removeGroupMember(groupId: string, agentId: string): Promise<void> {
+  try {
+    const data = await agentsV2Api.removeGroupMember(groupId, agentId);
+    emit({ group: { ...snapshot.group, [groupId]: data.group } });
+    await loadGroup(groupId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function postGroupMessage(groupId: string, text: string): Promise<void> {
+  try {
+    await agentsV2Api.postGroupMessage(groupId, text);
+    await loadGroup(groupId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function createGroupTask(
+  groupId: string,
+  payload: Record<string, unknown>,
+): Promise<TaskV2 | null> {
+  try {
+    const data = await agentsV2Api.createGroupTask(groupId, payload);
+    await loadGroup(groupId);
+    await refreshWork();
+    return data.task;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function assignGroupTask(
+  groupId: string,
+  taskId: string,
+  agentId: string,
+): Promise<void> {
+  try {
+    await agentsV2Api.assignGroupTask(groupId, taskId, agentId);
+    await loadGroup(groupId);
+    await refreshWork();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function handoffTask(
+  task: TaskV2,
+  payload: { agentId: string; groupId?: string; brief?: string; title?: string },
+): Promise<TaskV2 | null> {
+  try {
+    const data = await agentsV2Api.handoffTask(task.id, {
+      agent_id: payload.agentId,
+      group_id: payload.groupId || task.group_id || '',
+      brief: payload.brief || '',
+      title: payload.title || '',
+    });
+    await refreshWork(task.agent_id);
+    await refreshWork(payload.agentId);
+    if (payload.groupId || task.group_id) {
+      await loadGroup(payload.groupId || task.group_id);
+    }
+    await refreshControlRoom();
+    return data.child;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+// ── memory ───────────────────────────────────────────────────────────────
+
+export async function refreshMemory(agentId: string): Promise<void> {
+  try {
+    const data = await agentsV2Api.memory(agentId);
+    emit({
+      memory: {
+        ...snapshot.memory,
+        [agentId]: { memory: data.memory || [], learning: data.learning || [] },
+      },
+    });
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function addMemory(agentId: string, payload: Record<string, unknown>): Promise<void> {
+  try {
+    await agentsV2Api.createMemory(agentId, payload);
+    await refreshMemory(agentId);
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function updateMemory(
+  agentId: string,
+  memoryId: string,
+  changes: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await agentsV2Api.updateMemory(memoryId, changes);
+    await refreshMemory(agentId);
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function deleteMemory(agentId: string, memoryId: string): Promise<void> {
+  try {
+    await agentsV2Api.deleteMemory(memoryId);
+    await refreshMemory(agentId);
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function confirmMemory(agentId: string, memoryId: string): Promise<void> {
+  try {
+    await agentsV2Api.confirmMemory(memoryId);
+    await refreshMemory(agentId);
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function dismissMemory(agentId: string, memoryId: string): Promise<void> {
+  try {
+    await agentsV2Api.dismissMemory(memoryId);
+    await refreshMemory(agentId);
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
 export async function decideReview(
   reviewId: string,
   action: 'approve' | 'block' | 'answer' | 'changes',
@@ -846,6 +1072,8 @@ export function navigate(route: AgentsRouteV2): void {
     let hash = '#agents';
     if (route.view === 'work') {
       hash = '#agents/work';
+    } else if (route.view === 'group' && route.groupId) {
+      hash = `#agents/groups/${route.groupId}`;
     } else if (route.view === 'agent' && route.agentId) {
       hash = `#agents/agent/${route.agentId}`;
       if (route.tab === 'chat') hash += '/chat';
@@ -894,6 +1122,11 @@ export function openWork(agentId = ''): void {
   void refreshWork();
 }
 
+export async function openGroup(groupId: string): Promise<void> {
+  navigate({ view: 'group', agentId: null, groupId, tab: 'home' });
+  await loadGroup(groupId);
+}
+
 export function openIndex(): void {
   navigate({ view: 'index', agentId: null, tab: 'home' });
 }
@@ -904,6 +1137,14 @@ export function openNewAgent(preset = ''): void {
 
 export function closeNewAgent(): void {
   emit({ newAgentOpen: false, newAgentPreset: '' });
+}
+
+export function openNewGroup(): void {
+  emit({ newGroupOpen: true });
+}
+
+export function closeNewGroup(): void {
+  emit({ newGroupOpen: false });
 }
 
 export async function openThread(agentId: string, threadId: string): Promise<void> {
@@ -1262,7 +1503,20 @@ function handleEvent(event: AgentEventV2): void {
       scheduleWork(String(data.agent_id || ''));
       scheduleDashboard(String(data.agent_id || ''));
       scheduleRefresh();
+      if (data.scope === 'group' || data.scope === 'memory') {
+        void refreshGroups();
+        if (snapshot.route.view === 'group' && snapshot.route.groupId) {
+          void loadGroup(snapshot.route.groupId);
+        }
+      }
       break;
+    case 'group.message':
+    case 'group.task': {
+      const groupId = String(data.group_id || '');
+      void refreshGroups();
+      if (groupId) void loadGroup(groupId);
+      break;
+    }
     case 'trigger.created':
     case 'trigger.fired':
     case 'trigger.failed':

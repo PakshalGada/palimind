@@ -2,7 +2,7 @@ import { AppIcon } from '../../../../ui/AppIcon';
 import { Button, Chip, Select } from '../../../../ui/primitives';
 import { useState } from 'react';
 import { StatusPill } from '../components/StatusPill';
-import { reassignTask, useAgentsV2 } from '../store/agentsStore';
+import { reassignTask, handoffTask, useAgentsV2 } from '../store/agentsStore';
 import type { ReviewV2, TaskV2 } from '../types';
 
 export default function TaskDetailV2({
@@ -27,6 +27,9 @@ export default function TaskDetailV2({
   const running = task.status === 'running' || task.status === 'waiting';
   const state = useAgentsV2();
   const [reassignTo, setReassignTo] = useState(task.agent_id);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffAgent, setHandoffAgent] = useState('');
+  const [handoffBrief, setHandoffBrief] = useState('');
   return (
     <aside className="a2-task-detail" aria-label={`Task ${task.title}`}>
       <header className="a2-task-detail__head">
@@ -93,7 +96,52 @@ export default function TaskDetailV2({
         >
           Reassign
         </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setHandoffOpen((value) => !value)}>
+          Handoff
+        </Button>
       </div>
+
+      {handoffOpen && (
+        <div className="a2-task-detail__section">
+          <h3 className="a2-panel__title">Handoff</h3>
+          <Select
+            aria-label="Hand off to agent"
+            value={handoffAgent}
+            onChange={(event) => setHandoffAgent(event.target.value)}
+          >
+            <option value="">Choose an agent…</option>
+            {state.agents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.display_name || agent.name}
+              </option>
+            ))}
+          </Select>
+          <textarea
+            className="ui-textarea"
+            rows={3}
+            value={handoffBrief}
+            onChange={(event) => setHandoffBrief(event.target.value)}
+            placeholder="What should the next agent do? The parent result is attached."
+          />
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!handoffAgent || busy}
+            onClick={async () => {
+              await handoffTask(task, {
+                agentId: handoffAgent,
+                groupId: task.group_id,
+                brief: handoffBrief,
+              });
+              setHandoffOpen(false);
+              setHandoffAgent('');
+              setHandoffBrief('');
+            }}
+          >
+            Create handoff task
+          </Button>
+        </div>
+      )}
 
       {task.pending_review && (
         <button
