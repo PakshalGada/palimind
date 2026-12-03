@@ -24,6 +24,7 @@ import AgentIndexV2 from '../src/features/agents/v2/AgentIndexV2';
 import ReviewCard from '../src/features/agents/v2/components/ReviewCard';
 import WorkSurfaceV2 from '../src/features/agents/v2/work/WorkSurfaceV2';
 import AgentSettingsV2 from '../src/features/agents/v2/settings/AgentSettingsV2';
+import DeskSurfaceV2 from '../src/features/agents/v2/desk/DeskSurfaceV2';
 import type { AgentSettingsV2 as AgentSettingsFixture } from '../src/features/agents/v2/types';
 
 const now = 1_000_000;
@@ -662,6 +663,17 @@ check('agents v2 settings', settingsHtml, [
   'Workspace',
   'Danger zone',
   'Save changes',
+]);
+
+const deskHtml = renderToStaticMarkup(
+  React.createElement(DeskSurfaceV2, { agentId: 'ag_1' }),
+);
+check('agents v2 desk', deskHtml, [
+  'Your machine, supervised',
+  'Capture frame',
+  'Take over',
+  'Stop desk',
+  'No frame captured yet',
 ]);
 
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures})`);

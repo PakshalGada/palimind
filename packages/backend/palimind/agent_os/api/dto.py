@@ -212,5 +212,26 @@ class EventEmitIn(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class DeskActionIn(BaseModel):
+    kind: str = "desk"
+    action: str = ""
+    target: str = ""
+    detail: str = ""
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+class TeachStartIn(BaseModel):
+    title: str = ""
+
+
+class TeachUpdateIn(BaseModel):
+    title: str | None = None
+    draft: dict[str, Any] | None = None
+
+
+class TeachReplayIn(BaseModel):
+    dry_run: bool = False
+
+
 def dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(exclude_none=True, exclude_unset=True)

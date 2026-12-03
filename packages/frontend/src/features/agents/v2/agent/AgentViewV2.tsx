@@ -6,13 +6,17 @@ import AgentChatV2 from './AgentChatV2';
 import AgentHomeV2 from './AgentHomeV2';
 import WorkSurfaceV2 from '../work/WorkSurfaceV2';
 import AgentSettingsV2 from '../settings/AgentSettingsV2';
+import DeskSurfaceV2 from '../desk/DeskSurfaceV2';
+import FilesSurfaceV2 from '../files/FilesSurfaceV2';
 import {
   decideReview,
   loadThreads,
   newThread,
   openIndex,
   refreshAgentHome,
+  refreshDesk,
   refreshSettings,
+  refreshTeach,
   setAgentTab,
   useAgentsV2,
 } from '../store/agentsStore';
@@ -27,6 +31,11 @@ export default function AgentViewV2() {
     if (!state.threads[agent.id]) void loadThreads(agent.id);
     if (!state.homes[agent.id]) void refreshAgentHome(agent.id);
     if (tab === 'settings' && !state.settings[agent.id]) void refreshSettings(agent.id);
+    if (tab === 'desk') {
+      void refreshDesk(agent.id);
+      void refreshTeach(agent.id);
+    }
+    if (tab === 'files') void refreshDesk(agent.id);
   }, [agent, tab, state.threads, state.homes, state.settings]);
 
   if (!agent) {
@@ -110,6 +119,20 @@ export default function AgentViewV2() {
         </button>
         <button
           type="button"
+          className={`a2-tab${tab === 'desk' ? ' is-active' : ''}`}
+          onClick={() => setAgentTab(agent.id, 'desk')}
+        >
+          Desk
+        </button>
+        <button
+          type="button"
+          className={`a2-tab${tab === 'files' ? ' is-active' : ''}`}
+          onClick={() => setAgentTab(agent.id, 'files')}
+        >
+          Files
+        </button>
+        <button
+          type="button"
           className={`a2-tab${tab === 'settings' ? ' is-active' : ''}`}
           onClick={() => setAgentTab(agent.id, 'settings')}
         >
@@ -148,6 +171,10 @@ export default function AgentViewV2() {
         />
       ) : tab === 'work' ? (
         <WorkSurfaceV2 agentId={agent.id} />
+      ) : tab === 'desk' ? (
+        <DeskSurfaceV2 agentId={agent.id} />
+      ) : tab === 'files' ? (
+        <FilesSurfaceV2 agentId={agent.id} />
       ) : tab === 'settings' ? (
         <AgentSettingsV2
           agentId={agent.id}

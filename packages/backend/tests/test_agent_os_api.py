@@ -449,6 +449,56 @@ def test_event_emit_route_fires_event_triggers(client) -> None:
     assert fired.json()["tasks"][0]["metadata"]["trigger_origin"] == "event"
 
 
+def test_desk_and_teach_routes(client, tmp_path, monkeypatch) -> None:
+    from palimind.agents import skills as skills_store
+
+    monkeypatch.setattr(skills_store, "SKILLS_DIR", tmp_path / "skills")
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+
+    desk = client.get(f"/api/v2/agents/{agent_id}/desk")
+    assert desk.status_code == 200
+    assert desk.json()["state"]["state"] == "idle"
+
+    session = client.post(
+        f"/api/v2/agents/{agent_id}/teach/start", json={"title": "Check status"}
+    )
+    assert session.status_code == 201
+    session_id = session.json()["session"]["id"]
+
+    for action in (
+        {"kind": "browser", "action": "navigate", "target": "https://example.com", "args": {"tool": "browser_navigate", "url": "https://example.com"}},
+        {"kind": "browser", "action": "click", "target": "Sign in", "args": {"tool": "browser_click", "text": "Sign in"}},
+        {"kind": "browser", "action": "click", "target": "Continue", "args": {"tool": "browser_click", "text": "Continue"}},
+    ):
+        created = client.post(f"/api/v2/agents/{agent_id}/desk/actions", json=action)
+        assert created.status_code == 201
+
+    actions = client.get(f"/api/v2/agents/{agent_id}/desk/actions").json()["actions"]
+    assert len(actions) == 3
+
+    stopped = client.post(f"/api/v2/teach/{session_id}/stop")
+    assert stopped.status_code == 200
+    assert stopped.json()["session"]["status"] == "draft"
+    assert len(stopped.json()["session"]["draft"]["steps"]) == 3
+
+    dry = client.post(f"/api/v2/teach/{session_id}/dry-run")
+    assert dry.status_code == 200
+    assert len(dry.json()["steps"]) == 3
+
+    replay = client.post(f"/api/v2/teach/{session_id}/replay", json={"dry_run": True})
+    assert replay.status_code == 200
+    assert replay.json()["status"] == "completed"
+
+    saved = client.post(f"/api/v2/teach/{session_id}/save")
+    assert saved.status_code == 200
+    assert saved.json()["skill"]["id"].startswith("taught-")
+    assert client.get(f"/api/v2/teach/{session_id}").json()["session"]["status"] == "saved"
+
+    assert client.post(f"/api/v2/agents/{agent_id}/desk/takeover").json()["state"]["takeover"] == "user"
+    assert client.post(f"/api/v2/agents/{agent_id}/desk/release").json()["state"]["takeover"] == "agent"
+    assert client.post(f"/api/v2/agents/{agent_id}/desk/stop").json()["state"]["state"] == "stopped"
+
+
 def test_sse_feed_replays_after_last_event_id(client) -> None:
     first = events.publish_sync("agent.created", {"agent_id": "one"})
     second = events.publish_sync("agent.updated", {"agent_id": "two"})

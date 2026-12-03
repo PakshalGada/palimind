@@ -160,7 +160,7 @@ export interface AgentsRouteV2 {
   tab: AgentTabV2;
 }
 
-export type AgentTabV2 = 'home' | 'chat' | 'work' | 'settings';
+export type AgentTabV2 = 'home' | 'chat' | 'work' | 'desk' | 'files' | 'settings';
 
 export interface GoalV2 {
   id: string;
@@ -264,8 +264,7 @@ export interface AuditEntryV2 {
   created_at: string;
 }
 
-export interface TriggerV2 {
-  id: string;
+export interface TriggerV2 {  id: string;
   target_type: string;
   target_id: string;
   kind: string;
@@ -282,6 +281,87 @@ export interface TriggerV2 {
   goal: null | { id: string; title: string; status: string };
   label: string;
   schedule_label: string;
+}
+
+export interface DeskActionV2 {
+  id: string;
+  agent_id: string;
+  run_id: string;
+  kind: string;
+  action: string;
+  target: string;
+  detail: string;
+  screenshot: string;
+  created_at: string;
+}
+
+export interface DeskFrameV2 {
+  available: boolean;
+  image?: string;
+  path?: string;
+  width?: number;
+  height?: number;
+  error?: string;
+  captured_at?: string;
+}
+
+export interface DeskViewV2 {
+  agent_id: string;
+  state: { agent_id: string; state: string; takeover: string; detail: string; updated_at: string };
+  desktop: { enabled: boolean; state: string; takeover: string };
+  browser: { id: string; name: string; tabs: Record<string, unknown>[] };
+  frame: { available: boolean; path: string };
+  actions: DeskActionV2[];
+  workspace: {
+    files: { name: string; path: string; size: number }[];
+    artifacts: Record<string, unknown>[];
+    root: string;
+  };
+  artifacts: Record<string, unknown>[];
+  open_files: { name: string; path: string; size: number }[];
+}
+
+export interface TeachStepV2 {
+  id: string;
+  tool: string;
+  action: string;
+  kind: string;
+  target: string;
+  value: string;
+  variable: string;
+  requires_input: boolean;
+  sensitive: boolean;
+  args: Record<string, unknown>;
+  at: string;
+  screenshot: string;
+  verification?: { kind: string; value: string };
+}
+
+export interface TeachDraftV2 {
+  title: string;
+  steps: TeachStepV2[];
+  variables: Record<string, { type: string; example?: string }>;
+  preconditions: string[];
+  verification: Record<string, unknown>;
+  version: number;
+  created_at: string;
+}
+
+export interface TeachSessionV2 {
+  id: string;
+  agent_id: string;
+  title: string;
+  status: 'recording' | 'draft' | 'saved';
+  actions: Record<string, unknown>[];
+  draft: TeachDraftV2 | Record<string, never>;
+  skill_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OptionFieldV2 {
+  key: string;
+  label: string;
 }
 
 export interface AgentSettingsV2 {

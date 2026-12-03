@@ -1971,3 +1971,222 @@
   align-items: center;
   gap: var(--space-2);
 }
+
+/* ── desk ─────────────────────────────────────────────────────────────── */
+
+.a2-desk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6);
+}
+
+.a2-desk__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 1280px;
+  width: 100%;
+  margin: var(--space-3) auto 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line-subtle);
+  border-bottom: 1px solid var(--line-subtle);
+  color: var(--ink-secondary);
+  font-size: var(--type-sm);
+}
+
+.a2-desk__dot {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-full);
+  background: var(--ink);
+}
+
+.a2-desk__dot.is-user {
+  background: transparent;
+}
+
+.a2-desk__state .a2-mono:first-of-type {
+  margin-left: auto;
+}
+
+.a2-desk__actions {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 1280px;
+  width: 100%;
+  margin: var(--space-3) auto 0;
+}
+
+.a2-desk__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: var(--space-4);
+  max-width: 1280px;
+  width: 100%;
+  margin: var(--space-4) auto 0;
+}
+
+.a2-desk__frame {
+  min-height: 320px;
+  padding: var(--space-3);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.a2-desk__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.a2-desk__placeholder {
+  display: flex;
+  min-height: 280px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.a2-desk__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.a2-desk__log {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.a2-desk__logrow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: var(--type-xs);
+}
+
+.a2-desk__kind {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+  text-transform: uppercase;
+}
+
+.a2-desk__target {
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── teach ────────────────────────────────────────────────────────────── */
+
+.a2-teach {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.a2-teach__recording {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+}
+
+.a2-teach__record-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+}
+
+.a2-teach__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.a2-teach__title {
+  margin: 0;
+  font-size: var(--type-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.a2-teach__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.a2-teach__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0.2rem 0 0 1.4rem;
+}
+
+.a2-teach__step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--type-sm);
+}
+
+.a2-teach__target {
+  color: var(--ink-muted);
+}
+
+.a2-teach__result {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: var(--type-sm);
+}
+
+.a2-teach__notice {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--type-sm);
+}
+
+.a2-chip {
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+}
+
+@media (max-width: 980px) {
+  .a2-desk__grid {
+    grid-template-columns: 1fr;
+  }
+}

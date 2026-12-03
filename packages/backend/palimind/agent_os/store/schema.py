@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _ready: set[str] = set()
 
@@ -282,6 +282,44 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_trigger_fires_time
     ON agent_os_trigger_fires(trigger_id, fired_at);
 """
 
+_V4 = """
+CREATE TABLE IF NOT EXISTS agent_os_desk_state (
+    agent_id   TEXT PRIMARY KEY,
+    state      TEXT NOT NULL DEFAULT 'idle',
+    takeover   TEXT NOT NULL DEFAULT 'agent',
+    detail     TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_os_desk_actions (
+    id         TEXT PRIMARY KEY,
+    agent_id   TEXT NOT NULL,
+    run_id     TEXT NOT NULL DEFAULT '',
+    kind       TEXT NOT NULL DEFAULT 'desk',
+    action     TEXT NOT NULL DEFAULT '',
+    target     TEXT NOT NULL DEFAULT '',
+    detail     TEXT NOT NULL DEFAULT '',
+    screenshot TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_os_desk_actions_agent
+    ON agent_os_desk_actions(agent_id, created_at);
+
+CREATE TABLE IF NOT EXISTS agent_os_teach_sessions (
+    id         TEXT PRIMARY KEY,
+    agent_id   TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'recording',
+    actions    TEXT NOT NULL DEFAULT '[]',
+    draft      TEXT NOT NULL DEFAULT '{}',
+    skill_id   TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_os_teach_agent
+    ON agent_os_teach_sessions(agent_id, created_at);
+"""
+
 
 def _connect() -> sqlite3.Connection:
     from palimind.storage import state_store
@@ -319,6 +357,9 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 3:
             conn.executescript(_V3)
             current = 3
+        if current < 4:
+            conn.executescript(_V4)
+            current = 4
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

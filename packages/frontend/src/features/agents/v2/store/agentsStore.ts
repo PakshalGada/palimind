@@ -10,6 +10,8 @@ import type {
   AgentTabV2,
   AgentsRouteV2,
   ControlRoomV2,
+  DeskFrameV2,
+  DeskViewV2,
   GoalV2,
   LiveRunV2,
   LiveStepV2,
@@ -18,6 +20,7 @@ import type {
   PolicyMatrixRowV2,
   ReviewV2,
   TaskV2,
+  TeachSessionV2,
   ThreadV2,
   TriggerV2,
 } from '../types';
@@ -55,6 +58,12 @@ export interface AgentsV2Snapshot {
   savingSettings: boolean;
   triggers: Record<string, TriggerV2[]>;
   triggerLoading: Record<string, boolean>;
+  desk: Record<string, DeskViewV2>;
+  deskFrames: Record<string, DeskFrameV2>;
+  deskLoading: Record<string, boolean>;
+  teachSessions: Record<string, TeachSessionV2[]>;
+  teachSession: Record<string, TeachSessionV2>;
+  teachBusy: Record<string, boolean>;
 }
 
 function currentRoute(): AgentsRouteV2 {
@@ -73,9 +82,13 @@ function currentRoute(): AgentsRouteV2 {
           ? 'chat'
           : parts[3] === 'work'
             ? 'work'
-            : parts[3] === 'settings'
-              ? 'settings'
-              : 'home',
+            : parts[3] === 'desk'
+              ? 'desk'
+              : parts[3] === 'files'
+                ? 'files'
+                : parts[3] === 'settings'
+                  ? 'settings'
+                  : 'home',
     };
   }
   return { view: 'index', agentId: null, tab: 'home' };
@@ -114,6 +127,12 @@ const INITIAL: AgentsV2Snapshot = {
   savingSettings: false,
   triggers: {},
   triggerLoading: {},
+  desk: {},
+  deskFrames: {},
+  deskLoading: {},
+  teachSessions: {},
+  teachSession: {},
+  teachBusy: {},
 };
 
 let snapshot: AgentsV2Snapshot = INITIAL;
@@ -381,6 +400,172 @@ export async function deleteTrigger(agentId: string, triggerId: string): Promise
     await refreshAgentHome(agentId);
   } catch (reason) {
     emit({ error: errorText(reason) });
+  }
+}
+
+// ── desk ─────────────────────────────────────────────────────────────────
+
+export async function refreshDesk(agentId: string): Promise<void> {
+  if (snapshot.deskLoading[agentId]) return;
+  emit({ deskLoading: { ...snapshot.deskLoading, [agentId]: true } });
+  try {
+    const desk = await agentsV2Api.desk(agentId);
+    emit({
+      desk: { ...snapshot.desk, [agentId]: desk },
+      deskLoading: { ...snapshot.deskLoading, [agentId]: false },
+    });
+  } catch (reason) {
+    emit({
+      deskLoading: { ...snapshot.deskLoading, [agentId]: false },
+      error: errorText(reason),
+    });
+  }
+}
+
+export async function captureDeskFrame(agentId: string): Promise<void> {
+  try {
+    const frame = await agentsV2Api.deskFrame(agentId);
+    emit({ deskFrames: { ...snapshot.deskFrames, [agentId]: frame } });
+  } catch (reason) {
+    emit({
+      deskFrames: {
+        ...snapshot.deskFrames,
+        [agentId]: { available: false, error: errorText(reason) },
+      },
+    });
+  }
+}
+
+export async function deskTakeover(agentId: string): Promise<void> {
+  try {
+    await agentsV2Api.deskTakeover(agentId);
+    await refreshDesk(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function deskRelease(agentId: string): Promise<void> {
+  try {
+    await agentsV2Api.deskRelease(agentId);
+    await refreshDesk(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function deskStop(agentId: string): Promise<void> {
+  try {
+    await agentsV2Api.deskStop(agentId);
+    emit({ deskFrames: { ...snapshot.deskFrames, [agentId]: { available: false } } });
+    await refreshDesk(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+// ── teach ────────────────────────────────────────────────────────────────
+
+export async function refreshTeach(agentId: string): Promise<void> {
+  try {
+    const data = await agentsV2Api.teachSessions(agentId);
+    emit({ teachSessions: { ...snapshot.teachSessions, [agentId]: data.sessions || [] } });
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+function putTeachSession(session: TeachSessionV2): void {
+  emit({
+    teachSession: { ...snapshot.teachSession, [session.id]: session },
+    teachSessions: {
+      ...snapshot.teachSessions,
+      [session.agent_id]: [
+        session,
+        ...(snapshot.teachSessions[session.agent_id] || []).filter(
+          (item) => item.id !== session.id,
+        ),
+      ],
+    },
+  });
+}
+
+export async function startTeach(agentId: string, title = ''): Promise<TeachSessionV2 | null> {
+  try {
+    const data = await agentsV2Api.startTeach(agentId, title);
+    putTeachSession(data.session);
+    return data.session;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function stopTeach(sessionId: string): Promise<TeachSessionV2 | null> {
+  if (snapshot.teachBusy[sessionId]) return null;
+  emit({ teachBusy: { ...snapshot.teachBusy, [sessionId]: true } });
+  try {
+    const data = await agentsV2Api.stopTeach(sessionId);
+    putTeachSession(data.session);
+    return data.session;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  } finally {
+    emit({ teachBusy: { ...snapshot.teachBusy, [sessionId]: false } });
+  }
+}
+
+export async function refreshTeachSession(sessionId: string): Promise<void> {
+  try {
+    const data = await agentsV2Api.getTeach(sessionId);
+    putTeachSession(data.session);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function updateTeachDraft(
+  sessionId: string,
+  draft: Record<string, unknown>,
+): Promise<void> {
+  try {
+    const data = await agentsV2Api.updateTeach(sessionId, { draft });
+    putTeachSession(data.session);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function dryRunTeach(sessionId: string): Promise<Record<string, unknown> | null> {
+  try {
+    return await agentsV2Api.dryRunTeach(sessionId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function saveTeach(sessionId: string): Promise<Record<string, unknown> | null> {
+  try {
+    const result = await agentsV2Api.saveTeach(sessionId);
+    await refreshTeachSession(sessionId);
+    return result;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function replayTeach(
+  sessionId: string,
+  dryRun = false,
+): Promise<Record<string, unknown> | null> {
+  try {
+    return await agentsV2Api.replayTeach(sessionId, dryRun);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
   }
 }
 
@@ -665,6 +850,8 @@ export function navigate(route: AgentsRouteV2): void {
       hash = `#agents/agent/${route.agentId}`;
       if (route.tab === 'chat') hash += '/chat';
       else if (route.tab === 'work') hash += '/work';
+      else if (route.tab === 'desk') hash += '/desk';
+      else if (route.tab === 'files') hash += '/files';
       else if (route.tab === 'settings') hash += '/settings';
     }
     if (window.location.hash !== hash) window.location.hash = hash;
@@ -679,6 +866,11 @@ export async function selectAgent(agentId: string, tab: AgentTabV2 = 'home'): Pr
   if (tab === 'home') void refreshAgentHome(agentId);
   if (tab === 'work') void refreshWork(agentId);
   if (tab === 'settings') void refreshSettings(agentId);
+  if (tab === 'desk') {
+    void refreshDesk(agentId);
+    void refreshTeach(agentId);
+  }
+  if (tab === 'files') void refreshDesk(agentId);
 }
 
 export function setAgentTab(agentId: string, tab: AgentTabV2): void {
@@ -686,6 +878,11 @@ export function setAgentTab(agentId: string, tab: AgentTabV2): void {
   if (tab === 'home') void refreshAgentHome(agentId);
   if (tab === 'work') void refreshWork(agentId);
   if (tab === 'settings') void refreshSettings(agentId);
+  if (tab === 'desk') {
+    void refreshDesk(agentId);
+    void refreshTeach(agentId);
+  }
+  if (tab === 'files') void refreshDesk(agentId);
 }
 
 export function openWork(agentId = ''): void {
@@ -900,6 +1097,7 @@ let refreshTimer: number | undefined;
 let dashboardTimer: number | undefined;
 let workTimer: number | undefined;
 let triggerTimer: number | undefined;
+let deskTimer: number | undefined;
 
 function scheduleRefresh(): void {
   if (typeof window === 'undefined') return;
@@ -922,6 +1120,18 @@ function scheduleTriggers(agentId = ''): void {
   window.clearTimeout(triggerTimer);
   triggerTimer = window.setTimeout(() => {
     void refreshTriggers(agentId);
+  }, 250);
+}
+
+function scheduleDesk(agentId = ''): void {
+  if (typeof window === 'undefined' || !agentId) return;
+  window.clearTimeout(deskTimer);
+  deskTimer = window.setTimeout(() => {
+    void refreshDesk(agentId);
+    const recording = Object.values(snapshot.teachSession).find(
+      (session) => session.agent_id === agentId && session.status === 'recording',
+    );
+    if (recording) void refreshTeachSession(recording.id);
   }, 250);
 }
 
@@ -1063,6 +1273,11 @@ function handleEvent(event: AgentEventV2): void {
       scheduleDashboard(agentId);
       break;
     }
+    case 'desk.action':
+    case 'desk.frame':
+    case 'desk.takeover':
+      scheduleDesk(String(data.agent_id || ''));
+      break;
     default:
       break;
   }

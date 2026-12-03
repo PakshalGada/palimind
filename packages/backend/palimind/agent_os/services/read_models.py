@@ -165,7 +165,9 @@ def workspace_view(agent: Agent) -> dict[str, Any]:
     if root.is_dir():
         try:
             for path in sorted(root.rglob("*")):
-                if path.is_file() and not any(part.startswith(".") for part in path.parts):
+                if path.is_file() and not any(
+                    part.startswith(".") for part in path.relative_to(root).parts
+                ):
                     files.append(
                         {
                             "name": path.name,

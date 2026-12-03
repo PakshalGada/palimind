@@ -533,6 +533,14 @@ class AgentEngine:
                             "error": _preview(result.error),
                         },
                     )
+                    try:
+                        from palimind.agent_os.services import desk as desk_service
+
+                        desk_service.record_tool_action(
+                            agent, run.id, name, arguments, result
+                        )
+                    except Exception:  # noqa: BLE001 - desk logging is best-effort
+                        pass
                     self._trace(
                         run,
                         ev.RUN_TOOL,

@@ -4,6 +4,9 @@ import type {
   AgentSummaryV2,
   AgentV2,
   ControlRoomV2,
+  DeskActionV2,
+  DeskFrameV2,
+  DeskViewV2,
   GoalV2,
   GoalsResponseV2,
   MessageV2,
@@ -13,6 +16,7 @@ import type {
   ReviewV2,
   RunV2,
   TaskV2,
+  TeachSessionV2,
   ThreadV2,
   TriggerV2,
   UsageSummaryV2,
@@ -192,6 +196,40 @@ export const agentsV2Api = {
     ),
   triggerHistory: (triggerId: string) =>
     request<{ fires: Record<string, unknown>[] }>(`/triggers/${triggerId}/history`),
+
+  // ── desk ──────────────────────────────────────────────────────────────
+  desk: (agentId: string) => request<DeskViewV2>(`/agents/${agentId}/desk`),
+  deskFrame: (agentId: string) => request<DeskFrameV2>(`/agents/${agentId}/desk/frame`),
+  deskActions: (agentId: string, limit = 100) =>
+    request<{ actions: DeskActionV2[] }>(`/agents/${agentId}/desk/actions?limit=${limit}`),
+  recordDeskAction: (agentId: string, action: Record<string, unknown>) =>
+    post<{ action: DeskActionV2 }>(`/agents/${agentId}/desk/actions`, action),
+  deskTakeover: (agentId: string) =>
+    post<{ state: DeskViewV2['state'] }>(`/agents/${agentId}/desk/takeover`),
+  deskRelease: (agentId: string) =>
+    post<{ state: DeskViewV2['state'] }>(`/agents/${agentId}/desk/release`),
+  deskStop: (agentId: string) =>
+    post<{ state: DeskViewV2['state'] }>(`/agents/${agentId}/desk/stop`),
+
+  // ── teach ─────────────────────────────────────────────────────────────
+  teachSessions: (agentId: string) =>
+    request<{ sessions: TeachSessionV2[] }>(`/agents/${agentId}/teach`),
+  startTeach: (agentId: string, title: string) =>
+    post<{ session: TeachSessionV2 }>(`/agents/${agentId}/teach/start`, { title }),
+  stopTeach: (sessionId: string) =>
+    post<{ session: TeachSessionV2 }>(`/teach/${sessionId}/stop`),
+  getTeach: (sessionId: string) => request<{ session: TeachSessionV2 }>(`/teach/${sessionId}`),
+  updateTeach: (sessionId: string, changes: Record<string, unknown>) =>
+    request<{ session: TeachSessionV2 }>(`/teach/${sessionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    }),
+  dryRunTeach: (sessionId: string) =>
+    post<Record<string, unknown>>(`/teach/${sessionId}/dry-run`),
+  saveTeach: (sessionId: string) =>
+    post<Record<string, unknown>>(`/teach/${sessionId}/save`),
+  replayTeach: (sessionId: string, dryRun = false) =>
+    post<Record<string, unknown>>(`/teach/${sessionId}/replay`, { dry_run: dryRun }),
   listThreads: (agentId: string) =>
     request<{ threads: ThreadV2[] }>(`/agents/${agentId}/threads`),
   createThread: (agentId: string, title = '') =>

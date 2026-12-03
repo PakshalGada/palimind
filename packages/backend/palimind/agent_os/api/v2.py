@@ -24,9 +24,11 @@ from palimind.agent_os.engine.tools import tool_inventory
 from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import chat as chat_service
 from palimind.agent_os.services import control_room as control_room_service
+from palimind.agent_os.services import desk as desk_service
 from palimind.agent_os.services import policy as policy_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.services import teach as teach_service
 from palimind.agent_os.services import triggers as trigger_service
 from palimind.agent_os.services import usage as usage_service
 from palimind.agent_os.services import work as work_service
@@ -395,6 +397,168 @@ async def emit_event(payload: dto.EventEmitIn) -> dict[str, Any]:
 @router.get("/daemon/status")
 def daemon_status() -> dict[str, Any]:
     return {"daemon": daemon.status().as_dict(), "engine": trigger_engine.status()}
+
+
+# ── desk and teach ───────────────────────────────────────────────────────
+
+
+@router.get("/agents/{agent_id}/desk")
+def agent_desk(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+        return desk_service.view(agent)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/agents/{agent_id}/desk/frame")
+async def agent_desk_frame(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+        return await desk_service.frame_async(agent)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/agents/{agent_id}/desk/actions")
+def agent_desk_actions(agent_id: str, limit: int = 100) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+        return {"actions": desk_service.actions(agent_id, limit=limit)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/desk/actions", status_code=201)
+def record_desk_action(agent_id: str, payload: dto.DeskActionIn) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+        action = desk_service.record_action(
+            agent_id,
+            kind=payload.kind,
+            action=payload.action,
+            target=payload.target,
+            detail=payload.detail,
+            args={**payload.args, "tool": payload.args.get("tool") or payload.action},
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"action": action}
+
+
+@router.post("/agents/{agent_id}/desk/takeover")
+def desk_takeover(agent_id: str) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+        return {"state": desk_service.takeover(agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/desk/release")
+def desk_release(agent_id: str) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+        return {"state": desk_service.release(agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/desk/stop")
+def desk_stop(agent_id: str) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+        return {"state": desk_service.stop(agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/agents/{agent_id}/teach")
+def list_teach_sessions(agent_id: str) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+        return {"sessions": teach_service.list_sessions(agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/teach/start", status_code=201)
+def start_teach(agent_id: str, payload: dto.TeachStartIn | None = None) -> dict[str, Any]:
+    request = payload or dto.TeachStartIn()
+    try:
+        return {"session": teach_service.start_recording(agent_id, title=request.title)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/teach/{session_id}")
+def get_teach(session_id: str) -> dict[str, Any]:
+    try:
+        return {"session": teach_service.get_session(session_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/teach/{session_id}")
+def update_teach(session_id: str, payload: dto.TeachUpdateIn) -> dict[str, Any]:
+    try:
+        session = teach_service.get_session(session_id)
+        if payload.title is not None:
+            from palimind.agent_os.store import teach as teach_store
+
+            session = teach_store.update_session(session_id, title=payload.title)
+        if payload.draft is not None:
+            session = teach_service.update_draft(session_id, payload.draft)
+        return {"session": session}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/teach/{session_id}/stop")
+def stop_teach(session_id: str) -> dict[str, Any]:
+    try:
+        return {"session": teach_service.stop_recording(session_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/teach/{session_id}/dry-run")
+def dry_run_teach(session_id: str) -> dict[str, Any]:
+    try:
+        return teach_service.dry_run(session_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/teach/{session_id}/save")
+def save_teach(session_id: str) -> dict[str, Any]:
+    try:
+        return teach_service.save_skill(session_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/teach/{session_id}/replay")
+async def replay_teach(session_id: str, payload: dto.TeachReplayIn | None = None) -> dict[str, Any]:
+    request = payload or dto.TeachReplayIn()
+    try:
+        return await teach_service.replay(session_id, dry_run_only=request.dry_run)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
 
 
 @router.get("/reviews")
