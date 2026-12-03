@@ -14,7 +14,8 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from palimind.agent_os.api import dto
-from palimind.agent_os.compat import legacy_import
+from palimind.agent_os.compat import legacy_import, v1_adapter
+from palimind.agent_os.compat.legacy_import import MigrationError
 from palimind.agent_os.daemon import daemon
 from palimind.agent_os.domain import events as ev
 from palimind.agent_os.domain import ids
@@ -60,7 +61,18 @@ def health() -> dict[str, Any]:
         "schema": description,
         "providers": provider_status(),
         "active_runs": chat_service.active_runs(),
+        "flags": v1_adapter.flag_state(),
     }
+
+
+@router.get("/compat/status")
+def compat_status() -> dict[str, Any]:
+    return v1_adapter.migration_status()
+
+
+@router.get("/migration/status")
+def migration_status() -> dict[str, Any]:
+    return v1_adapter.migration_status()
 
 
 @router.get("/providers")
@@ -859,6 +871,11 @@ def import_legacy(payload: dto.LegacyImportIn | None = None) -> dict[str, Any]:
         return legacy_import.import_legacy(
             dry_run=request.dry_run, update_existing=request.update_existing
         )
+    except MigrationError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail={"error": str(exc), "report": exc.report},
+        ) from exc
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     return {}

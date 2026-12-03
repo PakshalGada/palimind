@@ -592,15 +592,18 @@ def test_legacy_import_is_dry_run_by_default(client, monkeypatch) -> None:
 
     dry = client.post("/api/v2/agents/import-legacy", json={"dry_run": True})
     assert dry.status_code == 200
-    assert dry.json()["imported"] == 1
+    assert dry.json()["counts"]["agents_created"] == 1
     assert client.get("/api/v2/agents").json()["agents"] == []
 
     committed = client.post("/api/v2/agents/import-legacy", json={"dry_run": False})
     assert committed.status_code == 200
-    assert committed.json()["imported"] == 1
+    assert committed.json()["counts"]["agents_created"] == 1
     agents = client.get("/api/v2/agents").json()["agents"]
     assert [agent["name"] for agent in agents] == ["legacy-one"]
     assert agents[0]["charter"]["instructions"] == "Be careful"
 
     again = client.post("/api/v2/agents/import-legacy", json={"dry_run": False})
-    assert again.json()["skipped"] == 1
+    assert again.json()["counts"]["agents_skipped"] == 1
+    compat = client.get("/api/v2/compat/status").json()
+    assert compat["flags"]["v2"] is True
+    assert "agent" in compat["by_source"]

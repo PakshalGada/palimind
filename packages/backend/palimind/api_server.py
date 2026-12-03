@@ -277,7 +277,8 @@ install_auth(
 app.add_middleware(MetricsMiddleware)
 
 app.include_router(teams_router)
-app.include_router(agent_os_router)
+if _os.environ.get("PALIMIND_AGENTS_V2", "1").strip().lower() not in ("0", "false", "off"):
+    app.include_router(agent_os_router)
 app.include_router(agents_router)
 app.include_router(agent_tasks_router)
 app.include_router(channels_router)

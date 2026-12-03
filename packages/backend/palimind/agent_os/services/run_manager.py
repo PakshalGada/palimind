@@ -43,7 +43,7 @@ def stop(run_id: str) -> Run:
     control = _controls.get(run_id)
     if control is not None:
         control.cancel()
-    elif run.status in (RunStatus.RUNNING, RunStatus.QUEUED, RunStatus.WAITING):
+    if run.status in (RunStatus.RUNNING, RunStatus.QUEUED, RunStatus.WAITING):
         run.status = RunStatus.CANCELLED
         run_store.update_run(run)
     return run_store.get_run(run_id) or run

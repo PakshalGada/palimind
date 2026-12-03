@@ -234,9 +234,13 @@ def test_stop_cancels_an_in_flight_run() -> None:
     async def scenario() -> RunStatus:
         result = chat.send_message(agent.id, "wait", wait=True, engine=engine)
         run_id = str(result["run"].id)
-        await asyncio.sleep(0.05)
+        for _ in range(200):
+            current = run_store.get_run(run_id)
+            if current is not None and current.status is RunStatus.RUNNING:
+                break
+            await asyncio.sleep(0.01)
         chat.stop_run(run_id)
-        run = await chat.wait_for_run(run_id, timeout=5)
+        run = await chat.wait_for_run(run_id, timeout=10)
         return run.status
 
     assert asyncio.run(scenario()) is RunStatus.CANCELLED

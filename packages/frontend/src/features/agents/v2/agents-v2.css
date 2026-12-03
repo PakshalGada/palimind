@@ -2342,3 +2342,14 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Respect the app's reduced-motion preference in the new shell too. */
+@media (prefers-reduced-motion: reduce) {
+  .a2-shell *,
+  .a2-nav * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

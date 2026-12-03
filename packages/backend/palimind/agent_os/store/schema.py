@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _ready: set[str] = set()
 
@@ -324,6 +324,16 @@ _V5 = """
 ALTER TABLE agent_os_memory ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
 """
 
+_V6 = """
+CREATE TABLE IF NOT EXISTS agent_os_imports (
+    source      TEXT NOT NULL,
+    legacy_key  TEXT NOT NULL,
+    target_id   TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY(source, legacy_key)
+);
+"""
+
 
 def _connect() -> sqlite3.Connection:
     from palimind.storage import state_store
@@ -373,6 +383,9 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
                 if "duplicate column" not in str(exc).lower():
                     raise
             current = 5
+        if current < 6:
+            conn.executescript(_V6)
+            current = 6
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

@@ -5,6 +5,7 @@ current hardening cycle.
 
 - [Phase 11 hardening](./phase-11-hardening.md)
 - [Phase 11 release notes](./phase-11-release-notes.md)
+- [Agents v2 release notes](./agents-v2-release.md)
 
 ## Release gate
 
