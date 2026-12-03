@@ -349,6 +349,7 @@ def approve(
     scope: str = "once",
     decision: str = "",
     preference: str = "",
+    edited_args: dict[str, Any] | None = None,
 ) -> Review:
     review = review_store.require_review(review_id)
     if review.status != ReviewStatus.PENDING:
@@ -356,16 +357,24 @@ def approve(
     scope = str(scope or "once").lower()
     if scope not in ("once", "task", "agent", "always"):
         raise ValidationError("scope must be once, task, agent or always")
-    if review.kind == ReviewKind.APPROVAL and scope != "once":
+    if edited_args is not None and review.kind == ReviewKind.APPROVAL:
+        review = review_store.update_evidence(
+            review_id, {**review.evidence, "edited_args": dict(edited_args)}
+        )
+    if review.kind == ReviewKind.APPROVAL and scope in ("agent", "always"):
         run = run_store.get_run(review.run_id)
         agent = agent_store.get_agent(run.agent_id) if run is not None else None
         action_class = str(review.evidence.get("action_class") or "")
         if agent is not None and action_class:
             _record_rule(agent, action_class, "allow", scope)
+    if review.kind == ReviewKind.APPROVAL:
+        allow_decision = "allow" if scope == "once" else f"allow:{scope}"
+    else:
+        allow_decision = decision or "approved"
     resolved = review_store.resolve_review(
         review_id,
         status=ReviewStatus.APPROVED,
-        decision=decision or ("allow" if review.kind == ReviewKind.APPROVAL else "approved"),
+        decision=allow_decision,
         decided_by="user",
     )
     if resolved.kind == ReviewKind.OUTCOME:

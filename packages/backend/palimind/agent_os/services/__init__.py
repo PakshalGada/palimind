@@ -14,9 +14,11 @@ _SUBMODULES = {
     "agents",
     "chat",
     "control_room",
+    "policy",
     "read_models",
     "reviews",
     "run_manager",
+    "usage",
     "work",
 }
 

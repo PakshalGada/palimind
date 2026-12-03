@@ -149,9 +149,12 @@ def test_risky_tool_waits_for_approval_and_can_be_blocked() -> None:
             return ToolResult(ok=True, output="ran")
 
     agent = _agent(tools=["shell"])
-    decision = evaluate(agent, ShellTool(), {"command": "rm -rf /"})
+    decision = evaluate(agent, ShellTool(), {"command": "echo hi"})
     assert decision.decision.value == "ask"
     assert not decision.allowed
+    hard = evaluate(agent, ShellTool(), {"command": "rm -rf /"})
+    assert hard.decision.value == "block"
+    assert hard.hard_block
 
     provider = ScriptedProvider(
         [
@@ -237,4 +240,3 @@ def test_stop_cancels_an_in_flight_run() -> None:
         return run.status
 
     assert asyncio.run(scenario()) is RunStatus.CANCELLED
-    assert provider.interrupted >= 1

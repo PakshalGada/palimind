@@ -12,13 +12,18 @@ import asyncio
 import json
 import os
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from palimind.agent_os.domain import events as ev
 from palimind.agent_os.domain import ids
-from palimind.agent_os.domain.errors import ProviderUnavailableError, RunCancelled
+from palimind.agent_os.domain.errors import (
+    BudgetExceededError,
+    ProviderUnavailableError,
+    RunCancelled,
+)
 from palimind.agent_os.domain.models import (
     Agent,
     AgentStatus,
@@ -34,8 +39,15 @@ from palimind.agent_os.engine.provider import (
     ProviderError,
     get_provider,
 )
-from palimind.agent_os.engine.tools import ToolExecution, ToolExecutor, tool_schemas
+from palimind.agent_os.engine.tools import (
+    ToolExecution,
+    ToolExecutor,
+    tool_schemas,
+    workspace_root,
+)
+from palimind.agent_os.services import policy as policy_service
 from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.services import usage as usage_service
 from palimind.agent_os.store import agents as agent_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import threads as thread_store
@@ -203,7 +215,28 @@ class AgentEngine:
 
         partial = ""
         session_id = ""
+        run_allow: set[str] = set()
+        started_monotonic = time.monotonic()
+        budget_warned = False
         try:
+            budget = usage_service.run_start_check(agent)
+            if budget.get("decision") == "block":
+                raise BudgetExceededError(
+                    f"Budget exhausted for this agent: {budget.get('reason') or 'limit reached'}"
+                )
+            if budget.get("decision") == "ask":
+                await self._publish(
+                    ev.SYSTEM_WARNING,
+                    {
+                        "agent_id": agent.id,
+                        "code": "budget_threshold",
+                        "message": f"Budget at {int(budget.get('ratio', 0) * 100)}%: "
+                        f"{budget.get('reason')}",
+                    },
+                )
+                budget_warned = True
+            policy_rules = policy_service.rules_for_agent(agent)
+            workspace = workspace_root(agent)
             schemas = tool_schemas(agent)
             if schemas and not getattr(provider.capabilities, "tools", False):
                 raise ProviderUnavailableError(
@@ -268,6 +301,32 @@ class AgentEngine:
                         ev.RUN_USAGE,
                         {"run_id": run.id, "thread_id": thread.id, **run.usage},
                     )
+                progress = usage_service.run_progress_check(
+                    agent, run, time.monotonic() - started_monotonic
+                )
+                if progress.get("decision") == "block":
+                    await self._publish(
+                        ev.SYSTEM_WARNING,
+                        {
+                            "agent_id": agent.id,
+                            "code": "budget_exceeded",
+                            "message": progress.get("reason") or "Budget limit reached",
+                        },
+                    )
+                    raise BudgetExceededError(
+                        f"Budget exhausted during the run: {progress.get('reason')}"
+                    )
+                if progress.get("decision") == "ask" and not budget_warned:
+                    budget_warned = True
+                    await self._publish(
+                        ev.SYSTEM_WARNING,
+                        {
+                            "agent_id": agent.id,
+                            "code": "budget_threshold",
+                            "message": f"Budget at {int(progress.get('ratio', 0) * 100)}%: "
+                            f"{progress.get('reason')}",
+                        },
+                    )
                 partial = answer
 
                 if not calls:
@@ -320,7 +379,12 @@ class AgentEngine:
                             )
                     else:
                         tool, decision, prepare_error = self._tools.prepare(
-                            agent, name, arguments
+                            agent,
+                            name,
+                            arguments,
+                            rules=policy_rules,
+                            allow_actions=run_allow,
+                            workspace=workspace,
                         )
                         if prepare_error:
                             result = ToolExecution(name=name, ok=False, error=prepare_error)
@@ -329,6 +393,15 @@ class AgentEngine:
                                 name=name, ok=False, error="Tool is unavailable."
                             )
                         elif decision.decision == PolicyDecision.BLOCK:
+                            policy_service.audit_decision(
+                                agent,
+                                run_id=run.id,
+                                task_id=run.task_id,
+                                tool=name,
+                                arguments=arguments,
+                                decision=decision,
+                                user_decision="blocked",
+                            )
                             result = ToolExecution(
                                 name=name,
                                 ok=False,
@@ -351,18 +424,73 @@ class AgentEngine:
                                 review.id, control, timeout=self.approval_timeout
                             )
                             agent = agent_store.get_agent(agent.id) or agent
+                            policy_rules = policy_service.rules_for_agent(agent)
                             await self._resume_running(agent, run, thread)
                             if resolved.status.value == "approved":
-                                result = await self._tools.execute_prepared(
+                                effective_args = arguments
+                                edited_args = resolved.evidence.get("edited_args")
+                                if isinstance(edited_args, dict):
+                                    effective_args = dict(edited_args)
+                                if str(resolved.decision or "").endswith(":task"):
+                                    run_allow.add(decision.action_class.value)
+                                if isinstance(edited_args, dict):
+                                    tool2, decision2, error2 = self._tools.prepare(
+                                        agent,
+                                        name,
+                                        effective_args,
+                                        rules=policy_rules,
+                                        allow_actions=run_allow,
+                                        workspace=workspace,
+                                    )
+                                    if error2 or decision2 is None or decision2.hard_block:
+                                        result = ToolExecution(
+                                            name=name,
+                                            ok=False,
+                                            error=(
+                                                "The edited action is blocked: "
+                                                f"{decision2.reason if decision2 else error2}"
+                                            ),
+                                            decision=decision2,
+                                        )
+                                    else:
+                                        result = await self._tools.execute_prepared(
+                                            agent,
+                                            tool2 or tool,
+                                            name,
+                                            effective_args,
+                                            decision=decision2,
+                                            run_id=run.id,
+                                            thread_id=thread.id,
+                                        )
+                                else:
+                                    result = await self._tools.execute_prepared(
+                                        agent,
+                                        tool,
+                                        name,
+                                        effective_args,
+                                        decision=decision,
+                                        run_id=run.id,
+                                        thread_id=thread.id,
+                                    )
+                                policy_service.audit_decision(
                                     agent,
-                                    tool,
-                                    name,
-                                    arguments,
-                                    decision=decision,
                                     run_id=run.id,
-                                    thread_id=thread.id,
+                                    task_id=run.task_id,
+                                    tool=name,
+                                    arguments=effective_args,
+                                    decision=decision,
+                                    user_decision="allow",
                                 )
                             else:
+                                policy_service.audit_decision(
+                                    agent,
+                                    run_id=run.id,
+                                    task_id=run.task_id,
+                                    tool=name,
+                                    arguments=arguments,
+                                    decision=decision,
+                                    user_decision="block",
+                                )
                                 result = ToolExecution(
                                     name=name,
                                     ok=False,
@@ -374,6 +502,15 @@ class AgentEngine:
                                 )
                         else:
                             assert tool is not None
+                            policy_service.audit_decision(
+                                agent,
+                                run_id=run.id,
+                                task_id=run.task_id,
+                                tool=name,
+                                arguments=arguments,
+                                decision=decision,
+                                user_decision="",
+                            )
                             result = await self._tools.execute_prepared(
                                 agent,
                                 tool,

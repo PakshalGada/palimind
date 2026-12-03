@@ -1777,3 +1777,142 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* ── agent settings ───────────────────────────────────────────────────── */
+
+.a2-settings {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-6);
+}
+
+.a2-settings__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.a2-settings__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--type-xl);
+  font-weight: var(--font-weight-medium);
+}
+
+.a2-settings__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.a2-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 960px;
+  margin: var(--space-5) auto 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-subtle);
+}
+
+.a2-settings__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.a2-settings__row--three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.a2-settings__budgets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-3);
+}
+
+.a2-settings__warn,
+.a2-settings__hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--type-sm);
+}
+
+.a2-settings__danger {
+  border-top-color: var(--line-strong);
+}
+
+.a2-matrix {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+}
+
+.a2-matrix__head,
+.a2-matrix__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 80px);
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.a2-matrix__head {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.a2-matrix__row:last-child {
+  border-bottom: 0;
+}
+
+.a2-matrix__label {
+  display: block;
+  font-size: var(--type-sm);
+}
+
+.a2-matrix__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-secondary);
+  font-size: var(--type-xs);
+  cursor: pointer;
+}
+
+.a2-matrix__choice input {
+  accent-color: var(--ink);
+}
+
+.a2-review__error {
+  color: var(--ink);
+  font-size: var(--type-xs);
+}
+
+@media (max-width: 760px) {
+  .a2-settings {
+    padding: var(--space-4);
+  }
+  .a2-settings__head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .a2-settings__row,
+  .a2-settings__row--three,
+  .a2-settings__budgets {
+    grid-template-columns: 1fr;
+  }
+  .a2-matrix__head,
+  .a2-matrix__row {
+    grid-template-columns: minmax(0, 1fr) repeat(3, 56px);
+  }
+}

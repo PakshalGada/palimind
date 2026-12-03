@@ -118,7 +118,7 @@ export default function AgentIndexV2() {
                       key={review.id}
                       review={review}
                       busy={Boolean(state.reviewBusy[review.id])}
-                      onApprove={(scope, preference) => void decideReview(review.id, 'approve', { scope, preference })}
+                      onApprove={(scope, preference, args) => void decideReview(review.id, 'approve', { scope, preference, args })}
                       onBlock={() => void decideReview(review.id, 'block')}
                       onAnswer={(answer) => void decideReview(review.id, 'answer', { answer })}
                       onChanges={(decision) => void decideReview(review.id, 'changes', { decision })}

@@ -1,5 +1,6 @@
 import type {
   AgentHomeV2,
+  AgentSettingsV2,
   AgentSummaryV2,
   AgentV2,
   ControlRoomV2,
@@ -7,11 +8,13 @@ import type {
   GoalsResponseV2,
   MessageV2,
   NewAgentPayloadV2,
+  PolicyMatrixRowV2,
   ReadinessV2,
   ReviewV2,
   RunV2,
   TaskV2,
   ThreadV2,
+  UsageSummaryV2,
   WorkResponseV2,
 } from '../types';
 
@@ -71,8 +74,8 @@ export const agentsV2Api = {
     request<{ reviews: ReviewV2[] }>(
       `/reviews?status=${encodeURIComponent(status)}&agent_id=${encodeURIComponent(agentId)}&kind=${encodeURIComponent(kind)}`,
     ),
-  approveReview: (reviewId: string, scope = 'once', preference = '') =>
-    post<{ review: ReviewV2 }>(`/reviews/${reviewId}/approve`, { scope, preference }),
+  approveReview: (reviewId: string, scope = 'once', preference = '', args?: Record<string, unknown>) =>
+    post<{ review: ReviewV2 }>(`/reviews/${reviewId}/approve`, { scope, preference, args }),
   blockReview: (reviewId: string, decision = '') =>
     post<{ review: ReviewV2 }>(`/reviews/${reviewId}/block`, { decision }),
   answerReview: (reviewId: string, answer: string) =>
@@ -144,6 +147,29 @@ export const agentsV2Api = {
   reopenTask: (taskId: string) => post<{ task: TaskV2 }>(`/tasks/${taskId}/reopen`),
   reassignTask: (taskId: string, agentId: string) =>
     post<{ task: TaskV2 }>(`/tasks/${taskId}/reassign`, { agent_id: agentId }),
+
+  // ── policy / settings ────────────────────────────────────────────────
+  settings: (agentId: string) => request<AgentSettingsV2>(`/agents/${agentId}/settings`),
+  policy: (agentId: string) =>
+    request<AgentSettingsV2['policy']>(`/agents/${agentId}/policy`),
+  updatePolicy: (
+    agentId: string,
+    payload: {
+      autonomy?: string;
+      budgets?: Record<string, number>;
+      max_concurrent?: number;
+      matrix?: PolicyMatrixRowV2[];
+    },
+  ) =>
+    request<AgentSettingsV2['policy']>(`/agents/${agentId}/policy`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  addPolicyRule: (agentId: string, rule: Record<string, unknown>) =>
+    post<{ rule: Record<string, unknown> }>(`/agents/${agentId}/policy/rules`, rule),
+  audit: (agentId: string, limit = 50) =>
+    request<{ audit: Record<string, unknown>[] }>(`/agents/${agentId}/audit?limit=${limit}`),
+  usage: (agentId: string) => request<UsageSummaryV2>(`/agents/${agentId}/usage`),
   listThreads: (agentId: string) =>
     request<{ threads: ThreadV2[] }>(`/agents/${agentId}/threads`),
   createThread: (agentId: string, title = '') =>

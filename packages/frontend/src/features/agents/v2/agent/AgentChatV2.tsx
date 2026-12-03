@@ -37,7 +37,7 @@ export default function AgentChatV2({
   live: LiveRunV2 | undefined;
   review?: ReviewV2;
   reviewBusy?: boolean;
-  onApprove: (scope: string, preference?: string) => void;
+  onApprove: (scope: string, preference?: string, args?: Record<string, unknown>) => void;
   onBlock: () => void;
   onAnswer: (answer: string) => void;
   onChanges: (decision: string) => void;

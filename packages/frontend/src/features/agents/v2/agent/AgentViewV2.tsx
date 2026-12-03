@@ -5,12 +5,14 @@ import { StatusPill } from '../components/StatusPill';
 import AgentChatV2 from './AgentChatV2';
 import AgentHomeV2 from './AgentHomeV2';
 import WorkSurfaceV2 from '../work/WorkSurfaceV2';
+import AgentSettingsV2 from '../settings/AgentSettingsV2';
 import {
   decideReview,
   loadThreads,
   newThread,
   openIndex,
   refreshAgentHome,
+  refreshSettings,
   setAgentTab,
   useAgentsV2,
 } from '../store/agentsStore';
@@ -24,7 +26,8 @@ export default function AgentViewV2() {
     if (!agent) return;
     if (!state.threads[agent.id]) void loadThreads(agent.id);
     if (!state.homes[agent.id]) void refreshAgentHome(agent.id);
-  }, [agent, state.threads, state.homes]);
+    if (tab === 'settings' && !state.settings[agent.id]) void refreshSettings(agent.id);
+  }, [agent, tab, state.threads, state.homes, state.settings]);
 
   if (!agent) {
     return (
@@ -75,12 +78,12 @@ export default function AgentViewV2() {
             <AppIcon name="plus" size={13} />
             New thread
           </Button>
-        ) : (
+        ) : tab === 'home' ? (
           <Button size="sm" variant="primary" onClick={() => setAgentTab(agent.id, 'chat')}>
             <AppIcon name="chat" size={13} />
             Give work
           </Button>
-        )}
+        ) : null}
       </header>
 
       <nav className="a2-tabs" aria-label="Agent sections">
@@ -105,6 +108,13 @@ export default function AgentViewV2() {
         >
           Work
         </button>
+        <button
+          type="button"
+          className={`a2-tab${tab === 'settings' ? ' is-active' : ''}`}
+          onClick={() => setAgentTab(agent.id, 'settings')}
+        >
+          Settings
+        </button>
       </nav>
 
       {!agent.readiness.ready && (
@@ -124,8 +134,8 @@ export default function AgentViewV2() {
           live={activeThreadId ? state.live[activeThreadId] : undefined}
           review={pendingReview}
           reviewBusy={pendingReview ? Boolean(state.reviewBusy[pendingReview.id]) : false}
-          onApprove={(scope, preference) =>
-            pendingReview && void decideReview(pendingReview.id, 'approve', { scope, preference })
+          onApprove={(scope, preference, args) =>
+            pendingReview && void decideReview(pendingReview.id, 'approve', { scope, preference, args })
           }
           onBlock={() => pendingReview && void decideReview(pendingReview.id, 'block')}
           onAnswer={(answer) =>
@@ -138,6 +148,12 @@ export default function AgentViewV2() {
         />
       ) : tab === 'work' ? (
         <WorkSurfaceV2 agentId={agent.id} />
+      ) : tab === 'settings' ? (
+        <AgentSettingsV2
+          agentId={agent.id}
+          settings={state.settings[agent.id] || null}
+          loading={Boolean(state.settingsLoading[agent.id])}
+        />
       ) : (
         <AgentHomeV2
           agentId={agent.id}

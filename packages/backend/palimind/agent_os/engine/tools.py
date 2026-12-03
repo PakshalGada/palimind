@@ -15,61 +15,19 @@ model-readable reason rather than silently executed.
 from __future__ import annotations
 
 import asyncio
-import fnmatch
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from palimind.agent_os.domain.models import Agent, PolicyAction, PolicyDecision
+from palimind.agent_os.domain.models import Agent
+from palimind.agent_os.domain.policy import (
+    PERMISSION_ACTIONS,
+    PolicyEvaluation,
+    evaluate_action,
+)
 
-# Permission -> action class.  A tool can request several; the strictest
-# decision wins.
-_PERMISSION_ACTIONS: dict[str, PolicyAction] = {
-    "fs-read": PolicyAction.READ_LOCAL,
-    "fs-write": PolicyAction.WRITE_LOCAL,
-    "shell": PolicyAction.EXEC_LOCAL,
-    "os": PolicyAction.EXEC_LOCAL,
-    "input": PolicyAction.DESKTOP_CONTROL,
-    "screen": PolicyAction.DESKTOP_OBSERVE,
-    "network": PolicyAction.NETWORK_READ,
-    "secrets": PolicyAction.EXTERNAL_SEND,
-}
-
-_DEFAULT_DECISION: dict[PolicyAction, PolicyDecision] = {
-    PolicyAction.READ_LOCAL: PolicyDecision.ALLOW,
-    PolicyAction.WRITE_LOCAL: PolicyDecision.ASK,
-    PolicyAction.EXEC_LOCAL: PolicyDecision.ASK,
-    PolicyAction.NETWORK_READ: PolicyDecision.ALLOW,
-    PolicyAction.NETWORK_WRITE: PolicyDecision.ASK,
-    PolicyAction.EXTERNAL_SEND: PolicyDecision.ASK,
-    PolicyAction.SPEND: PolicyDecision.BLOCK,
-    PolicyAction.DESKTOP_OBSERVE: PolicyDecision.ALLOW,
-    PolicyAction.DESKTOP_CONTROL: PolicyDecision.ASK,
-    PolicyAction.DELETE: PolicyDecision.BLOCK,
-}
-
-_SEVERITY = {PolicyDecision.ALLOW: 0, PolicyDecision.ASK: 1, PolicyDecision.BLOCK: 2}
-
-
-@dataclass
-class ToolDecision:
-    decision: PolicyDecision
-    action_class: PolicyAction
-    reason: str
-    resource: str = ""
-
-    @property
-    def allowed(self) -> bool:
-        return self.decision == PolicyDecision.ALLOW
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "decision": self.decision.value,
-            "action_class": self.action_class.value,
-            "reason": self.reason,
-            "resource": self.resource,
-        }
+ToolDecision = PolicyEvaluation
 
 
 @dataclass
@@ -190,13 +148,14 @@ def tool_inventory(agent: Agent) -> list[dict[str, Any]]:
     for name in allowed_tool_names(agent, registry):
         tool = registry[name]
         permissions = list(getattr(tool, "permissions", ()) or ())
-        actions = sorted({_PERMISSION_ACTIONS[p].value for p in permissions if p in _PERMISSION_ACTIONS})
         out.append(
             {
                 "name": name,
                 "description": getattr(tool, "description", "") or "",
                 "permissions": permissions,
-                "action_classes": actions,
+                "action_classes": sorted(
+                    {PERMISSION_ACTIONS[p].value for p in permissions if p in PERMISSION_ACTIONS}
+                ),
                 "tier": int(getattr(tool, "tier", 1) or 1),
                 "requires_approval": bool(getattr(tool, "requires_approval", False)),
             }
@@ -204,57 +163,26 @@ def tool_inventory(agent: Agent) -> list[dict[str, Any]]:
     return out
 
 
-def _action_classes(tool: Any) -> list[PolicyAction]:
-    permissions = list(getattr(tool, "permissions", ()) or ())
-    actions = [_PERMISSION_ACTIONS[p] for p in permissions if p in _PERMISSION_ACTIONS]
-    if bool(getattr(tool, "requires_approval", False)) and PolicyAction.WRITE_LOCAL not in actions:
-        actions.append(PolicyAction.WRITE_LOCAL)
-    return actions or [PolicyAction.READ_LOCAL]
-
-
-def _rule_decision(agent: Agent, action: PolicyAction, resource: str) -> PolicyDecision | None:
-    """First matching inline rule, most specific last-wins semantics."""
-    match: PolicyDecision | None = None
-    for raw in agent.policy.rules:
-        try:
-            rule_action = PolicyAction(str(raw.get("action_class") or ""))
-        except ValueError:
-            continue
-        if rule_action != action:
-            continue
-        pattern = str(raw.get("resource_pattern") or "")
-        if pattern and not fnmatch.fnmatch(resource, pattern):
-            continue
-        try:
-            match = PolicyDecision(str(raw.get("decision") or ""))
-        except ValueError:
-            continue
-    return match
-
-
-def evaluate(agent: Agent, tool: Any, arguments: dict[str, Any] | None = None) -> ToolDecision:
+def evaluate(
+    agent: Agent,
+    tool: Any,
+    arguments: dict[str, Any] | None = None,
+    *,
+    rules: list[dict[str, Any]] | None = None,
+    allow_actions: set[str] | None = None,
+    workspace: Path | None = None,
+) -> ToolDecision:
     """Fail-closed decision for one tool call."""
-    resource = str((arguments or {}).get("path") or (arguments or {}).get("url") or "")
-    actions = _action_classes(tool)
-    # Strictest action class decides the run-level permission.
-    action = max(actions, key=lambda item: _SEVERITY[_DEFAULT_DECISION.get(item, PolicyDecision.ASK)])
-    decision = _DEFAULT_DECISION.get(action, PolicyDecision.ASK)
-    reason = f"{action.value} is {decision.value} by default"
-
-    override = _rule_decision(agent, action, resource)
-    if override is not None:
-        decision = override
-        reason = f"agent rule: {action.value} is {decision.value}"
-
-    autonomy = str(agent.policy.autonomy or "ask").lower()
-    if decision == PolicyDecision.ASK and autonomy in ("act", "high"):
-        decision = PolicyDecision.ALLOW
-        reason = f"{action.value} allowed by autonomy '{autonomy}'"
-    elif decision == PolicyDecision.ASK and autonomy in ("off",):
-        decision = PolicyDecision.BLOCK
-        reason = f"{action.value} blocked because autonomy is off"
-
-    return ToolDecision(decision=decision, action_class=action, reason=reason, resource=resource)
+    return evaluate_action(
+        permissions=tuple(getattr(tool, "permissions", ()) or ()),
+        requires_approval=bool(getattr(tool, "requires_approval", False)),
+        rules=rules if rules is not None else list(agent.policy.rules),
+        autonomy=str(agent.policy.autonomy or "ask"),
+        tool_name=str(getattr(tool, "name", "") or ""),
+        args=arguments,
+        workspace=workspace,
+        allow_actions=allow_actions,
+    )
 
 
 def workspace_root(agent: Agent) -> Path:
@@ -285,6 +213,10 @@ class ToolExecutor:
         agent: Agent,
         name: str,
         arguments: dict[str, Any] | None = None,
+        *,
+        rules: list[dict[str, Any]] | None = None,
+        allow_actions: set[str] | None = None,
+        workspace: Path | None = None,
     ) -> tuple[Any | None, ToolDecision | None, str]:
         """Resolve a tool and evaluate it without executing.
 
@@ -297,7 +229,15 @@ class ToolExecutor:
         tool = registry.get(name)
         if tool is None:
             return None, None, f"Unknown tool: {name}"
-        return tool, evaluate(agent, tool, dict(arguments or {})), ""
+        decision = evaluate(
+            agent,
+            tool,
+            dict(arguments or {}),
+            rules=rules,
+            allow_actions=allow_actions,
+            workspace=workspace,
+        )
+        return tool, decision, ""
 
     async def execute(
         self,

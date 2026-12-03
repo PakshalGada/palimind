@@ -19,11 +19,14 @@ from palimind.agent_os.domain import events as ev
 from palimind.agent_os.domain import ids
 from palimind.agent_os.domain.errors import AgentOSError
 from palimind.agent_os.engine.provider import provider_status
+from palimind.agent_os.engine.tools import tool_inventory
 from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import chat as chat_service
 from palimind.agent_os.services import control_room as control_room_service
+from palimind.agent_os.services import policy as policy_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.services import usage as usage_service
 from palimind.agent_os.services import work as work_service
 from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
@@ -299,6 +302,7 @@ def approve_review(review_id: str, payload: dto.ReviewDecisionIn | None = None) 
             scope=request.scope,
             decision=request.decision,
             preference=request.preference,
+            edited_args=request.args,
         )
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
@@ -429,6 +433,77 @@ def agent_readiness(agent_id: str) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     return agent_service.readiness(agent)
+
+
+@router.get("/agents/{agent_id}/settings")
+def agent_settings(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {
+        "agent": agent.to_dict(),
+        "readiness": agent_service.readiness(agent),
+        "policy": policy_service.settings(agent),
+        "usage": usage_service.summary(agent),
+        "capabilities": {
+            "tools": tool_inventory(agent),
+        },
+    }
+
+
+@router.get("/agents/{agent_id}/policy")
+def agent_policy(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return policy_service.settings(agent)
+
+
+@router.patch("/agents/{agent_id}/policy")
+def update_agent_policy(agent_id: str, payload: dto.PolicyUpdateIn) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+        agent = policy_service.set_policy(agent, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return policy_service.settings(agent)
+
+
+@router.get("/agents/{agent_id}/policy/rules")
+def agent_policy_rules(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"rules": policy_service.rules_for_agent(agent)}
+
+
+@router.post("/agents/{agent_id}/policy/rules", status_code=201)
+def add_agent_policy_rule(agent_id: str, payload: dto.PolicyRuleIn) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+        rule = policy_service.add_rule(agent, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"rule": rule}
+
+
+@router.get("/agents/{agent_id}/audit")
+def agent_audit(agent_id: str, limit: int = 100) -> dict[str, Any]:
+    from palimind.agent_os.store import policy as policy_store
+
+    return {"audit": policy_store.list_audit(agent_id, limit=limit)}
+
+
+@router.get("/agents/{agent_id}/usage")
+def agent_usage(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return usage_service.summary(agent)
 
 
 @router.get("/agents/{agent_id}/runs")

@@ -176,6 +176,21 @@ def resolve_review(
     return review
 
 
+def update_evidence(review_id: str, evidence: dict[str, Any]) -> Review:
+    review = require_review(review_id)
+    review.evidence = dict(evidence)
+    conn = schema.ensure_schema()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE agent_os_reviews SET evidence = ? WHERE id = ?",
+                (_json(review.evidence), review.id),
+            )
+    finally:
+        conn.close()
+    return review
+
+
 def review_counts() -> dict[str, int]:
     conn = schema.ensure_schema()
     try:

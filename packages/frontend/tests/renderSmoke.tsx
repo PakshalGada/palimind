@@ -23,6 +23,8 @@ import MessageActions from '../src/components/MessageActions';
 import AgentIndexV2 from '../src/features/agents/v2/AgentIndexV2';
 import ReviewCard from '../src/features/agents/v2/components/ReviewCard';
 import WorkSurfaceV2 from '../src/features/agents/v2/work/WorkSurfaceV2';
+import AgentSettingsV2 from '../src/features/agents/v2/settings/AgentSettingsV2';
+import type { AgentSettingsV2 as AgentSettingsFixture } from '../src/features/agents/v2/types';
 
 const now = 1_000_000;
 
@@ -514,7 +516,9 @@ const agentApprovalHtml = renderToStaticMarkup(
 check('agents v2 approval card', agentApprovalHtml, [
   'Approve: Run `echo hi`',
   'Allow once',
+  'Allow for task',
   'Always allow',
+  'Edit',
   'Block',
   'shell',
   'exec_local',
@@ -582,6 +586,82 @@ check('agents v2 work surface', workHtml, [
   'Calendar',
   'Timeline',
   'New work',
+]);
+
+const settingsFixture = {
+  agent: {
+    id: 'ag_1',
+    name: 'research',
+    display_name: 'Research',
+    role: 'Research analyst',
+    description: '',
+    avatar: { type: 'bot' },
+    status: 'idle',
+    charter: { instructions: 'Be brief', personality: '', success_criteria: '' },
+    model: { provider: 'ollama', model: 'qwen', effort: 'auto' },
+    capabilities: {
+      tool_packs: ['research'],
+      tools: [],
+      skills: [],
+      mcp_servers: [],
+      knowledge_scope: {},
+      desk_profile: 'shared',
+    },
+    policy: {
+      autonomy: 'ask',
+      rules: [],
+      budgets: {},
+      quiet_hours: {},
+      max_concurrent: 1,
+    },
+    workspace: { dir: '', project_id: '' },
+    memory_scope: 'agent',
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    archived_at: null,
+    schema_version: 1,
+  },
+  readiness: { ready: true, issues: [], warnings: [] },
+  policy: {
+    agent_id: 'ag_1',
+    autonomy: 'ask',
+    matrix: [
+      { action_class: 'exec_local', decision: 'ask', default: 'ask', scope: 'agent' },
+      { action_class: 'read_local', decision: 'allow', default: 'allow', scope: 'agent' },
+    ],
+    rules: [],
+    budgets: {},
+    quiet_hours: {},
+    max_concurrent: 1,
+    audit: [],
+    audit_counts: {},
+  },
+  usage: {
+    agent_id: 'ag_1',
+    period: 'today',
+    usage: { runs: 0, completed: 0, tokens: 0, cost: 0, minutes: 0 },
+    budgets: {},
+    state: { decision: 'allow', reason: '', ratio: 0, ask_at: 0.8 },
+  },
+  capabilities: { tools: [] },
+} as unknown as AgentSettingsFixture;
+
+const settingsHtml = renderToStaticMarkup(
+  React.createElement(AgentSettingsV2, {
+    agentId: 'ag_1',
+    settings: settingsFixture,
+    loading: false,
+  }),
+);
+check('agents v2 settings', settingsHtml, [
+  'Charter',
+  'Model',
+  'Capabilities',
+  'Autonomy',
+  'Policy matrix',
+  'Workspace',
+  'Danger zone',
+  'Save changes',
 ]);
 
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures})`);

@@ -160,7 +160,7 @@ export interface AgentsRouteV2 {
   tab: AgentTabV2;
 }
 
-export type AgentTabV2 = 'home' | 'chat' | 'work';
+export type AgentTabV2 = 'home' | 'chat' | 'work' | 'settings';
 
 export interface GoalV2 {
   id: string;
@@ -231,6 +231,56 @@ export interface GoalsResponseV2 {
 }
 
 export type ComposerModeV2 = 'message' | 'task' | 'goal';
+
+export type PolicyDecisionV2 = 'allow' | 'ask' | 'block';
+
+export interface PolicyMatrixRowV2 {
+  action_class: string;
+  decision: PolicyDecisionV2;
+  default: PolicyDecisionV2;
+  scope: string;
+}
+
+export interface UsageSummaryV2 {
+  agent_id: string;
+  period: string;
+  usage: { runs: number; completed: number; tokens: number; cost: number; minutes: number };
+  budgets: Record<string, number>;
+  state: { decision: string; reason: string; ratio: number; ask_at: number };
+}
+
+export interface AuditEntryV2 {
+  id: string;
+  agent_id: string;
+  run_id: string;
+  task_id: string;
+  tool: string;
+  args_digest: string;
+  action_class: string;
+  decision: string;
+  scope: string;
+  user_decision: string;
+  reason: string;
+  created_at: string;
+}
+
+export interface AgentSettingsV2 {
+  agent: AgentV2;
+  readiness: ReadinessV2;
+  policy: {
+    agent_id: string;
+    autonomy: string;
+    matrix: PolicyMatrixRowV2[];
+    rules: Record<string, unknown>[];
+    budgets: Record<string, number>;
+    quiet_hours: Record<string, unknown>;
+    max_concurrent: number;
+    audit: AuditEntryV2[];
+    audit_counts: Record<string, number>;
+  };
+  usage: UsageSummaryV2;
+  capabilities: { tools: { name: string; description: string; action_classes?: string[] }[] };
+}
 
 export interface AgentsRouteV2 {
   view: 'index' | 'agent' | 'work';

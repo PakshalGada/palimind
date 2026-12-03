@@ -108,6 +108,7 @@ class ReviewDecisionIn(BaseModel):
     scope: str = "once"
     decision: str = ""
     preference: str = ""
+    args: dict[str, Any] | None = None
 
 
 class ReviewAnswerIn(BaseModel):
@@ -162,6 +163,23 @@ class TaskUpdateIn(BaseModel):
 
 class ReassignIn(BaseModel):
     agent_id: str
+
+
+class PolicyUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    autonomy: str | None = None
+    budgets: dict[str, Any] | None = None
+    quiet_hours: dict[str, Any] | None = None
+    max_concurrent: int | None = None
+    matrix: list[dict[str, Any]] | None = None
+
+
+class PolicyRuleIn(BaseModel):
+    action_class: str
+    decision: str
+    resource_pattern: str = ""
+    scope: str = "agent"
+    conditions: dict[str, Any] = Field(default_factory=dict)
 
 
 def dump(model: BaseModel) -> dict[str, Any]:

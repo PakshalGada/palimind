@@ -286,6 +286,107 @@ def test_goal_lifecycle_routes(client) -> None:
     assert client.delete(f"/api/v2/goals/{goal_id}").json()["deleted"] is True
 
 
+def test_policy_settings_usage_and_audit_routes(client) -> None:
+    from palimind.agent_os.domain.policy import evaluate_action
+    from palimind.agent_os.services import policy as policy_service
+    from palimind.agent_os.services.agents import get_agent
+
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+
+    settings = client.get(f"/api/v2/agents/{agent_id}/settings")
+    assert settings.status_code == 200
+    assert settings.json()["policy"]["matrix"]
+    assert settings.json()["usage"]["period"] == "today"
+
+    updated = client.patch(
+        f"/api/v2/agents/{agent_id}/policy",
+        json={
+            "autonomy": "act",
+            "budgets": {"cost": 1.5, "runs_per_day": 10},
+            "matrix": [
+                {"action_class": "exec_local", "decision": "block"},
+                {"action_class": "write_local", "decision": "allow"},
+            ],
+        },
+    )
+    assert updated.status_code == 200
+    matrix = {row["action_class"]: row["decision"] for row in updated.json()["matrix"]}
+    assert matrix["exec_local"] == "block"
+    assert matrix["write_local"] == "allow"
+    assert updated.json()["budgets"]["cost"] == 1.5
+
+    rule = client.post(
+        f"/api/v2/agents/{agent_id}/policy/rules",
+        json={"action_class": "network_read", "decision": "block", "scope": "agent"},
+    )
+    assert rule.status_code == 201
+    assert client.get(f"/api/v2/agents/{agent_id}/policy/rules").json()["rules"]
+
+    agent = get_agent(agent_id)
+    decision = evaluate_action(
+        permissions=("shell",),
+        requires_approval=False,
+        rules=policy_service.rules_for_agent(agent),
+        autonomy="ask",
+        tool_name="shell",
+        args={"command": "ls"},
+    )
+    policy_service.audit_decision(
+        agent,
+        run_id="run_1",
+        task_id="",
+        tool="shell",
+        arguments={"command": "ls"},
+        decision=decision,
+        user_decision="blocked",
+    )
+    audit = client.get(f"/api/v2/agents/{agent_id}/audit")
+    assert audit.status_code == 200
+    assert audit.json()["audit"][0]["tool"] == "shell"
+    assert client.get(f"/api/v2/agents/{agent_id}/usage").json()["budgets"]["cost"] == 1.5
+
+
+def test_review_approval_accepts_edited_args(client) -> None:
+    from palimind.agent_os.engine.tools import evaluate
+    from palimind.agent_os.services import reviews as review_service
+    from palimind.agent_os.services.agents import get_agent
+    from palimind.agent_os.store import runs as run_store
+    from palimind.agent_os.store import threads as thread_store
+    from palimind.agents.tools.base import Tool
+
+    class ShellTool(Tool):
+        name = "shell"
+        description = "Run"
+        permissions = ("shell",)
+        timeout_s = 5
+
+        async def run(self, ctx, command: str = ""):
+            from palimind.agents.tools.base import ToolResult
+
+            return ToolResult(ok=True, output=command)
+
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+    agent = get_agent(agent_id)
+    thread = thread_store.create_thread(agent_id)
+    run = run_store.create_run(agent_id, thread_id=thread.id, input="x")
+    review = review_service.create_approval(
+        agent,
+        run,
+        thread,
+        tool="shell",
+        arguments={"command": "echo old"},
+        decision=evaluate(agent, ShellTool(), {"command": "echo old"}),
+    )
+    approved = client.post(
+        f"/api/v2/reviews/{review.id}/approve",
+        json={"scope": "task", "args": {"command": "echo new"}},
+    )
+    assert approved.status_code == 200
+    body = approved.json()["review"]
+    assert body["decision"] == "allow:task"
+    assert body["evidence"]["edited_args"]["command"] == "echo new"
+
+
 def test_sse_feed_replays_after_last_event_id(client) -> None:
     first = events.publish_sync("agent.created", {"agent_id": "one"})
     second = events.publish_sync("agent.updated", {"agent_id": "two"})

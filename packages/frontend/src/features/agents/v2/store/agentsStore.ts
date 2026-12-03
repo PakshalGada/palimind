@@ -4,6 +4,7 @@ import { connectAgentEvents, disconnectAgentEvents } from './events';
 import type {
   AgentEventV2,
   AgentHomeV2,
+  AgentSettingsV2,
   AgentStatusV2,
   AgentSummaryV2,
   AgentTabV2,
@@ -14,6 +15,7 @@ import type {
   LiveStepV2,
   MessageV2,
   NewAgentPayloadV2,
+  PolicyMatrixRowV2,
   ReviewV2,
   TaskV2,
   ThreadV2,
@@ -47,6 +49,9 @@ export interface AgentsV2Snapshot {
   workCursor: string;
   selectedTaskId: string | null;
   taskBusy: Record<string, boolean>;
+  settings: Record<string, AgentSettingsV2>;
+  settingsLoading: Record<string, boolean>;
+  savingSettings: boolean;
 }
 
 function currentRoute(): AgentsRouteV2 {
@@ -60,7 +65,14 @@ function currentRoute(): AgentsRouteV2 {
     return {
       view: 'agent',
       agentId: parts[2],
-      tab: parts[3] === 'chat' ? 'chat' : parts[3] === 'work' ? 'work' : 'home',
+      tab:
+        parts[3] === 'chat'
+          ? 'chat'
+          : parts[3] === 'work'
+            ? 'work'
+            : parts[3] === 'settings'
+              ? 'settings'
+              : 'home',
     };
   }
   return { view: 'index', agentId: null, tab: 'home' };
@@ -94,6 +106,9 @@ const INITIAL: AgentsV2Snapshot = {
   workCursor: '',
   selectedTaskId: null,
   taskBusy: {},
+  settings: {},
+  settingsLoading: {},
+  savingSettings: false,
 };
 
 let snapshot: AgentsV2Snapshot = INITIAL;
@@ -199,10 +214,58 @@ export async function refreshAgentHome(agentId: string): Promise<void> {
   }
 }
 
+export async function refreshSettings(agentId: string): Promise<void> {
+  if (snapshot.settingsLoading[agentId]) return;
+  emit({ settingsLoading: { ...snapshot.settingsLoading, [agentId]: true } });
+  try {
+    const settings = await agentsV2Api.settings(agentId);
+    emit({
+      settings: { ...snapshot.settings, [agentId]: settings },
+      settingsLoading: { ...snapshot.settingsLoading, [agentId]: false },
+    });
+  } catch (reason) {
+    emit({
+      settingsLoading: { ...snapshot.settingsLoading, [agentId]: false },
+      error: errorText(reason),
+    });
+  }
+}
+
+export async function saveAgentSettings(
+  agentId: string,
+  changes: Record<string, unknown>,
+  policy?: {
+    autonomy?: string;
+    budgets?: Record<string, number>;
+    max_concurrent?: number;
+    matrix?: PolicyMatrixRowV2[];
+  },
+): Promise<boolean> {
+  emit({ savingSettings: true, error: null });
+  try {
+    await agentsV2Api.updateAgent(agentId, changes);
+    if (policy) await agentsV2Api.updatePolicy(agentId, policy);
+    await refreshAgents();
+    await refreshSettings(agentId);
+    await refreshAgentHome(agentId);
+    emit({ savingSettings: false });
+    return true;
+  } catch (reason) {
+    emit({ savingSettings: false, error: errorText(reason) });
+    return false;
+  }
+}
+
 export async function decideReview(
   reviewId: string,
   action: 'approve' | 'block' | 'answer' | 'changes',
-  options: { scope?: string; answer?: string; decision?: string; preference?: string } = {},
+  options: {
+    scope?: string;
+    answer?: string;
+    decision?: string;
+    preference?: string;
+    args?: Record<string, unknown>;
+  } = {},
 ): Promise<void> {
   if (snapshot.reviewBusy[reviewId]) return;
   emit({ reviewBusy: { ...snapshot.reviewBusy, [reviewId]: true } });
@@ -212,6 +275,7 @@ export async function decideReview(
         reviewId,
         options.scope || 'once',
         options.preference || '',
+        options.args,
       );
     } else if (action === 'block') {
       await agentsV2Api.blockReview(reviewId, options.decision || '');
@@ -473,6 +537,7 @@ export function navigate(route: AgentsRouteV2): void {
       hash = `#agents/agent/${route.agentId}`;
       if (route.tab === 'chat') hash += '/chat';
       else if (route.tab === 'work') hash += '/work';
+      else if (route.tab === 'settings') hash += '/settings';
     }
     if (window.location.hash !== hash) window.location.hash = hash;
   }
@@ -485,12 +550,14 @@ export async function selectAgent(agentId: string, tab: AgentTabV2 = 'home'): Pr
   }
   if (tab === 'home') void refreshAgentHome(agentId);
   if (tab === 'work') void refreshWork(agentId);
+  if (tab === 'settings') void refreshSettings(agentId);
 }
 
 export function setAgentTab(agentId: string, tab: AgentTabV2): void {
   navigate({ view: 'agent', agentId, tab });
   if (tab === 'home') void refreshAgentHome(agentId);
   if (tab === 'work') void refreshWork(agentId);
+  if (tab === 'settings') void refreshSettings(agentId);
 }
 
 export function openWork(agentId = ''): void {

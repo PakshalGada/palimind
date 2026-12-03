@@ -29,7 +29,7 @@ export default function ReviewCard({
   review: ReviewV2;
   busy?: boolean;
   compact?: boolean;
-  onApprove: (scope: string, preference?: string) => void;
+  onApprove: (scope: string, preference?: string, args?: Record<string, unknown>) => void;
   onBlock: () => void;
   onAnswer: (answer: string) => void;
   onChanges?: (decision: string) => void;
@@ -39,6 +39,9 @@ export default function ReviewCard({
   const [preference, setPreference] = useState('');
   const [changes, setChanges] = useState('');
   const [showChanges, setShowChanges] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [argsText, setArgsText] = useState('');
+  const [argError, setArgError] = useState('');
   const summary = String(review.evidence.summary || review.summary || '');
   const options = Array.isArray(review.evidence.options)
     ? review.evidence.options.map(String)
@@ -174,22 +177,76 @@ export default function ReviewCard({
             <span>{review.evidence.action_class || 'action'}</span>
             {review.evidence.resource && <span>{String(review.evidence.resource)}</span>}
           </div>
-          <div className="a2-review__actions">
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={busy}
-              onClick={() => onApprove('once')}
-            >
-              Allow once
-            </Button>
-            <Button size="sm" disabled={busy} onClick={() => onApprove('agent')}>
-              Always allow
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={onBlock}>
-              Block
-            </Button>
-          </div>
+          {editOpen ? (
+            <div className="a2-review__changes">
+              <textarea
+                className="ui-textarea"
+                value={argsText}
+                onChange={(event) => {
+                  setArgsText(event.target.value);
+                  setArgError('');
+                }}
+                rows={4}
+                aria-label="Edit action arguments"
+                disabled={busy}
+              />
+              {argError && <span className="a2-review__error">{argError}</span>}
+              <div className="a2-review__actions">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => {
+                    try {
+                      const parsed = JSON.parse(argsText || '{}');
+                      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                        throw new Error('Arguments must be a JSON object.');
+                      }
+                      onApprove('once', undefined, parsed as Record<string, unknown>);
+                    } catch (error) {
+                      setArgError(error instanceof Error ? error.message : 'Invalid JSON');
+                    }
+                  }}
+                >
+                  Approve edited
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setEditOpen(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="a2-review__actions">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                onClick={() => onApprove('once')}
+              >
+                Allow once
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => onApprove('task')}>
+                Allow for task
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => onApprove('agent')}>
+                Always allow
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setArgsText(JSON.stringify(review.evidence.args || {}, null, 2));
+                  setEditOpen(true);
+                }}
+              >
+                Edit
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={onBlock}>
+                Block
+              </Button>
+            </div>
+          )}
         </>
       )}
 
