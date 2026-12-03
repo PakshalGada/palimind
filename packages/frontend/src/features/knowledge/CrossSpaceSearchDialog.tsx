@@ -59,6 +59,15 @@ export default function CrossSpaceSearchDialog({ open, onClose }: Props) {
       }
       window.dispatchEvent(new CustomEvent('palimind:spaces-changed'));
       window.dispatchEvent(new CustomEvent('palimind:field-added'));
+      window.dispatchEvent(
+        new CustomEvent('palimind:open-knowledge-source', {
+          detail: {
+            spaceId: hit.space_id,
+            path: hit.file_path,
+            query: hit.content.slice(0, 160),
+          },
+        }),
+      );
       onClose();
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Could not open the space.', { tone: 'error' });

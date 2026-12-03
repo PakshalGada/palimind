@@ -217,6 +217,37 @@
   background: var(--surface-2);
   color: var(--ink);
 }
+.command-bar__agent-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+  white-space: nowrap;
+}
+.command-bar__agent-model em {
+  font-style: normal;
+  color: var(--ink-secondary);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 1100px) {
+  .command-bar__agent-model {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .command-bar__right button[aria-label="Agent files"],
+  .command-bar__right button[aria-label="Agent profile"] {
+    display: none;
+  }
+}
 .command-bar__icon.is-on {
   background: var(--surface-2);
   border-color: var(--line);

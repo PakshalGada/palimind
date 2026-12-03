@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   BookOpen,
   Download,
   FolderPlus,
@@ -9,66 +10,107 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
 } from 'lucide-react';
 import ChatArea from '../../components/ChatArea';
 import SurfaceHeader from '../../components/layout/SurfaceHeader';
 import { useApp } from '../../AppContext';
 import { api } from '../../api';
-import { runCommand } from '../../commands/registry';
-import { EmptyState, Popover } from '../../ui/primitives';
+import { EmptyState, Popover, SkeletonList } from '../../ui/primitives';
 import { AppIcon } from '../../ui/AppIcon';
-import type { KnowledgeSpace } from '../../types';
+import type { KnowledgeSpace, Project } from '../../types';
+import {
+  knowledgeScopeForProject,
+  knowledgeScopeForSpace,
+  knowledgeTabKeyFor,
+  type KnowledgeSurfaceScope,
+} from '../../lib/knowledgeScope';
 import CreateSpaceDialog from './CreateSpaceDialog';
 import CrossSpaceSearchDialog from './CrossSpaceSearchDialog';
 import SourcesPanel from './SourcesPanel';
+import FilesPanel from './FilesPanel';
+import InsightsPanel from './InsightsPanel';
+import SpaceSettingsDialog from './SpaceSettingsDialog';
+import { useDocumentIndex } from './useDocumentIndex';
 import '../view.css';
 import './KnowledgeView.css';
 
-type Tab = 'chat' | 'sources' | 'graph';
+type Tab = 'ask' | 'files' | 'sources' | 'insights';
+
+const TABS: { id: Tab; label: string; icon: typeof BookOpen }[] = [
+  { id: 'ask', label: 'Ask', icon: BookOpen },
+  { id: 'files', label: 'Files', icon: Archive },
+  { id: 'sources', label: 'Sources', icon: Globe },
+  { id: 'insights', label: 'Insights', icon: Network },
+];
 
 function leaf(path: string): string {
   const parts = path.split(/[\\/]+/).filter(Boolean);
   return parts[parts.length - 1] || path;
 }
 
+function readStoredTab(scopeKey: string, isProject: boolean): Tab {
+  if (typeof window === 'undefined') return 'ask';
+  try {
+    const stored = localStorage.getItem(knowledgeTabKeyFor(scopeKey)) as Tab | null;
+    const allowed: Tab[] = isProject ? ['ask', 'files', 'insights'] : ['ask', 'files', 'sources', 'insights'];
+    return stored && allowed.includes(stored) ? stored : 'ask';
+  } catch {
+    return 'ask';
+  }
+}
+
 export default function KnowledgeView() {
-  const { activeField, isIndexing, indexingStatus, addToast } = useApp();
+  const {
+    activeField,
+    activeProjectId,
+    isIndexing,
+    addToast,
+    setActiveProjectId,
+  } = useApp();
   const [spaces, setSpaces] = useState<KnowledgeSpace[]>([]);
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('chat');
+  const [spacesLoading, setSpacesLoading] = useState(true);
+  const [spacesError, setSpacesError] = useState<string | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [projectLoading, setProjectLoading] = useState(false);
+  const [tab, setTab] = useState<Tab>('ask');
   const [createOpen, setCreateOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [createMode, setCreateMode] = useState<'create' | 'link'>('create');
   const [sourceCount, setSourceCount] = useState(0);
-  const [graphStats, setGraphStats] = useState<{
-    nodes: number;
-    edges: number;
-    typed?: Record<string, number>;
-  } | null>(null);
-  const [sinceYear, setSinceYear] = useState('');
-  const [untilYear, setUntilYear] = useState('');
-  const [signals, setSignals] = useState<{
-    aliases: { canonical: string; labels: string[]; mentions: number }[];
-    contradictions: {
-      entity: string;
-      reason: string;
-      a: { title: string; file_path: string; url: string; quote: string };
-      b: { title: string; file_path: string; url: string; quote: string };
-    }[];
-    agreements: {
-      entity: string;
-      a: { title: string; file_path: string; url: string; quote: string };
-      b: { title: string; file_path: string; url: string; quote: string };
-    }[];
-  } | null>(null);
+  const [pendingSourceId, setPendingSourceId] = useState<string | null>(null);
+  const [pendingFilePath, setPendingFilePath] = useState<string | null>(null);
+  const [pendingAdd, setPendingAdd] = useState(false);
+
+  const activeSpace = useMemo(() => {
+    return (
+      spaces.find((space) => space.id === activeSpaceId) ||
+      spaces.find((space) => space.root === activeField) ||
+      null
+    );
+  }, [spaces, activeSpaceId, activeField]);
+
+  const scope = useMemo<KnowledgeSurfaceScope | null>(() => {
+    if (activeProjectId) return knowledgeScopeForProject(project);
+    return knowledgeScopeForSpace(activeSpace);
+  }, [activeProjectId, project, activeSpace]);
+
+  const index = useDocumentIndex(scope);
+  const scopeKey = scope?.scope ?? '';
 
   const fetchSpaces = useCallback(async () => {
+    setSpacesLoading(true);
+    setSpacesError(null);
     try {
       const data = await api.spaces.list();
       setSpaces(data.spaces || []);
       setActiveSpaceId(data.active_space_id || null);
-    } catch {
-      // The legacy /fields endpoint still drives the rest of the app.
+    } catch (e) {
+      setSpacesError(e instanceof Error ? e.message : 'Could not load knowledge spaces.');
+    } finally {
+      setSpacesLoading(false);
     }
   }, []);
 
@@ -83,45 +125,124 @@ export default function KnowledgeView() {
     };
   }, [fetchSpaces]);
 
-  const activeSpace = useMemo(() => {
-    return (
-      spaces.find((space) => space.id === activeSpaceId) ||
-      spaces.find((space) => space.root === activeField) ||
-      null
-    );
-  }, [spaces, activeSpaceId, activeField]);
-
   useEffect(() => {
-    if (tab !== 'graph' || !activeSpace) return;
+    if (!activeProjectId) {
+      setProject(null);
+      return;
+    }
     let cancelled = false;
+    setProjectLoading(true);
     void (async () => {
       try {
-        const [data, signalData] = await Promise.all([
-          api.graph.get({
-            sinceYear: sinceYear ? Number(sinceYear) : undefined,
-            untilYear: untilYear ? Number(untilYear) : undefined,
-          }),
-          api.spaces.signals(activeSpace.id),
-        ]);
-        if (!cancelled) {
-          setGraphStats({
-            nodes: data.nodes?.length ?? 0,
-            edges: data.edges?.length ?? 0,
-            typed: data.typed_relations,
-          });
-          if (!signalData.error) setSignals(signalData);
-        }
+        const data = await api.projects.get(activeProjectId);
+        if (!cancelled && !data.error && data.id) setProject(data);
       } catch {
-        if (!cancelled) setGraphStats(null);
+        if (!cancelled) setProject(null);
+      } finally {
+        if (!cancelled) setProjectLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [tab, activeSpace, sinceYear, untilYear]);
+  }, [activeProjectId]);
+
+  // Keep the Sources badge honest without requiring the tab to mount.
+  const fetchSourceCount = useCallback(async () => {
+    if (!activeSpace) {
+      setSourceCount(0);
+      return;
+    }
+    try {
+      const data = await api.spaces.sources.list(activeSpace.id, { limit: 1 });
+      if (!data.error) setSourceCount(data.total || 0);
+    } catch {
+      setSourceCount(0);
+    }
+  }, [activeSpace]);
+
+  useEffect(() => {
+    void fetchSourceCount();
+    const handler = () => void fetchSourceCount();
+    window.addEventListener('palimind:sources-changed', handler);
+    return () => window.removeEventListener('palimind:sources-changed', handler);
+  }, [fetchSourceCount]);
+
+  // Restore the last tab per scope, and never leave a hidden tab selected when
+  // switching from a space into a project.
+  useEffect(() => {
+    setTab(readStoredTab(scopeKey, Boolean(activeProjectId)));
+    setPendingSourceId(null);
+    setPendingFilePath(null);
+  }, [scopeKey, activeProjectId]);
+
+  useEffect(() => {
+    if (!scopeKey) return;
+    try {
+      localStorage.setItem(knowledgeTabKeyFor(scopeKey), tab);
+    } catch {
+      // storage unavailable
+    }
+  }, [scopeKey, tab]);
+
+  useEffect(() => {
+    const tabHandler = (event: Event) => {
+      const detail = (event as CustomEvent<{ tab?: Tab }>).detail;
+      if (!detail?.tab) return;
+      if (detail.tab === 'sources' && activeProjectId) return;
+      setTab(detail.tab);
+    };
+    const addHandler = () => {
+      if (activeProjectId) return;
+      setPendingAdd(true);
+      setTab('sources');
+    };
+    window.addEventListener('palimind:open-knowledge-tab', tabHandler);
+    window.addEventListener('palimind:add-source', addHandler);
+    return () => {
+      window.removeEventListener('palimind:open-knowledge-tab', tabHandler);
+      window.removeEventListener('palimind:add-source', addHandler);
+    };
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        sourceId?: string;
+        path?: string;
+        spaceId?: string;
+        scope?: string;
+      }>).detail;
+      if (!detail) return;
+      if (detail.spaceId && activeSpace && detail.spaceId !== activeSpace.id) {
+        const target = spaces.find((space) => space.id === detail.spaceId);
+        if (target) {
+          if (activeProjectId) setActiveProjectId(null);
+          void api.spaces.activate(target.id).then(() => {
+            setActiveSpaceId(target.id);
+            window.dispatchEvent(new CustomEvent('palimind:spaces-changed'));
+          });
+        }
+      }
+      if (detail.sourceId) {
+        setPendingSourceId(detail.sourceId);
+        setTab('sources');
+      } else if (detail.path) {
+        setPendingFilePath(detail.path);
+        setTab('files');
+      }
+    };
+    window.addEventListener('palimind:open-source', handler);
+    window.addEventListener('palimind:open-knowledge-source', handler);
+    return () => {
+      window.removeEventListener('palimind:open-source', handler);
+      window.removeEventListener('palimind:open-knowledge-source', handler);
+    };
+  }, [activeSpace, spaces, activeProjectId, setActiveProjectId]);
 
   const activate = async (space: KnowledgeSpace) => {
     try {
+      if (activeProjectId) setActiveProjectId(null);
       const data = await api.spaces.activate(space.id);
       if (data.error) {
         addToast(data.error, { tone: 'error' });
@@ -141,50 +262,107 @@ export default function KnowledgeView() {
   };
 
   const sync = async () => {
+    const result = await index.sync();
+    if (result.error || !result.run) {
+      addToast(result.error || 'Could not start a sync.', { tone: 'error' });
+      return;
+    }
+    addToast('Sync started', { tone: 'success' });
+  };
+
+  const renameSpace = async () => {
+    if (!activeSpace) return;
+    const name = window.prompt('Rename knowledge space', activeSpace.name);
+    if (!name || name.trim() === activeSpace.name) return;
     try {
-      const data = await api.sync();
-      if (data.status === 'success') {
-        addToast(`Synced: ${data.indexed_files} added, ${data.deleted_files} removed`, {
-          tone: 'success',
-        });
-        window.dispatchEvent(new CustomEvent('palimind:sources-changed'));
-      } else {
-        addToast(`Sync error: ${data.error}`, { tone: 'error' });
+      const data = await api.spaces.update(activeSpace.id, { name: name.trim() });
+      if (data.error) {
+        addToast(data.error, { tone: 'error' });
+        return;
       }
+      addToast('Space renamed', { tone: 'success' });
+      await fetchSpaces();
     } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Sync failed.', { tone: 'error' });
+      addToast(e instanceof Error ? e.message : 'Could not rename the space.', { tone: 'error' });
     }
   };
+
+  const healthLabel = index.stats?.stale
+    ? 'Rebuild needed'
+    : index.stats?.failed
+      ? `${index.stats.failed} failed`
+      : index.stats
+        ? 'Ready'
+        : null;
+
+  const meta = scope ? (
+    <>
+      {index.loading && !index.stats ? (
+        'Reading index…'
+      ) : (
+        <>
+          {index.stats ? `${index.stats.files} files` : '—'}
+          {scope.isProject ? '' : ` · ${sourceCount} sources`}
+          {index.stats?.last_indexed ? ` · synced ${relativeLabel(index.stats.last_indexed)}` : ''}
+        </>
+      )}
+      {healthLabel ? (
+        <span className={`knowledge-pill knowledge-pill--${index.stats?.stale || index.stats?.failed ? 'warn' : 'ok'}`}>
+          {healthLabel}
+        </span>
+      ) : null}
+      {scope.root ? <span className="knowledge-scope-path">{leaf(scope.root)}</span> : null}
+    </>
+  ) : null;
 
   return (
     <div className="view-frame">
       <SurfaceHeader
-        title={activeSpace?.name || (activeField ? leaf(activeField) : 'Knowledge')}
-        meta={
-          activeSpace
-            ? isIndexing
-              ? indexingStatus || 'Indexing documents…'
-              : `${activeSpace.kind === 'managed' ? 'New folder' : 'Linked folder'} · ${activeSpace.root}`
-            : undefined
-        }
+        title={scope?.name || (activeField ? leaf(activeField) : 'Knowledge')}
+        meta={meta}
         actions={
-          activeSpace ? (
+          scope ? (
             <>
-              <button
-                type="button"
-                className="ui-btn ui-btn--sm"
-                onClick={() => {
-                  setTab('sources');
-                  window.dispatchEvent(new CustomEvent('palimind:add-source'));
-                }}
-              >
-                <Globe size={13} /> Add source
-              </button>
-              <button
-                type="button"
-                className="ui-btn ui-btn--sm"
-                onClick={() => setSearchOpen(true)}
-              >
+              {!scope.isProject && spaces.length > 1 ? (
+                <select
+                  className="ui-select knowledge-space-switch"
+                  aria-label="Switch knowledge space"
+                  value={activeSpace?.id ?? ''}
+                  onChange={(e) => {
+                    const target = spaces.find((space) => space.id === e.target.value);
+                    if (target) void activate(target);
+                  }}
+                >
+                  {spaces.map((space) => (
+                    <option key={space.id} value={space.id}>
+                      {space.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              {scope.isProject ? (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--sm"
+                  onClick={() => setActiveProjectId(null)}
+                  title="Leave the project and use a knowledge space"
+                >
+                  Spaces
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--sm"
+                  onClick={() => {
+                    setPendingSourceId(null);
+                    setPendingAdd(true);
+                    setTab('sources');
+                  }}
+                >
+                  <Globe size={13} /> Add source
+                </button>
+              )}
+              <button type="button" className="ui-btn ui-btn--sm" onClick={() => setSearchOpen(true)}>
                 <Search size={13} /> Search
               </button>
               <Popover
@@ -202,34 +380,74 @@ export default function KnowledgeView() {
               >
                 {(close) => (
                   <div className="knowledge-menu">
+                    {!scope.isProject ? (
+                      <>
+                        <button
+                          type="button"
+                          className="knowledge-menu__item"
+                          onClick={() => {
+                            close();
+                            openCreate('create');
+                          }}
+                        >
+                          <Plus size={14} /> New space
+                        </button>
+                        <button
+                          type="button"
+                          className="knowledge-menu__item"
+                          onClick={() => {
+                            close();
+                            void renameSpace();
+                          }}
+                        >
+                          <Settings size={14} /> Rename space
+                        </button>
+                        <button
+                          type="button"
+                          className="knowledge-menu__item"
+                          onClick={() => {
+                            close();
+                            setSettingsOpen(true);
+                          }}
+                        >
+                          <Settings size={14} /> Space settings
+                        </button>
+                      </>
+                    ) : null}
                     <button
                       type="button"
                       className="knowledge-menu__item"
                       onClick={() => {
                         close();
-                        openCreate('create');
-                      }}
-                    >
-                      <Plus size={14} /> New space
-                    </button>
-                    <button
-                      type="button"
-                      className="knowledge-menu__item"
-                      onClick={() => {
-                        close();
-                        runCommand('nav.graph');
+                        window.dispatchEvent(
+                          new CustomEvent('palimind:open-graph', {
+                            detail: { scope: scope.scope },
+                          }),
+                        );
                       }}
                     >
                       <Network size={14} /> Graph
                     </button>
-                    <a
-                      className="knowledge-menu__item"
-                      href={`/api/spaces/${encodeURIComponent(activeSpace.id)}/export`}
-                      download
-                      onClick={close}
-                    >
-                      <Download size={14} /> Export
-                    </a>
+                    {!scope.isProject && activeSpace ? (
+                      <>
+                        <a
+                          className="knowledge-menu__item"
+                          href={`/api/spaces/${encodeURIComponent(activeSpace.id)}/export`}
+                          download
+                          onClick={close}
+                        >
+                          <Download size={14} /> Export vault
+                        </a>
+                        <a
+                          className="knowledge-menu__item"
+                          href={api.spaces.backupUrl(activeSpace.id)}
+                          download
+                          onClick={close}
+                        >
+                          <Archive size={14} /> Download backup
+                        </a>
+                      </>
+                    ) : null}
                   </div>
                 )}
               </Popover>
@@ -237,159 +455,106 @@ export default function KnowledgeView() {
                 type="button"
                 className="ui-btn ui-btn--primary ui-btn--sm"
                 onClick={() => void sync()}
-                disabled={isIndexing}
+                disabled={index.syncing || isIndexing}
               >
-                <RefreshCw size={13} /> {isIndexing ? 'Indexing…' : 'Sync'}
+                <RefreshCw size={13} className={index.syncing ? 'is-spinning' : undefined} />{' '}
+                {index.syncing ? 'Syncing…' : 'Sync'}
               </button>
             </>
           ) : undefined
         }
       />
 
-      {activeSpace ? (
+      {scope ? (
         <>
           <div className="knowledge-tabs" role="tablist" aria-label="Knowledge workspace">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'chat'}
-              className={`knowledge-tab${tab === 'chat' ? ' is-active' : ''}`}
-              onClick={() => setTab('chat')}
-            >
-              <BookOpen size={14} /> Chat
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'sources'}
-              className={`knowledge-tab${tab === 'sources' ? ' is-active' : ''}`}
-              onClick={() => setTab('sources')}
-            >
-              <Globe size={14} /> Sources
-              <span className="knowledge-tab__count">{sourceCount}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'graph'}
-              className={`knowledge-tab${tab === 'graph' ? ' is-active' : ''}`}
-              onClick={() => setTab('graph')}
-            >
-              <Network size={14} /> Graph
-            </button>
-
+            {TABS.filter((item) => !(scope.isProject && item.id === 'sources')).map((item) => {
+              const Icon = item.icon;
+              const count =
+                item.id === 'files'
+                  ? index.stats?.files
+                  : item.id === 'sources'
+                    ? sourceCount
+                    : undefined;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === item.id}
+                  className={`knowledge-tab${tab === item.id ? ' is-active' : ''}`}
+                  onClick={() => setTab(item.id)}
+                >
+                  <Icon size={14} /> {item.label}
+                  {count != null ? <span className="knowledge-tab__count">{count}</span> : null}
+                </button>
+              );
+            })}
           </div>
 
-          {tab === 'chat' ? (
+          {tab === 'ask' ? (
             <div className="view-frame__chat">
               <ChatArea />
             </div>
-          ) : tab === 'sources' ? (
-            <SourcesPanel spaceId={activeSpace.id} onCountChange={setSourceCount} />
+          ) : tab === 'files' ? (
+            <FilesPanel
+              scope={scope}
+              index={index}
+              openPath={pendingFilePath}
+              onOpenSource={(id) => {
+                setPendingSourceId(id);
+                setTab('sources');
+              }}
+            />
+          ) : tab === 'sources' && !scope.isProject ? (
+            <SourcesPanel
+              spaceId={scope.spaceId}
+              onCountChange={setSourceCount}
+              openSourceId={pendingSourceId}
+              onOpenSourceConsumed={() => setPendingSourceId(null)}
+              openAdd={pendingAdd}
+              onAddConsumed={() => setPendingAdd(false)}
+            />
           ) : (
-            <div className="knowledge-graph-tab">
-              <div className="knowledge-graph-tab__card">
-                <Network size={20} />
-                <h3>Knowledge graph</h3>
-                <p>
-                  {graphStats
-                    ? `${graphStats.nodes} nodes and ${graphStats.edges} relationships across this space.`
-                    : 'Build the graph from your indexed sources to explore entities and relationships.'}
-                </p>
-                {graphStats?.typed ? (
-                  <p className="knowledge-muted">
-                    {Object.entries(graphStats.typed)
-                      .slice(0, 6)
-                      .map(([relation, count]) => `${relation}: ${count}`)
-                      .join(' · ')}
-                  </p>
-                ) : null}
-                <div className="knowledge-graph-tab__timeline">
-                  <label>
-                    From
-                    <input
-                      className="ui-input"
-                      type="number"
-                      placeholder="year"
-                      value={sinceYear}
-                      onChange={(e) => setSinceYear(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    To
-                    <input
-                      className="ui-input"
-                      type="number"
-                      placeholder="year"
-                      value={untilYear}
-                      onChange={(e) => setUntilYear(e.target.value)}
-                    />
-                  </label>
-                </div>
-                {signals ? (
-                  <div className="knowledge-graph-signals">
-                    <p>
-                      {signals.aliases.length} alias group(s) ·{' '}
-                      {signals.contradictions.length} possible contradiction(s) ·{' '}
-                      {signals.agreements.length} agreement(s)
-                    </p>
-                    {signals.aliases.slice(0, 4).map((item) => (
-                      <p key={item.canonical} className="knowledge-muted">
-                        Alias: {item.labels.join(' / ')}
-                      </p>
-                    ))}
-                    {signals.contradictions.slice(0, 3).map((item, index) => (
-                      <p key={`${item.entity}-${index}`} className="knowledge-muted">
-                        {item.entity}: {item.a.file_path.split('/').pop()} vs{' '}
-                        {item.b.file_path.split('/').pop()} — {item.reason}
-                      </p>
-                    ))}
-                  </div>
-                ) : null}
-                <div className="knowledge-graph-tab__actions">
-                  <button
-                    type="button"
-                    className="ui-btn ui-btn--primary"
-                    onClick={() => runCommand('nav.graph')}
-                  >
-                    Open graph
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-btn"
-                    onClick={() => {
-                      void api.graph.rebuild().then(() => {
-                        addToast('Rebuilding the knowledge graph…', { tone: 'success' });
-                      });
-                    }}
-                  >
-                    Rebuild
-                  </button>
-                  <a
-                    className="ui-btn"
-                    href={`/api/spaces/${encodeURIComponent(activeSpace.id)}/graph/export?format=json`}
-                    download
-                  >
-                    Export JSON
-                  </a>
-                  <a
-                    className="ui-btn"
-                    href={`/api/spaces/${encodeURIComponent(activeSpace.id)}/graph/export?format=graphml`}
-                    download
-                  >
-                    GraphML
-                  </a>
-                </div>
-              </div>
-            </div>
+            <InsightsPanel
+              scope={scope}
+              index={index}
+              sourceCount={sourceCount}
+              onOpenSource={(id) => {
+                if (scope.isProject) return;
+                setPendingSourceId(id);
+                setTab('sources');
+              }}
+            />
           )}
         </>
+      ) : spacesLoading || projectLoading ? (
+        <div className="view-frame__body">
+          <SkeletonList rows={5} avatar={false} />
+        </div>
+      ) : spacesError ? (
+        <div className="view-frame__body">
+          <EmptyState
+            glyph={<AppIcon name="book" size={32} />}
+            title="Couldn't load knowledge"
+            description={spacesError}
+            action={
+              <button type="button" className="ui-btn" onClick={() => void fetchSpaces()}>
+                Retry
+              </button>
+            }
+          />
+        </div>
       ) : (
         <div className="view-frame__body">
           <EmptyState
             glyph={<AppIcon name="book" size={32} />}
-            title="Create your first knowledge space"
-            description="Create a space or connect a folder, then ask questions with citations."
+            title={spaces.length ? 'Choose a knowledge space' : 'Create your first knowledge space'}
+            description={
+              spaces.length
+                ? 'Pick a space from the sidebar, or create another one to keep a separate folder, sources and graph.'
+                : 'Create a space or connect a folder, then ask questions with citations.'
+            }
             action={
               <div className="knowledge-empty-actions">
                 <button
@@ -429,11 +594,35 @@ export default function KnowledgeView() {
         onClose={() => setCreateOpen(false)}
         onCreated={(space) => {
           setActiveSpaceId(space.id);
-          setTab('sources');
+          setTab('files');
           void fetchSpaces();
         }}
       />
       <CrossSpaceSearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
+      {activeSpace && !activeProjectId ? (
+        <SpaceSettingsDialog
+          open={settingsOpen}
+          spaceId={activeSpace.id}
+          onClose={() => setSettingsOpen(false)}
+          onChanged={() => {
+            void fetchSourceCount();
+            void index.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
+}
+
+function relativeLabel(value: number): string {
+  const ms = value < 1e12 ? value * 1000 : value;
+  const diff = Date.now() - ms;
+  if (diff < 45_000) return 'just now';
+  const minutes = Math.round(diff / 60_000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }

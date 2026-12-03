@@ -30,6 +30,8 @@ class Source:
     snippet: str = ""
     content: str = ""
     score: float = 0.0
+    # Saved-source id when the indexed file came from a source row.
+    source_id: str = ""
 
     @property
     def id(self) -> str:

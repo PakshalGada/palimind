@@ -12,6 +12,16 @@ from palimind.memory.session_store import (
     background_update_memory,
 )
 
+def _user_extra(attachments: list[dict] | None, reply_to: int | None) -> dict | None:
+    """Metadata stored on the user turn: attachments and reply quotes."""
+    extra: dict = {}
+    if attachments:
+        extra["attachments"] = attachments
+    if reply_to:
+        extra["reply_to"] = int(reply_to)
+    return extra or None
+
+
 _LLM_SYSTEM_PROMPT = """You are a helpful, knowledgeable AI assistant. Answer the user's questions clearly, accurately, and freshly using your general knowledge.
 
 You do NOT have access to the user's documents, the internet, or any tools. Answer based entirely on your training.
@@ -98,6 +108,8 @@ async def llm_mode_stream(
     attachment_context: str = "",
     display_text: str | None = None,
     attachments: list[dict] | None = None,
+    save_user: bool = True,
+    reply_to: int | None = None,
 ) -> StreamingResponse:
     """PLAIN LLM MODE: Chat directly with the LLM using general knowledge.
     No document context, no code execution, no tools. Live web search is
@@ -115,14 +127,14 @@ async def llm_mode_stream(
         from palimind.generative.responder import aiter_stream, generate_response_stream
         from palimind.memory.hierarchical import format_hierarchical_memory_context
 
-        if active_sess_id:
+        if active_sess_id and save_user:
             await asyncio.to_thread(
                 append_message_to_session,
                 active_field,
                 active_sess_id,
                 "user",
                 visible_query,
-                extra={"attachments": attachments} if attachments else None,
+                extra=_user_extra(attachments, reply_to),
             )
 
         web_enabled = _truthy(web_search) and _web_worth_searching(visible_query)
@@ -473,6 +485,8 @@ async def moe_mode_stream(
     attachments: list[dict] | None = None,
     attachment_context: str = "",
     image_paths: list[str] | None = None,
+    save_user: bool = True,
+    reply_to: int | None = None,
 ) -> StreamingResponse:
     """MOE MODE: Uses an orchestrator LLM to create a plan, dispatches to 4 smaller
     agent LLMs that run in parallel with tool access, then synthesizes the results."""
@@ -482,14 +496,14 @@ async def moe_mode_stream(
     async def moe_stream():
         from palimind.llm.mixture_of_expert import run_moe_pipeline
 
-        if active_sess_id:
+        if active_sess_id and save_user:
             await asyncio.to_thread(
                 append_message_to_session,
                 active_field,
                 active_sess_id,
                 "user",
                 visible_query,
-                extra={"attachments": attachments} if attachments else None,
+                extra=_user_extra(attachments, reply_to),
             )
 
         orch_model = orchestrator_model or chat_model
@@ -728,6 +742,8 @@ async def deep_research_mode_stream(
     display_text: str | None = None,
     attachments: list[dict] | None = None,
     save_space_root: Path | None = None,
+    save_user: bool = True,
+    reply_to: int | None = None,
 ) -> StreamingResponse:
     """DEEP RESEARCH MODE: Plans research sub-topics, dispatches parallel research
     agents with web access, then synthesizes a comprehensive research report."""
@@ -737,14 +753,14 @@ async def deep_research_mode_stream(
     async def deep_research_stream():
         from palimind.llm.deep_research import run_deep_research_pipeline
 
-        if active_sess_id:
+        if active_sess_id and save_user:
             await asyncio.to_thread(
                 append_message_to_session,
                 active_field,
                 active_sess_id,
                 "user",
                 visible_query,
-                extra={"attachments": attachments} if attachments else None,
+                extra=_user_extra(attachments, reply_to),
             )
 
         orch_model = orchestrator_model or chat_model

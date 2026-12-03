@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { api } from '../../api';
 import AgentAvatar from '../../components/AgentAvatar';
+import CronEditor from '../../components/CronEditor';
 import type { AgentDefinition, AgentListItem } from '../../types';
-import { Button, Field, Modal, SegmentedControl, TextArea, TextInput } from '../../ui/primitives';
+import { Button, Field, Modal, SegmentedControl, TextArea, TextInput, Toggle } from '../../ui/primitives';
 import AvatarCustomizer from './AvatarCustomizer';
 import ModelPicker from './ModelPicker';
 import { EMPTY_DEF } from './types';
 import { AGENT_TEMPLATES, PERSONALITY_PRESETS, composeSystemPrompt, uniqueHandle } from './options';
 
 const STEPS = [
-  { label: 'Identity', blurb: 'Who is this teammate?' },
-  { label: 'How it thinks', blurb: 'Pick a model and create it.' },
+  { label: 'Describe', blurb: 'Who is this teammate, and what should it do?' },
+  { label: 'Configure', blurb: 'Pick a model and an optional schedule.' },
+  { label: 'Review', blurb: 'Check the summary, then create it.' },
 ] as const;
 
 const DEFAULTS: Partial<AgentDefinition> = {
@@ -44,6 +46,8 @@ export default function AgentWizard({
   const [error, setError] = useState('');
   const [handleTouched, setHandleTouched] = useState(false);
   const [firstTask, setFirstTask] = useState('');
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [schedule, setSchedule] = useState('0 9 * * 1-5');
   const [readiness, setReadiness] = useState<{ local: boolean; opencode: boolean } | null>(null);
 
   useEffect(() => {
@@ -53,6 +57,8 @@ export default function AgentWizard({
     setError('');
     setHandleTouched(false);
     setFirstTask('');
+    setScheduleEnabled(false);
+    setSchedule('0 9 * * 1-5');
     api.agents
       .list()
       .then((data) => setAllAgents(data.agents || []))
@@ -130,6 +136,14 @@ export default function AgentWizard({
       setError(problem);
       return;
     }
+    if (scheduleEnabled && schedule.trim()) {
+      const check = await api.agents.validateCron(schedule.trim()).catch(() => ({ valid: false, error: 'Could not validate the schedule' }));
+      if (!check.valid) {
+        setError(check.error || 'That schedule is not valid.');
+        setStep(1);
+        return;
+      }
+    }
     setSaving(true);
     setError('');
     const payload: Partial<AgentDefinition> = {
@@ -157,6 +171,22 @@ export default function AgentWizard({
             localStorage.setItem(`palimind:agent-first-task:${result.id}`, firstTask.trim());
           } catch {
             // storage is optional
+          }
+        }
+        if (result.id && scheduleEnabled && schedule.trim()) {
+          try {
+            await api.routines.create({
+              name: `${displayName} schedule`,
+              target_type: 'agent',
+              target_id: result.id,
+              input: draft.goal || draft.success_criteria || 'Execute your scheduled task now.',
+              run_mode: 'scheduled',
+              schedule: schedule.trim(),
+              enabled: true,
+              tool_pack: 'auto',
+            });
+          } catch {
+            // The agent exists; a failed schedule can be added from its profile.
           }
         }
         onCreated(result.id);
@@ -191,11 +221,11 @@ export default function AgentWizard({
       </div>
       <div className="ax-wizard__actions">
         {step > 0 && (
-          <Button size="sm" onClick={() => setStep(0)}>
+          <Button size="sm" onClick={() => setStep((value) => Math.max(0, value - 1))}>
             <ChevronLeft size={13} /> Back
           </Button>
         )}
-        {step === 0 ? (
+        {step < STEPS.length - 1 ? (
           <Button
             variant="primary"
             size="sm"
@@ -204,7 +234,7 @@ export default function AgentWizard({
               if (problem) setError(problem);
               else {
                 setError('');
-                setStep(1);
+                setStep((value) => Math.min(STEPS.length - 1, value + 1));
               }
             }}
           >
@@ -307,24 +337,6 @@ export default function AgentWizard({
 
       {step === 1 && (
         <div className="ax-form">
-          <div className="ax-review__hero">
-            <AgentAvatar
-              config={draft.avatar_config}
-              type={draft.avatar_type === 'upload' ? 'upload' : 'bot'}
-              upload={draft.avatar_upload}
-              size={56}
-            />
-            <div className="ax-review__hero-body">
-              <div className="ax-review__name">{displayName}</div>
-              <div className="ax-review__title">
-                {draft.title || 'Agent'} · @{handle}
-              </div>
-              <div className="ax-review__desc">
-                Every tool is available. Risky actions still ask for approval.
-              </div>
-            </div>
-          </div>
-
           <div className="ax-form__grid">
             <Field label="Runs on" hint="Local is private and free. OpenCode uses your key.">
               <SegmentedControl<string>
@@ -360,6 +372,21 @@ export default function AgentWizard({
             </div>
           )}
 
+          <section className="ax-form__section">
+            <h4 className="ax-form__title">Schedule</h4>
+            <Toggle
+              title="Run on a routine"
+              description="Optional. You can add more routines from the agent profile later."
+              checked={scheduleEnabled}
+              onChange={setScheduleEnabled}
+            />
+            {scheduleEnabled && (
+              <Field label="Cron schedule" hint="Five fields: minute hour day month weekday.">
+                <CronEditor value={schedule} onChange={setSchedule} />
+              </Field>
+            )}
+          </section>
+
           <Field
             label="First task (optional)"
             hint="Placed in the composer when the chat opens, so you can review it."
@@ -371,6 +398,51 @@ export default function AgentWizard({
               placeholder="Introduce yourself, then…"
             />
           </Field>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="ax-form">
+          <div className="ax-review__hero">
+            <AgentAvatar
+              config={draft.avatar_config}
+              type={draft.avatar_type === 'upload' ? 'upload' : 'bot'}
+              upload={draft.avatar_upload}
+              size={56}
+            />
+            <div className="ax-review__hero-body">
+              <div className="ax-review__name">{displayName}</div>
+              <div className="ax-review__title">
+                {draft.title || 'Agent'} · @{handle}
+              </div>
+              <div className="ax-review__desc">
+                Every tool is available. Risky actions still ask for approval.
+              </div>
+            </div>
+          </div>
+
+          <div className="ax-form__grid">
+            <Field label="Runs on">
+              <span>{provider === 'opencode' ? 'OpenCode' : 'Local'}</span>
+            </Field>
+            <Field label="Model">
+              <span>{draft.model || 'Workspace default'}</span>
+            </Field>
+          </div>
+
+          <Field label="Schedule">
+            <span>
+              {scheduleEnabled && schedule.trim()
+                ? `${schedule.trim()} · routine created with the agent`
+                : 'On demand only'}
+            </span>
+          </Field>
+
+          {firstTask.trim() && (
+            <Field label="First task">
+              <div className="ax-review__desc">{firstTask.trim()}</div>
+            </Field>
+          )}
         </div>
       )}
     </Modal>

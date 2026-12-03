@@ -126,6 +126,62 @@ def test_compression_keeps_the_sentence_with_the_number() -> None:
     assert "founded in 1999" not in compressed["content"]
 
 
+def test_fts_query_terms_keep_short_tokens_numbers_and_acronyms() -> None:
+    from palimind.ask.flash import _fts_phrase_queries, _fts_query_terms
+
+    query = "What was Q3 2023 revenue for AI in the 10-K filing?"
+    terms = _fts_query_terms(query)
+
+    assert {"q3", "2023", "revenue", "ai", "10-k", "filing"} <= set(terms)
+    for stopword in ("what", "was", "for", "in", "the"):
+        assert stopword not in terms
+    assert _fts_phrase_queries('What does the "10-K filing" say?') == ['"10-k filing"']
+
+
+def test_rerank_boosts_path_and_section_matches() -> None:
+    from palimind.ask.flash import _rerank_results
+
+    results = [
+        {
+            "file_path": "misc.md",
+            "section_title": "Other",
+            "content": "Revenue in 2023 was discussed elsewhere.",
+            "rrf_score": 0.020,
+        },
+        {
+            "file_path": "q3-2023-revenue.md",
+            "section_title": "Q3 Revenue",
+            "content": "Revenue reached 4.2 billion in 2023.",
+            "rrf_score": 0.019,
+        },
+    ]
+
+    ranked = _rerank_results("Q3 2023 revenue", results)
+
+    assert ranked[0]["file_path"] == "q3-2023-revenue.md"
+
+
+def test_select_fast_caps_chunks_per_section() -> None:
+    from palimind.ask.flash import _select_fast
+
+    results = [
+        {"file_path": "a.md", "section_title": "Alpha", "chunk_db_id": index}
+        for index in range(1, 4)
+    ]
+    results.extend(
+        {"file_path": "a.md", "section_title": "Beta", "chunk_db_id": index}
+        for index in range(4, 6)
+    )
+    results.append({"file_path": "a.md", "section_title": "Gamma", "chunk_db_id": 6})
+
+    selected = _select_fast(results, 5, per_file_cap=10)
+    sections = [result["section_title"] for result in selected]
+
+    assert len(selected) == 5
+    assert sections.count("Alpha") == 2
+    assert "Beta" in sections and "Gamma" in sections
+
+
 def test_fast_retrieve_uses_keyword_lane_without_embeddings(kb: Path, monkeypatch) -> None:
     from palimind.ask import flash
     from palimind.rag.indexing import update_index
@@ -268,6 +324,186 @@ def test_stream_answer_cache_serves_repeat_question(kb: Path, monkeypatch) -> No
     assert "Audit logs are kept" in first
     assert "Answer cache hit" in second
     assert calls["count"] == 1
+
+
+def test_stream_emits_ask_meta_for_extractive_answer(kb: Path, monkeypatch) -> None:
+    from palimind.ask import stream as stream_mod
+
+    packet = {
+        "kind": "lookup",
+        "instant": {
+            "text": "Audit logs are retained for seven years. — policy.md [1]",
+            "marker": 1,
+            "score": 0.9,
+        },
+        "context": {
+            "content": "--- Document: policy.md ---\nAudit logs are retained for seven years.",
+            "results": [
+                {
+                    "file_path": "policy.md",
+                    "section_title": "Retention",
+                    "content": "Audit logs are retained for seven years.",
+                    "page_number": 3,
+                    "chunk_db_id": 1,
+                }
+            ],
+            "sources": ["policy.md"],
+            "consulted": 1,
+            "total_files": 4,
+            "errors": [],
+        },
+        "output_tokens": 220,
+        "confidence": 0.9,
+        "cached": False,
+        "timings": {"retrieve_ms": 12.0},
+    }
+    monkeypatch.setattr(stream_mod, "fast_ask", lambda *a, **k: packet)
+    monkeypatch.setattr(stream_mod, "append_message_to_session", lambda *a, **k: None)
+
+    async def run():
+        response = await stream_mod.flash_ask_stream(
+            "How long are audit logs retained?",
+            None,
+            [],
+            None,
+            "http://localhost:11434",
+            "any-model",
+            kb,
+        )
+        return [chunk async for chunk in response.body_iterator]
+
+    chunks = asyncio.run(run())
+    events = [json.loads(chunk[6:]) for chunk in chunks if chunk.startswith("data: ")]
+    meta = next(event for event in events if event.get("type") == "ask_meta")
+    timings = next(event for event in events if event.get("type") == "ask_timings")
+
+    assert meta["grounded"] is True
+    assert meta["instant"] is True
+    assert meta["cached"] is False
+    assert meta["consulted"] == 1
+    assert meta["total_files"] == 4
+    assert meta["passages"] == 1
+    assert meta["kind"] == "lookup"
+    assert meta["model"] == "any-model"
+    assert meta["sources"][0]["file"] == "policy.md"
+    assert meta["sources"][0]["page"] == 3
+    assert timings["consulted"] == 1
+    assert timings["total_files"] == 4
+    assert events.index(meta) < events.index(
+        next(event for event in events if event.get("type") == "done")
+    )
+
+
+def test_stream_emits_ask_meta_for_empty_results(kb: Path, monkeypatch) -> None:
+    from palimind.ask import stream as stream_mod
+
+    packet = {
+        "kind": "explain",
+        "instant": None,
+        "context": {
+            "content": "",
+            "results": [],
+            "sources": [],
+            "consulted": 0,
+            "total_files": 3,
+            "errors": [],
+        },
+        "output_tokens": 360,
+        "confidence": 0.0,
+        "cached": False,
+        "timings": {"retrieve_ms": 5.0},
+    }
+    monkeypatch.setattr(stream_mod, "fast_ask", lambda *a, **k: packet)
+    monkeypatch.setattr(stream_mod, "append_message_to_session", lambda *a, **k: None)
+
+    async def run():
+        response = await stream_mod.flash_ask_stream(
+            "What is not in this space?",
+            None,
+            [],
+            None,
+            "http://localhost:11434",
+            "any-model",
+            kb,
+        )
+        return [chunk async for chunk in response.body_iterator]
+
+    chunks = asyncio.run(run())
+    events = [json.loads(chunk[6:]) for chunk in chunks if chunk.startswith("data: ")]
+    meta = next(event for event in events if event.get("type") == "ask_meta")
+
+    assert meta["grounded"] is False
+    assert meta["instant"] is False
+    assert meta["consulted"] == 0
+    assert meta["total_files"] == 3
+    assert meta["sources"] == []
+    assert events.index(meta) < events.index(
+        next(event for event in events if event.get("type") == "done")
+    )
+
+
+def test_answer_cache_key_includes_files_filter(kb: Path, monkeypatch) -> None:
+    from palimind.ask import stream as stream_mod
+    from palimind.generative import responder
+
+    packet = {
+        "kind": "explain",
+        "instant": None,
+        "context": {
+            "content": "--- Document: policy.md ---\nAudit logs are retained for seven years.",
+            "results": [
+                {
+                    "file_path": "policy.md",
+                    "section_title": "Retention",
+                    "content": "Audit logs are retained for seven years.",
+                    "chunk_db_id": 1,
+                }
+            ],
+            "sources": ["policy.md"],
+            "consulted": 1,
+            "total_files": 2,
+            "errors": [],
+        },
+        "output_tokens": 360,
+        "confidence": 0.5,
+        "cached": False,
+        "timings": {"retrieve_ms": 10.0},
+    }
+    calls: list[list[str] | None] = []
+
+    def fake_fast(*args, **kwargs):
+        calls.append(kwargs.get("files_filter"))
+        return packet
+
+    monkeypatch.setattr(stream_mod, "fast_ask", fake_fast)
+    monkeypatch.setattr(stream_mod, "append_message_to_session", lambda *a, **k: None)
+    monkeypatch.setattr(
+        responder,
+        "generate_response_stream",
+        lambda *a, **k: iter(["Audit logs are kept for seven years [1]."]),
+    )
+
+    async def run(files_filter=None):
+        response = await stream_mod.flash_ask_stream(
+            "How long are audit logs retained?",
+            None,
+            [],
+            None,
+            "http://localhost:11434",
+            "any-model",
+            kb,
+            files_filter=files_filter,
+        )
+        return "".join([chunk async for chunk in response.body_iterator])
+
+    first = asyncio.run(run(["a.md"]))
+    second = asyncio.run(run(["b.md"]))
+    third = asyncio.run(run(["a.md"]))
+
+    assert "Answer cache hit" not in first
+    assert "Answer cache hit" not in second
+    assert "Answer cache hit" in third
+    assert calls == [["a.md"], ["b.md"]]
 
 
 def test_should_speculate_only_on_weak_answers() -> None:
@@ -719,3 +955,19 @@ def test_stream_model_path_caps_output_and_disables_thinking(kb: Path, monkeypat
     assert captured["kwargs"]["keep_alive"] == "30m"
     assert "Audit logs are kept" in joined
     assert any("ask_timings" in chunk for chunk in chunks)
+
+
+def test_followup_query_expands_only_short_anaphoric_turns() -> None:
+    from palimind.ask.flash import followup_search_query
+
+    history = [
+        {"role": "user", "content": "What was revenue in 2023?"},
+        {"role": "system", "content": "Revenue was 4.2 billion."},
+    ]
+    assert "revenue in 2023" in followup_search_query("What about 2024?", history)
+    assert "revenue in 2023" in followup_search_query("And the margin?", history)
+    # A standalone question keeps its own wording.
+    assert followup_search_query("What is the deadline?", history) == "What is the deadline?"
+    # Long questions are already self-contained.
+    long_question = "What does the annual report say about revenue, margin and headcount in 2024?"
+    assert followup_search_query(long_question, history) == long_question

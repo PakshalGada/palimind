@@ -161,6 +161,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from palimind import config as _palimind_config
+from palimind.agent_os.api.v2 import router as agent_os_router
 from palimind.agents.api import router as agents_router
 from palimind.agents.browser_profiles_api import router as browser_profiles_router
 from palimind.agents.channels_api import router as channels_router
@@ -276,6 +277,7 @@ install_auth(
 app.add_middleware(MetricsMiddleware)
 
 app.include_router(teams_router)
+app.include_router(agent_os_router)
 app.include_router(agents_router)
 app.include_router(agent_tasks_router)
 app.include_router(channels_router)
@@ -897,6 +899,14 @@ async def startup_event():
             print(f"[agents] created {created} chat thread(s)")
     except Exception as exc:  # noqa: BLE001
         print(f"[startup] agent thread backfill failed: {exc}")
+    try:
+        from palimind.agents.schedule_migration import migrate_agent_schedules
+
+        migrated_schedules = await asyncio.to_thread(migrate_agent_schedules)
+        if migrated_schedules:
+            print(f"[agents] moved {migrated_schedules} agent schedule(s) to routines")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[startup] agent schedule migration failed: {exc}")
     try:
         from palimind.agents.lifecycle import remove_legacy_presets
 
@@ -2330,6 +2340,7 @@ async def chat_stream(
     display_query: str | None = None,
     rag_mode: str | None = None,
     reply_to: int | None = None,
+    regenerate_from: int | None = None,
     model: str | None = None,
     save_space_id: str | None = None,
 ):
@@ -2357,6 +2368,7 @@ async def chat_stream(
             display_query,
             rag_mode,
             reply_to,
+            regenerate_from,
             model,
             save_space_id,
         )
@@ -2381,6 +2393,7 @@ async def _chat_stream_response(
     display_query: str | None = None,
     rag_mode: str | None = None,
     reply_to: int | None = None,
+    regenerate_from: int | None = None,
     model: str | None = None,
     save_space_id: str | None = None,
 ) -> StreamingResponse:
@@ -2473,7 +2486,37 @@ async def _chat_stream_response(
                     chat_style=True,
                     display_input=display_text,
                     attachments=resolved_attachments.get("attachments") or None,
+                    reply_to=reply_to,
                 )
+
+    # Regenerating an answer keeps the old one as a sibling branch. The prompt
+    # is already stored, so move the active leaf to it and skip the user append
+    # below; the new answer then becomes another child of the same prompt.
+    branch_regenerate = bool(regenerate_from) and chat_mode == "llm"
+
+    async def regenerate_error(text: str):
+        yield f"data: {json.dumps({'type': 'error', 'text': text})}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+
+    if branch_regenerate:
+        if not session_id:
+            return StreamingResponse(
+                regenerate_error("Cannot regenerate without a conversation."),
+                media_type="text/event-stream",
+            )
+        from palimind.memory.session_store import clear_stopped_turn, set_session_active_leaf
+
+        switched = await asyncio.to_thread(
+            set_session_active_leaf, root, session_id, int(regenerate_from)
+        )
+        if isinstance(switched, dict) and switched.get("error"):
+            return StreamingResponse(
+                regenerate_error(str(switched.get("error"))),
+                media_type="text/event-stream",
+            )
+        # A regenerate skips the user append, which is what normally clears a
+        # previous stop marker. Drop it so the new answer is not suppressed.
+        await asyncio.to_thread(clear_stopped_turn, root, session_id)
 
     moe_sub_mode = (
         llm_sub_mode
@@ -2502,6 +2545,10 @@ async def _chat_stream_response(
     active_sess_id = mem["active_sess_id"]
     entry.bind(root, active_sess_id)
     history_to_send = mem["short_term"]
+    if branch_regenerate and history_to_send and history_to_send[-1].get("role") == "user":
+        # The regenerated prompt is the turn being answered; do not send it as
+        # history as well as the current question.
+        history_to_send = history_to_send[:-1]
     mid_term_summary = mem["mid_term_summary"]
     long_term_episodes = mem["long_term_episodes"]
 
@@ -2616,6 +2663,8 @@ async def _chat_stream_response(
             attachments=resolved_attachments.get("attachments") or None,
             attachment_context=attachment_context,
             image_paths=image_paths,
+            save_user=not branch_regenerate,
+            reply_to=reply_to,
         )
 
     if chat_mode == "llm" and moe_sub_mode == "deep_research":
@@ -2657,6 +2706,8 @@ async def _chat_stream_response(
             display_text=display_text,
             save_space_root=save_space_root,
             attachments=resolved_attachments.get("attachments") or None,
+            save_user=not branch_regenerate,
+            reply_to=reply_to,
         )
 
     from palimind.opencode.router import resolve_model
@@ -2683,6 +2734,8 @@ async def _chat_stream_response(
         attachment_context=attachment_context,
         display_text=display_text,
         attachments=resolved_attachments.get("attachments") or None,
+        save_user=not branch_regenerate,
+        reply_to=reply_to,
     )
 
 

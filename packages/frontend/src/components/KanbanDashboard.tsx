@@ -12,6 +12,7 @@ import {
   XCircle,
   AlertTriangle,
   Play,
+  Square,
   Circle,
   Trash2,
   Pencil,
@@ -100,7 +101,26 @@ export default function KanbanDashboard({ embedded = false }: { embedded?: boole
       .list()
       .then((d) => setAgents((d.agents || []).map((a) => ({ id: a.id, name: a.name }))))
       .catch(() => {});
+    const onChanged = () => void loadTasks();
+    window.addEventListener('palimind:agents-changed', onChanged);
+    return () => window.removeEventListener('palimind:agents-changed', onChanged);
   }, [loadTasks]);
+
+  // The list endpoint stays cheap; the selected card fetches its linked lane.
+  useEffect(() => {
+    if (!selectedTaskId) return;
+    let cancelled = false;
+    api.tasks
+      .get(selectedTaskId)
+      .then((res) => {
+        if (cancelled || !res.task) return;
+        setTasks((prev) => prev.map((task) => (task.id === res.task!.id ? res.task! : task)));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTaskId]);
 
   const stats = (() => {
     const completed = tasks.filter((t) => t.status === 'completed').length;
@@ -223,7 +243,13 @@ export default function KanbanDashboard({ embedded = false }: { embedded?: boole
         if (res.task) {
           setTasks((prev) => prev.map((t) => (t.id === taskId ? res.task! : t)));
         }
-        addToast(res.error ? `Task failed: ${res.error}` : 'Task completed');
+        addToast(res.error ? `Task could not start: ${res.error}` : 'Task started');
+        if (!res.error) {
+          const detail = await api.tasks.get(taskId).catch(() => null);
+          if (detail?.task) {
+            setTasks((prev) => prev.map((t) => (t.id === taskId ? detail.task! : t)));
+          }
+        }
       } catch {
         addToast('Task run failed');
         void loadTasks();
@@ -232,6 +258,23 @@ export default function KanbanDashboard({ embedded = false }: { embedded?: boole
       }
     },
     [tasks, addToast, loadTasks],
+  );
+
+  const stopTask = useCallback(
+    async (taskId: string) => {
+      setRunningTaskId(taskId);
+      try {
+        const res = await api.tasks.stop(taskId);
+        if (res.error) addToast(res.error, { tone: 'error' });
+        else addToast('Task stopped');
+        await loadTasks();
+      } catch {
+        addToast('Could not stop the task', { tone: 'error' });
+      } finally {
+        setRunningTaskId(null);
+      }
+    },
+    [addToast, loadTasks],
   );
 
   const selectedTask = tasks.find((t) => t.id === selectedTaskId) || null;
@@ -626,6 +669,20 @@ export default function KanbanDashboard({ embedded = false }: { embedded?: boole
                   placeholder={editingTask ? 'Optional notes' : ''}
                 />
               </div>
+              {selectedTask.lane && (
+                <div className="kb-detail-row">
+                  <label>Execution</label>
+                  <div className="kb-detail-output">
+                    <span>
+                      {selectedTask.lane.status || 'queued'} · {selectedTask.lane.id.slice(0, 8)}
+                    </span>
+                    {selectedTask.lane.error && <span>{selectedTask.lane.error}</span>}
+                    {selectedTask.lane.result && !selectedTask.output && (
+                      <span>{selectedTask.lane.result}</span>
+                    )}
+                  </div>
+                </div>
+              )}
               {selectedTask.output && (
                 <div className="kb-detail-row">
                   <label>Agent output</label>
@@ -673,21 +730,32 @@ export default function KanbanDashboard({ embedded = false }: { embedded?: boole
                   <Button onClick={() => setEditingTask(selectedTask)} variant="secondary">
                     <Pencil size={14} /> Edit
                   </Button>
-                  <Button
-                    onClick={() => runTask(selectedTask.id)}
-                    variant="primary"
-                    disabled={runningTaskId === selectedTask.id}
-                  >
-                    {runningTaskId === selectedTask.id ? (
-                      <>
-                        <Spinner size={16} decorative /> Running
-                      </>
-                    ) : (
-                      <>
-                        <Send size={14} /> Run task
-                      </>
-                    )}
-                  </Button>
+                  {selectedTask.lane &&
+                  ['open', 'running'].includes(String(selectedTask.lane.status || '')) ? (
+                    <Button
+                      onClick={() => stopTask(selectedTask.id)}
+                      variant="secondary"
+                      disabled={runningTaskId === selectedTask.id}
+                    >
+                      <Square size={13} /> Stop
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={() => runTask(selectedTask.id)}
+                      variant="primary"
+                      disabled={runningTaskId === selectedTask.id}
+                    >
+                      {runningTaskId === selectedTask.id ? (
+                        <>
+                          <Spinner size={16} decorative /> Starting
+                        </>
+                      ) : (
+                        <>
+                          <Send size={14} /> Run task
+                        </>
+                      )}
+                    </Button>
+                  )}
                   <Button onClick={() => deleteTask(selectedTask.id)} variant="danger">
                     <Trash2 size={14} /> Delete
                   </Button>

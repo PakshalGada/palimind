@@ -76,6 +76,42 @@
   color: var(--ink-muted);
 }
 
+.ag-overview__usage > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.ag-overview__usage > summary::-webkit-details-marker {
+  display: none;
+}
+.ag-overview__usage > summary h3 {
+  margin: 0;
+  font-size: var(--type-sm);
+  font-weight: var(--weight-medium);
+  color: var(--ink);
+}
+.ag-overview__usage > summary > span {
+  font-size: var(--type-2xs);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ag-overview__usage[open] > summary {
+  border-bottom: 1px solid var(--line-subtle);
+}
+.ag-overview__usage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+}
+.ag-overview__usage-body .ag-insights__range {
+  justify-content: flex-end;
+}
+
 .ag-overview__waiting {
   display: flex;
   flex-direction: column;

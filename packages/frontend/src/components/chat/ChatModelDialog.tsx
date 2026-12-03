@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Columns2, Gavel, Send, ShieldCheck, Users, Wand2 } from 'lucide-react';
-import { useApp } from '../../AppContext';
+import { useApp, type ResponseStyle } from '../../AppContext';
 import { api } from '../../api';
 import { resolveScope } from '../../lib/scope';
 import { runCommand } from '../../commands/registry';
@@ -28,6 +28,14 @@ const MODES = [
   },
 ];
 
+const RESPONSE_STYLES: { id: ResponseStyle; label: string; detail: string }[] = [
+  { id: 'default', label: 'Default', detail: 'Balanced' },
+  { id: 'brief', label: 'Brief', detail: 'Short answer' },
+  { id: 'executive', label: 'Executive', detail: 'Decision first' },
+  { id: 'technical', label: 'Technical', detail: 'Mechanisms' },
+  { id: 'teaching', label: 'Teaching', detail: 'First principles' },
+];
+
 export default function ChatModelDialog({
   open,
   onClose,
@@ -41,6 +49,8 @@ export default function ChatModelDialog({
     setLlmSubMode,
     autoRoute,
     setAutoRoute,
+    responseStyle,
+    setResponseStyle,
     activeView,
     activeProjectId,
     selectedAgentId,
@@ -144,6 +154,25 @@ export default function ChatModelDialog({
               >
                 <span>{mode.label}</span>
                 <small>{mode.detail}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <h3>Response style</h3>
+          <div className="chat-model__styles" role="group" aria-label="Response style">
+            {RESPONSE_STYLES.map((style) => (
+              <button
+                key={style.id}
+                type="button"
+                className={`chat-model__style${responseStyle === style.id ? ' is-active' : ''}`}
+                aria-pressed={responseStyle === style.id}
+                title={style.detail}
+                onClick={() => setResponseStyle(style.id)}
+              >
+                <span>{style.label}</span>
+                <small>{style.detail}</small>
               </button>
             ))}
           </div>

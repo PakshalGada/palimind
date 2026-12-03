@@ -8,17 +8,7 @@ import { stepsFromTrace } from '../../../components/activity/adaptRun';
 import type { AgentListItem, RecentRun } from '../../../types';
 import './ActivityView.css';
 
-type Filter = 'all' | 'running' | 'failed' | 'lanes';
-
-interface Lane {
-  id: string;
-  title?: string;
-  status?: string;
-  input?: string;
-  result?: string;
-  error?: string;
-  agent_id?: string;
-}
+type Filter = 'all' | 'running' | 'failed';
 
 function relTime(ts?: number | null): string {
   if (!ts) return '—';
@@ -32,10 +22,8 @@ function relTime(ts?: number | null): string {
 export default function ActivityView({ agents }: { agents: AgentListItem[] }) {
   const { addToast, refreshOverview } = useApp();
   const [runs, setRuns] = useState<RecentRun[]>([]);
-  const [lanes, setLanes] = useState<Lane[]>([]);
   const [filter, setFilter] = useState<Filter>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [expandedLane, setExpandedLane] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -50,23 +38,9 @@ export default function ActivityView({ agents }: { agents: AgentListItem[] }) {
     }
   }, []);
 
-  const loadLanes = useCallback(async () => {
-    const results = await Promise.all(
-      agents.slice(0, 20).map(async (agent) => {
-        try {
-          const data = await api.agentTasks.list(agent.id, true);
-          return (data.tasks || []).map((task) => ({ ...task, agent_id: agent.id })) as Lane[];
-        } catch {
-          return [];
-        }
-      }),
-    );
-    setLanes(results.flat());
-  }, [agents]);
-
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 12_000);
+    const timer = window.setInterval(() => void refresh(), 60_000);
     const onChanged = () => void refresh();
     window.addEventListener('palimind:agents-changed', onChanged);
     return () => {
@@ -74,21 +48,6 @@ export default function ActivityView({ agents }: { agents: AgentListItem[] }) {
       window.removeEventListener('palimind:agents-changed', onChanged);
     };
   }, [refresh]);
-
-  useEffect(() => {
-    if (filter === 'lanes') void loadLanes();
-  }, [filter, loadLanes]);
-
-  const laneAction = async (lane: Lane, action: 'stop' | 'close' | 'reopen') => {
-    if (!lane.agent_id) return;
-    try {
-      await api.agentTasks[action](lane.agent_id, lane.id);
-      await loadLanes();
-      void refreshOverview();
-    } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Could not update the lane', { tone: 'error' });
-    }
-  };
 
   const visible = useMemo(() => {
     if (filter === 'running') return runs.filter((run) => run.status === 'running');
@@ -135,7 +94,7 @@ export default function ActivityView({ agents }: { agents: AgentListItem[] }) {
     <div className="ag-activity">
       <div className="ag-activity__bar">
         <div className="ag-segmented" role="tablist" aria-label="Activity filters">
-          {(['all', 'running', 'failed', 'lanes'] as Filter[]).map((item) => (
+          {(['all', 'running', 'failed'] as Filter[]).map((item) => (
             <button
               key={item}
               type="button"
@@ -154,78 +113,7 @@ export default function ActivityView({ agents }: { agents: AgentListItem[] }) {
       </div>
 
       <div className="ag-activity__list">
-        {filter === 'lanes' ? (
-          lanes.length === 0 ? (
-            <p className="ag-activity__empty">No background lanes.</p>
-          ) : (
-            lanes.map((lane) => {
-              const agent = agents.find((item) => item.id === lane.agent_id);
-              const open = expandedLane === lane.id;
-              return (
-                <article key={lane.id} className={`ag-run${open ? ' is-open' : ''}`}>
-                  <button
-                    type="button"
-                    className="ag-run-row"
-                    onClick={() => setExpandedLane(open ? null : lane.id)}
-                  >
-                    <span className="ag-run-row__status">
-                      <StatusMark
-                        status={
-                          lane.status === 'running'
-                            ? 'running'
-                            : lane.error
-                              ? 'error'
-                              : 'idle'
-                        }
-                        size={14}
-                      />
-                    </span>
-                    <span className="ag-run-row__agent">
-                      <AgentAvatar
-                        config={agent?.avatar_config}
-                        upload={agent?.avatar_upload}
-                        type={agent?.avatar_type === 'upload' ? 'upload' : 'bot'}
-                        size={20}
-                      />
-                      {agent?.display_name || agent?.name || 'Agent'}
-                    </span>
-                    <span className="ag-run-row__input">{lane.title || lane.input || 'Task'}</span>
-                    <span className="ag-run-row__meta">{lane.status || 'queued'}</span>
-                    <ChevronDown size={13} className={`ag-run__chev${open ? ' is-open' : ''}`} />
-                  </button>
-                  {open && (
-                    <div className="ag-run-detail">
-                      {lane.input && (
-                        <div className="ag-run-detail__block">
-                          <span>Task</span>
-                          <pre>{lane.input}</pre>
-                        </div>
-                      )}
-                      {lane.result && (
-                        <div className="ag-run-detail__block">
-                          <span>Result</span>
-                          <pre>{lane.result}</pre>
-                        </div>
-                      )}
-                      {lane.error && <p className="ag-settings__error">{lane.error}</p>}
-                      <div className="ag-run-detail__actions">
-                        <button type="button" className="ag-quiet-btn" onClick={() => void laneAction(lane, 'stop')}>
-                          Stop
-                        </button>
-                        <button type="button" className="ag-quiet-btn" onClick={() => void laneAction(lane, 'close')}>
-                          Close
-                        </button>
-                        <button type="button" className="ag-quiet-btn" onClick={() => void laneAction(lane, 'reopen')}>
-                          Reopen
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })
-          )
-        ) : loading ? (
+        {loading ? (
           <p className="ag-activity__empty">Loading activity…</p>
         ) : visible.length === 0 ? (
           <p className="ag-activity__empty">Nothing has run yet.</p>

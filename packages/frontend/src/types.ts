@@ -113,6 +113,8 @@ export interface CitationSource {
   snippet: string;
   content: string;
   score: number;
+  /** Saved-source id when this file came from the sources table. */
+  source_id?: string;
 }
 
 export interface CitationLink {
@@ -330,6 +332,221 @@ export interface GraphData {
   edges: GraphEdge[];
 }
 
+/* ── Indexed folder library (the Files tab) ─────────────────────────────── */
+
+export interface DocumentRunError {
+  path?: string;
+  error?: string;
+}
+
+export interface DocumentIndexRun {
+  run_id: string;
+  root: string;
+  source_root?: string;
+  status: 'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled' | string;
+  priority?: number;
+  total: number;
+  processed: number;
+  queued?: number;
+  indexed: number;
+  deleted: number;
+  unchanged?: number;
+  failed: number;
+  phase: string;
+  message: string;
+  cancel_requested?: boolean;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  job_id?: string;
+  error?: string;
+  errors?: DocumentRunError[];
+  counts?: Record<string, number>;
+}
+
+export interface DocumentTypeCount {
+  type: string;
+  files: number;
+  chunks: number;
+}
+
+export interface DocumentYearCount {
+  year: number;
+  files: number;
+}
+
+export interface DocumentEntityCount {
+  entity: string;
+  files: number;
+}
+
+export interface DocumentStats {
+  root: string;
+  files: number;
+  chunks: number;
+  summaries: number;
+  tokens: number;
+  pages: number;
+  last_indexed: number | null;
+  index_ready: boolean;
+  index_model: string;
+  configured_model: string;
+  index_dim: number | null;
+  stamp_dim: number | null;
+  chunker: number | null;
+  configured_chunker: number;
+  stale: boolean;
+  stale_reason: string;
+  index_size: number;
+  types: DocumentTypeCount[];
+  years: DocumentYearCount[];
+  entities: DocumentEntityCount[];
+  failed: number;
+  last_run: DocumentIndexRun | null;
+  retrieval: Record<string, unknown>;
+  scope?: string;
+  error?: string;
+}
+
+export interface DocumentFile {
+  path: string;
+  name: string;
+  extension: string;
+  md5: string;
+  last_indexed: number | null;
+  doc_year: number | null;
+  doc_type: string;
+  entity: string;
+  summary: string;
+  has_summary: boolean;
+  chunks: number;
+  tokens: number;
+  pages: number;
+  failed: boolean;
+}
+
+export interface DocumentFileSection {
+  main_section: string;
+  title: string;
+  chunks: number;
+  page_start: number | null;
+  page_end: number | null;
+}
+
+export interface DocumentFileEntity {
+  text: string;
+  type: string;
+  mentions: number;
+}
+
+export interface DocumentFilePreview {
+  id: number | null;
+  index: number | null;
+  type: string;
+  section: string;
+  subsection: string;
+  page: number | null;
+  words: number | null;
+  tokens: number | null;
+  content: string;
+  truncated: boolean;
+}
+
+export interface DocumentFileDetail {
+  path: string;
+  name: string;
+  md5: string;
+  last_indexed: number | null;
+  doc_year: number | null;
+  doc_type: string;
+  entity: string;
+  summary: string;
+  total_pages: number | null;
+  source_id: string;
+  source_kind: string;
+  source_url: string;
+  source_title: string;
+  source_site: string;
+  source_author: string;
+  source_published_at: string;
+  source_fetched_at: number | null;
+  exists_on_disk: boolean;
+  chunks: number;
+  sections: DocumentFileSection[];
+  entities: DocumentFileEntity[];
+  previews: DocumentFilePreview[];
+  scope?: string;
+  error?: string;
+}
+
+export interface DocumentDiagnosticIssue {
+  code: string;
+  severity: 'info' | 'warn' | 'error' | string;
+  message: string;
+}
+
+export interface DocumentDiagnostics {
+  root?: string;
+  issues: DocumentDiagnosticIssue[];
+  files?: number;
+  chunks?: number;
+  summaries?: number;
+  missing_files?: string[];
+  stamp_model?: string;
+  configured_model?: string;
+  index_dim?: number | null;
+  vector_count?: number | null;
+  scope?: string;
+  error?: string;
+}
+
+export interface DocumentSettings {
+  scope?: string;
+  root?: string;
+  agentic_rag?: 'auto' | 'off' | 'always' | string;
+  retrieval_limit?: number;
+  retrieval_candidate_depth?: number;
+  context_token_budget?: number | null;
+  parent_max_tokens?: number;
+  mmr_per_file_cap?: number;
+  mmr_lambda?: number;
+  rerank?: boolean;
+  query_rewrite?: boolean;
+  parent_retrieval?: boolean;
+  mmr?: boolean;
+  summary_search?: boolean;
+  build_graph?: boolean;
+  summarise?: boolean;
+  auto_reindex?: boolean;
+  error?: string;
+}
+
+export interface DocumentSearchHit {
+  file_path: string;
+  section?: string;
+  section_title?: string;
+  main_section?: string;
+  subsection?: string;
+  page?: number | null;
+  page_number?: number | null;
+  score?: number | null;
+  relevance_score?: number | null;
+  lane?: string;
+  search_type?: string;
+  url?: string;
+  title?: string;
+  content: string;
+}
+
+export interface DocumentSearchResult {
+  query?: string;
+  results: DocumentSearchHit[];
+  timings?: Record<string, number>;
+  diagnostics?: Record<string, unknown>;
+  errors?: string[];
+  error?: string;
+}
+
 export interface HardwareData {
   gpus?: { name: string; vram_mb: number }[];
   total_ram_mb?: number;
@@ -368,10 +585,10 @@ export type Theme = 'dark' | 'light';
 export type AppView = 'chat' | 'agents' | 'knowledge' | 'projects' | 'artifacts';
 
 /** Sub-views inside the Agents workspace. Chat is the default surface. */
-export type AgentsView = 'chat' | 'work';
+export type AgentsView = 'hq' | 'chat' | 'profile';
 
-/** Segmented sections inside the Agents Work surface. */
-export type AgentsWorkTab = 'overview' | 'activity' | 'tasks' | 'board' | 'automations';
+/** Segmented sections inside the Agent HQ surface. */
+export type AgentsWorkTab = 'overview' | 'activity' | 'tasks' | 'automations';
 
 /** A browser tab tracked by the shared Playwright session. */
 export interface BrowserTab {
@@ -508,6 +725,9 @@ export interface AgentDefinition {
   unrestricted_tools?: boolean;
   section_id?: string;
   hidden_at?: string;
+  /** Routine created for a legacy agent-level schedule. */
+  schedule_routine_id?: string;
+  schedule_migrated_at?: string;
   // ── Provider choice (local Ollama or hosted OpenCode) ────────────────
   provider?: string;
   provider_account_id?: string;
@@ -875,6 +1095,17 @@ export interface KanbanTask {
   metadata: Record<string, unknown>;
   tags: string[];
   history?: KanbanTaskHistory[];
+  /** The agent execution lane linked to this board task, when running. */
+  lane?: {
+    id: string;
+    agent_id?: string;
+    status?: string;
+    title?: string;
+    input?: string;
+    result?: string;
+    error?: string;
+    deliveries?: { id: string; text: string; sender_kind?: string; created_at?: number }[];
+  } | null;
 }
 
 export interface KanbanTaskHistory {
@@ -991,6 +1222,7 @@ export interface Routine {
   created_at: string;
   last_run_at: number | null;
   last_status: string | null;
+  next_run?: number | null;
   runs?: { run_id: string; status: string; at: number }[];
 }
 

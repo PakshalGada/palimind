@@ -1,0 +1,443 @@
+"""Agent read models and write use-cases."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from palimind.agent_os.domain import events as ev
+from palimind.agent_os.domain import ids
+from palimind.agent_os.domain.errors import NotFoundError, ValidationError
+from palimind.agent_os.domain.models import (
+    Agent,
+    AgentCapabilities,
+    AgentModel,
+    AgentPolicy,
+    AgentStatus,
+    AgentWorkspace,
+)
+from palimind.agent_os.engine.provider import get_provider
+from palimind.agent_os.engine.tools import tool_inventory
+from palimind.agent_os.store import agents as agent_store
+from palimind.agent_os.store import runs as run_store
+from palimind.agent_os.store import threads as thread_store
+
+_NAME_RE = re.compile(r"^[\w-]{1,64}$")
+_SLUG_RE = re.compile(r"[^\w-]+", re.UNICODE)
+
+
+def slugify(value: str) -> str:
+    text = _SLUG_RE.sub("-", str(value or "").strip().lower()).strip("-")
+    return text[:64]
+
+
+def _epoch(iso_value: str | None) -> float | None:
+    if not iso_value:
+        return None
+    try:
+        return datetime.fromisoformat(iso_value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _normalise_autonomy(value: Any) -> str:
+    text = str(value or "ask").strip().lower()
+    if text in ("act", "high", "auto", "autonomous"):
+        return "act"
+    if text in ("off", "blocked"):
+        return "off"
+    # semi / supervised / low / default all mean "ask before risky actions".
+    return "ask"
+
+
+def validate_name(name: str) -> str:
+    text = str(name or "").strip()
+    if not text:
+        raise ValidationError("Agent name is required")
+    if not _NAME_RE.match(text):
+        raise ValidationError(
+            "Agent name may contain letters, numbers, underscores and hyphens (max 64)"
+        )
+    return text
+
+
+def agent_from_payload(payload: dict[str, Any]) -> Agent:
+    data = _as_dict(payload)
+    display_name = str(data.get("display_name") or data.get("title") or data.get("name") or "").strip()
+    name = str(data.get("name") or "").strip()
+    if not name:
+        name = slugify(display_name)
+    name = validate_name(name)
+    if not display_name:
+        display_name = name
+    role = str(data.get("role") or data.get("title") or "").strip()
+
+    charter = _as_dict(data.get("charter"))
+    model = _as_dict(data.get("model"))
+    capabilities = _as_dict(data.get("capabilities"))
+    policy = _as_dict(data.get("policy"))
+    workspace = _as_dict(data.get("workspace"))
+
+    provider = str(
+        model.get("provider") or data.get("provider") or "ollama"
+    ).strip() or "ollama"
+    raw_model = data.get("model")
+    model_name = str(
+        model.get("model") or ("" if isinstance(raw_model, dict) else raw_model) or ""
+    ).strip()
+    effort = str(model.get("effort") or data.get("reasoning_effort") or "auto").strip() or "auto"
+    autonomy = _normalise_autonomy(
+        policy.get("autonomy") or data.get("autonomy") or data.get("autonomy_level")
+    )
+
+    packs = capabilities.get("tool_packs")
+    if packs is None:
+        pack = str(data.get("tool_pack") or "").strip()
+        packs = [pack] if pack else ["research"]
+    tools = capabilities.get("tools")
+    if tools is None:
+        tools = data.get("tools") or []
+
+    agent = Agent.new(
+        name=name,
+        display_name=display_name,
+        role=role,
+        description=str(data.get("description") or data.get("goal") or "").strip(),
+        instructions=str(
+            charter.get("instructions")
+            or data.get("instructions")
+            or data.get("custom_instructions")
+            or data.get("system_prompt")
+            or ""
+        ).strip(),
+        personality=str(
+            charter.get("personality") or data.get("personality") or data.get("personality_style") or ""
+        ).strip(),
+        success_criteria=str(
+            charter.get("success_criteria") or data.get("success_criteria") or ""
+        ).strip(),
+        provider=provider,
+        model=model_name,
+        effort=effort,
+        autonomy=autonomy,
+        tool_packs=[str(item) for item in (packs or []) if str(item).strip()] or ["research"],
+        tools=[str(item) for item in (tools or []) if str(item).strip()],
+        skills=[
+            str(item)
+            for item in (capabilities.get("skills") or data.get("skills") or [])
+            if str(item).strip()
+        ],
+        workspace_dir=str(workspace.get("dir") or data.get("workspace_dir") or "").strip(),
+        avatar=_as_dict(data.get("avatar")) or {"type": "bot"},
+    )
+    agent.capabilities.mcp_servers = [
+        str(item)
+        for item in (capabilities.get("mcp_servers") or data.get("mcp_servers") or [])
+        if str(item).strip()
+    ]
+    agent.capabilities.knowledge_scope = _as_dict(
+        capabilities.get("knowledge_scope") or data.get("knowledge_scope")
+    )
+    agent.capabilities.desk_profile = str(
+        capabilities.get("desk_profile") or data.get("browser_profile") or "shared"
+    )
+    agent.policy.rules = [
+        dict(item)
+        for item in (policy.get("rules") or data.get("rules") or [])
+        if isinstance(item, dict)
+    ]
+    agent.policy.budgets = _as_dict(policy.get("budgets") or data.get("budgets"))
+    agent.policy.quiet_hours = _as_dict(
+        policy.get("quiet_hours") or data.get("quiet_hours")
+    )
+    try:
+        agent.policy.max_concurrent = max(
+            1,
+            min(
+                int(
+                    policy.get("max_concurrent")
+                    or data.get("max_concurrent")
+                    or data.get("max_concurrent_runs")
+                    or 1
+                ),
+                8,
+            ),
+        )
+    except (TypeError, ValueError):
+        agent.policy.max_concurrent = 1
+    agent.workspace.project_id = str(
+        workspace.get("project_id") or data.get("project_id") or ""
+    ).strip()
+    agent.memory_scope = str(
+        data.get("memory_scope") or data.get("memory_mode") or agent.memory_scope
+    ).strip()
+    return agent
+
+
+def readiness(agent: Agent) -> dict[str, Any]:
+    issues: list[str] = []
+    warnings: list[str] = []
+    client = get_provider(agent.model.provider)
+    provider_info: dict[str, Any] = {
+        "id": agent.model.provider,
+        "available": client is not None,
+        "error": "" if client is not None else "not available",
+    }
+    if client is None:
+        issues.append(f"Provider '{agent.model.provider}' is not available.")
+    else:
+        provider_info["capabilities"] = client.capabilities.as_dict()
+    if not agent.model.model:
+        issues.append("Choose a model for this agent.")
+    if client is not None:
+        caps = client.capabilities
+        if agent.capabilities.tool_packs and not caps.tools:
+            issues.append(f"Provider '{agent.model.provider}' cannot call tools.")
+        if not caps.streaming:
+            warnings.append("This provider does not stream tokens.")
+    if not agent.charter.instructions:
+        warnings.append("Add instructions so the agent knows how it should work.")
+    return {
+        "ready": not issues,
+        "issues": issues,
+        "warnings": warnings,
+        "provider": provider_info,
+    }
+
+
+def create_agent(payload: dict[str, Any]) -> Agent:
+    agent = agent_from_payload(payload)
+    status = str(payload.get("status") or "").strip()
+    if status:
+        try:
+            agent.status = AgentStatus(status)
+        except ValueError as exc:
+            raise ValidationError(f"Unknown status: {status}") from exc
+    archived_at = str(payload.get("archived_at") or "").strip()
+    if archived_at:
+        agent.archived_at = archived_at
+    agent_store.create_agent(agent)
+    _publish_sync(ev.AGENT_CREATED, {"agent_id": agent.id, "name": agent.name})
+    return agent
+
+
+def get_agent(agent_id: str) -> Agent:
+    agent = agent_store.get_agent(agent_id)
+    if agent is None:
+        raise NotFoundError(f"Agent not found: {agent_id}")
+    return agent
+
+
+def update_agent(agent_id: str, payload: dict[str, Any]) -> Agent:
+    existing = get_agent(agent_id)
+    data = _as_dict(payload)
+
+    for key in ("display_name", "role", "description", "memory_scope"):
+        if key in data:
+            setattr(existing, key, str(data.get(key) or ""))
+    if "name" in data:
+        existing.name = validate_name(str(data.get("name") or ""))
+    if "avatar" in data:
+        existing.avatar = _as_dict(data.get("avatar")) or {"type": "bot"}
+    if "status" in data:
+        try:
+            existing.status = AgentStatus(str(data.get("status")))
+        except ValueError as exc:
+            raise ValidationError(f"Unknown status: {data.get('status')}") from exc
+
+    charter = _as_dict(data.get("charter"))
+    for field_name in ("instructions", "personality", "success_criteria"):
+        value = charter.get(field_name, data.get(field_name))
+        if value is not None:
+            setattr(existing.charter, field_name, str(value))
+
+    model = _as_dict(data.get("model"))
+    if model:
+        existing.model = AgentModel.from_dict({**existing.model.to_dict(), **model})
+    if "provider" in data:
+        existing.model.provider = str(data.get("provider") or existing.model.provider)
+    if "model" in data and not isinstance(data.get("model"), dict):
+        existing.model.model = str(data.get("model") or "")
+    if "reasoning_effort" in data:
+        existing.model.effort = str(data.get("reasoning_effort") or "auto")
+
+    capabilities = _as_dict(data.get("capabilities"))
+    if capabilities:
+        existing.capabilities = AgentCapabilities.from_dict(
+            {**existing.capabilities.to_dict(), **capabilities}
+        )
+    if "tool_pack" in data:
+        pack = str(data.get("tool_pack") or "")
+        existing.capabilities.tool_packs = [pack] if pack else []
+    if "tools" in data:
+        existing.capabilities.tools = [str(item) for item in (data.get("tools") or [])]
+    if "skills" in data:
+        existing.capabilities.skills = [str(item) for item in (data.get("skills") or [])]
+
+    policy = _as_dict(data.get("policy"))
+    if policy:
+        merged = {**existing.policy.to_dict(), **policy}
+        merged["autonomy"] = _normalise_autonomy(merged.get("autonomy"))
+        existing.policy = AgentPolicy.from_dict(merged)
+    if "autonomy" in data or "autonomy_level" in data:
+        existing.policy.autonomy = _normalise_autonomy(
+            data.get("autonomy") or data.get("autonomy_level")
+        )
+
+    workspace = _as_dict(data.get("workspace"))
+    if workspace:
+        existing.workspace = AgentWorkspace.from_dict(
+            {**existing.workspace.to_dict(), **workspace}
+        )
+    if "workspace_dir" in data:
+        existing.workspace.dir = str(data.get("workspace_dir") or "")
+
+    agent_store.update_agent(existing)
+    _publish_sync(ev.AGENT_UPDATED, {"agent_id": existing.id, "fields": sorted(data)})
+    return existing
+
+
+def archive_agent(agent_id: str) -> Agent:
+    agent = agent_store.archive_agent(agent_id)
+    _publish_sync(ev.AGENT_ARCHIVED, {"agent_id": agent.id})
+    return agent
+
+
+def restore_agent(agent_id: str) -> Agent:
+    agent = agent_store.restore_agent(agent_id)
+    _publish_sync(ev.AGENT_UPDATED, {"agent_id": agent.id, "fields": ["archived_at"]})
+    return agent
+
+
+def delete_agent(agent_id: str) -> bool:
+    deleted = agent_store.delete_agent(agent_id)
+    if deleted:
+        _publish_sync(ev.AGENT_ARCHIVED, {"agent_id": agent_id, "deleted": True})
+    return deleted
+
+
+def list_agents(*, include_archived: bool = False) -> list[dict[str, Any]]:
+    return [
+        agent_summary(agent)
+        for agent in agent_store.list_agents(include_archived=include_archived)
+    ]
+
+
+def agent_summary(agent: Agent) -> dict[str, Any]:
+    latest = run_store.latest_run(agent.id)
+    active = None
+    for run in run_store.list_runs(agent.id, limit=5):
+        if run.status.value == "running":
+            active = run
+            break
+    threads = thread_store.list_threads(agent.id, limit=1)
+    data = agent.to_dict()
+    data.update(
+        {
+            "autonomy": agent.policy.autonomy,
+            "active_goal": None,
+            "current_task": (
+                {
+                    "id": active.id,
+                    "title": (active.input or "Working")[:80],
+                    "run_id": active.id,
+                }
+                if active is not None
+                else None
+            ),
+            "last_run_at": _epoch(latest.finished_at or latest.started_at) if latest else None,
+            "next_run_at": None,
+            "unread": 0,
+            "pinned": False,
+            "section": "",
+            "thread_id": threads[0].id if threads else "",
+            "readiness": readiness(agent),
+        }
+    )
+    return data
+
+
+def home(agent_id: str) -> dict[str, Any]:
+    agent = get_agent(agent_id)
+    runs = run_store.list_runs(agent_id, limit=20)
+    running = next((run for run in runs if run.status.value == "running"), None)
+    activity = [
+        {
+            "kind": "run",
+            "at": run.finished_at or run.started_at or run.created_at,
+            "title": (run.output or run.input or "Run")[:120],
+            "status": run.status.value,
+            "run_id": run.id,
+        }
+        for run in runs[:10]
+    ]
+    now: dict[str, Any] = {"task": None, "run": None, "plan": [], "step": "", "usage": {}, "controls": {"stop": False, "steer": False, "desk": False}}
+    if running is not None:
+        now = {
+            "task": None,
+            "run": running.to_dict(),
+            "plan": [],
+            "step": "Working",
+            "usage": running.usage,
+            "controls": {"stop": True, "steer": False, "desk": bool(agent.capabilities.desk_profile)},
+        }
+    return {
+        "agent": agent.to_dict(),
+        "readiness": readiness(agent),
+        "now": now,
+        "goals": [],
+        "outcomes": [],
+        "activity": activity,
+        "schedule": [],
+        "memory": [],
+        "workspace": {"files": [], "artifacts": []},
+        "capabilities": {
+            "tools": tool_inventory(agent),
+            "skills": list(agent.capabilities.skills),
+            "mcp_servers": list(agent.capabilities.mcp_servers),
+        },
+        "threads": [thread.to_dict() for thread in thread_store.list_threads(agent_id)],
+    }
+
+
+def ensure_workspace(agent: Agent) -> Path:
+    raw = str(agent.workspace.dir or "").strip()
+    path = (
+        Path(raw).expanduser()
+        if raw
+        else Path.home() / ".palimind" / "agent_workspaces" / agent.id
+    )
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _publish_sync(event_type: str, data: dict[str, Any]) -> None:
+    try:
+        ev.publish_sync(event_type, data)
+    except Exception:  # noqa: BLE001 - events are best-effort for CRUD
+        pass
+
+
+__all__ = [
+    "agent_from_payload",
+    "agent_summary",
+    "archive_agent",
+    "create_agent",
+    "delete_agent",
+    "ensure_workspace",
+    "get_agent",
+    "home",
+    "ids",
+    "list_agents",
+    "readiness",
+    "restore_agent",
+    "slugify",
+    "update_agent",
+    "validate_name",
+]

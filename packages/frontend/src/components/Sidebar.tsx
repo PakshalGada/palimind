@@ -11,6 +11,9 @@ import { resolveScope } from "../lib/scope";
 import { isRetentionExpired } from "../utils/retention";
 import type { KnowledgeSpace } from "../types";
 import CreateSpaceDialog from "../features/knowledge/CreateSpaceDialog";
+import AgentsNav from "../features/agents/AgentsNav";
+import AgentsNavV2 from "../features/agents/v2/roster/AgentsNavV2";
+import { AGENTS_V2_ENABLED } from "../features/agents/v2/flag";
 import {
   Dialog,
   EmptyState,
@@ -109,6 +112,7 @@ export default function Sidebar() {
     shortcutOverrides,
     activeProjectId,
     activeProjectName,
+    setActiveProjectId,
   } = useApp();
 
   const chatScope = () =>
@@ -191,6 +195,7 @@ export default function Sidebar() {
 
   const handleSetActive = async (path: string) => {
     try {
+      if (activeProjectId) setActiveProjectId(null);
       await api.fields.setActive(path);
       await fetchFields();
     } catch (e) {
@@ -201,6 +206,7 @@ export default function Sidebar() {
 
   const handleSetActiveSpace = async (space: KnowledgeSpace) => {
     try {
+      if (activeProjectId) setActiveProjectId(null);
       const data = await api.spaces.activate(space.id);
       if (data.error) {
         addToast(data.error, { tone: "error" });
@@ -752,6 +758,8 @@ export default function Sidebar() {
 
       <Scrollbar className="sb-context">
         {activeView === "chat" && sessionsSection}
+        {activeView === "agents" &&
+          (AGENTS_V2_ENABLED ? <AgentsNavV2 /> : <AgentsNav />)}
         {activeView === "knowledge" && (
           <>
             {knowledgeSection}

@@ -1,0 +1,86 @@
+import { useEffect } from 'react';
+import { AppIcon } from '../../../../ui/AppIcon';
+import { Avatar, Button, Chip, IconButton } from '../../../../ui/primitives';
+import { StatusPill } from '../components/StatusPill';
+import AgentChatV2 from './AgentChatV2';
+import {
+  loadThreads,
+  newThread,
+  openIndex,
+  useAgentsV2,
+} from '../store/agentsStore';
+
+export default function AgentViewV2() {
+  const state = useAgentsV2();
+  const agent = state.agents.find((item) => item.id === state.route.agentId) ?? null;
+
+  useEffect(() => {
+    if (agent && !state.threads[agent.id]) void loadThreads(agent.id);
+  }, [agent, state.threads]);
+
+  if (!agent) {
+    return (
+      <div className="a2-index">
+        <header className="a2-index__head">
+          <div>
+            <p className="a2-eyebrow">Agents</p>
+            <h1 className="a2-title">Agent not found</h1>
+            <p className="a2-subtitle">It may have been archived or deleted.</p>
+          </div>
+          <Button onClick={openIndex}>
+            <AppIcon name="arrow-left" size={14} />
+            Control room
+          </Button>
+        </header>
+      </div>
+    );
+  }
+
+  const threads = state.threads[agent.id] || [];
+  const activeThreadId = state.activeThread[agent.id] || '';
+
+  return (
+    <div className="a2-agent">
+      <header className="a2-agent__head">
+        <IconButton label="Back to agents" onClick={openIndex}>
+          <AppIcon name="arrow-left" size={16} />
+        </IconButton>
+        <Avatar name={agent.display_name || agent.name} size="md" />
+        <div className="a2-agent__id">
+          <div className="a2-agent__name-row">
+            <h1 className="a2-agent__name">{agent.display_name || agent.name}</h1>
+            <StatusPill status={agent.status} />
+          </div>
+          <p className="a2-agent__role">{agent.role || 'Local teammate'}</p>
+        </div>
+        <div className="a2-agent__chips">
+          <Chip tone="muted">{agent.model.provider} / {agent.model.model || 'default'}</Chip>
+          <Chip tone={agent.autonomy === 'act' ? 'accent' : 'muted'}>
+            {agent.autonomy === 'act' ? 'Act' : 'Ask'}
+          </Chip>
+        </div>
+        <Button size="sm" onClick={() => void newThread(agent.id)}>
+          <AppIcon name="plus" size={13} />
+          New thread
+        </Button>
+      </header>
+
+      {!agent.readiness.ready && (
+        <div className="a2-banner a2-banner--warn">
+          <strong>Setup needed.</strong> {agent.readiness.issues.join(' ')}
+        </div>
+      )}
+
+      <AgentChatV2
+        agentId={agent.id}
+        agentName={agent.display_name || agent.name}
+        ready={agent.readiness.ready}
+        threads={threads}
+        activeThreadId={activeThreadId}
+        messages={activeThreadId ? state.messages[activeThreadId] || [] : []}
+        live={activeThreadId ? state.live[activeThreadId] : undefined}
+        onNewThread={() => void newThread(agent.id)}
+      />
+    </div>
+  );
+}

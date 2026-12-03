@@ -10,6 +10,8 @@ import {
   citationPayloadFromEvent,
   initialStreamState,
   parseStreamEvent,
+  type AskMeta,
+  type AskTimings,
   type StreamEvent,
   type StreamState,
 } from './types';
@@ -68,6 +70,10 @@ export interface SendRequest {
   attachmentIds?: string[];
   /** Marker for a reply quote; stored on the user message. */
   replyTo?: number;
+  /** Regenerate this user turn as a new sibling answer branch. */
+  regenerateFrom?: number;
+  /** The prompt is already in the transcript; don't echo it again. */
+  suppressUserEcho?: boolean;
   activity: ActivityInfo;
   agentLoading?: { seed: string; name: string } | null;
 }
@@ -208,6 +214,7 @@ export function useChatStream(activityStore: ActivityStore): ChatStream {
         type: 'start',
         userText: request.userText ?? request.text,
         sessionId: request.sessionId,
+        suppressUserEcho: request.suppressUserEcho,
       });
       setIsGenerating(true);
 
@@ -243,6 +250,7 @@ export function useChatStream(activityStore: ActivityStore): ChatStream {
       if (request.files?.length) params.set('files', request.files.join(','));
       if (request.attachmentIds?.length) params.set('attachment_ids', request.attachmentIds.join(','));
       if (request.replyTo) params.set('reply_to', String(request.replyTo));
+      if (request.regenerateFrom) params.set('regenerate_from', String(request.regenerateFrom));
       // The server echoes this in its first `session` event; Stop uses it.
       let streamKey = makeStreamKey();
       params.set('stream_id', streamKey);
@@ -477,6 +485,46 @@ export function useChatStream(activityStore: ActivityStore): ChatStream {
               rawRef.current = event.text;
               flushAnswer(true);
             }
+            break;
+
+          case 'ask_meta':
+            dispatch({
+              type: 'setAskMeta',
+              meta: {
+                grounded: Boolean(event.grounded),
+                instant: Boolean(event.instant),
+                early_exit: Boolean(event.early_exit),
+                cached: Boolean(event.cached),
+                consulted: Number(event.consulted || 0),
+                total_files: Number(event.total_files || 0),
+                sources: event.sources || [],
+                passages: Number(event.passages || 0),
+                confidence: Number(event.confidence || 0),
+                kind: String(event.kind || 'explain'),
+                model: String(event.model || ''),
+              } satisfies AskMeta,
+            });
+            break;
+
+          case 'ask_timings':
+            dispatch({
+              type: 'setAskTimings',
+              timings: {
+                retrieve_ms: Number(event.retrieve_ms || 0),
+                ttft_ms: Number(event.ttft_ms || 0),
+                total_ms: Number(event.total_ms || 0),
+                prompt_tokens: Number(event.prompt_tokens || 0),
+                output_tokens: Number(event.output_tokens || 0),
+                cached: Boolean(event.cached),
+                kind: String(event.kind || 'explain'),
+                instant: Boolean(event.instant),
+                early_exit: Boolean(event.early_exit),
+                stages: (event.stages as Record<string, number>) || {},
+                model: String(event.model || ''),
+                consulted: event.consulted,
+                total_files: event.total_files,
+              } satisfies AskTimings,
+            });
             break;
 
           case 'error':

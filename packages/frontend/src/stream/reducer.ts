@@ -17,6 +17,7 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
         ...initialStreamState,
         status: 'streaming',
         userText: action.userText,
+        suppressUserEcho: Boolean(action.suppressUserEcho),
         sessionId: action.sessionId,
         startedAt: Date.now(),
         revision: state.revision + 1,
@@ -57,6 +58,10 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
       return next({ activityLabel: action.label });
     case 'setModelNotice':
       return next({ modelNotice: action.notice });
+    case 'setAskMeta':
+      return next({ askMeta: action.meta });
+    case 'setAskTimings':
+      return next({ askTimings: action.timings });
     case 'setEscalation':
       return next({ escalation: action.escalation });
     case 'setDuration':

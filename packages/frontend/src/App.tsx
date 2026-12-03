@@ -21,6 +21,7 @@ import { resolveScope } from './lib/scope';
 import { speech } from './utils/speech';
 import { getVoice, isAutoSpeakOn } from './utils/voicePrefs';
 import { ChatStreamProvider } from './stream/ChatStream';
+import { AGENTS_V2_ENABLED } from './features/agents/v2/flag';
 
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
 const KnowledgeGraph = lazy(() => import('./components/KnowledgeGraph'));
@@ -31,6 +32,7 @@ const ResearchPlanModal = lazy(() => import('./components/ResearchPlanModal'));
 const TaskMonitor = lazy(() => import('./components/TaskMonitor'));
 const AgentManager = lazy(() => import('./features/agents/AgentManager'));
 const AgentsWorkspace = lazy(() => import('./features/agents/AgentsWorkspace'));
+const AgentsShellV2 = lazy(() => import('./features/agents/v2/AgentsShellV2'));
 const ProjectsView = lazy(() => import('./features/projects/ProjectsView'));
 const ArtifactsView = lazy(() => import('./features/artifacts/ArtifactsView'));
 const KnowledgeView = lazy(() => import('./features/knowledge/KnowledgeView'));
@@ -70,7 +72,8 @@ export default function App() {
         window.history.replaceState(null, '', '#chat');
       }
       const views = ['chat', 'agents', 'knowledge', 'projects', 'artifacts'];
-      if (views.includes(value)) setActiveView(value as typeof activeView);
+      const head = value.split('/')[0];
+      if (views.includes(head)) setActiveView(head as typeof activeView);
     };
     fromHash();
     window.addEventListener('hashchange', fromHash);
@@ -78,7 +81,12 @@ export default function App() {
   }, [setActiveView]);
 
   useEffect(() => {
-    if (window.location.hash.replace(/^#\/?/, '') !== activeView) {
+    const hash = window.location.hash.replace(/^#\/?/, '');
+    if (activeView === 'agents' && hash.startsWith('agents')) return;
+    // A deep link to an agent is resolved by the routing effect above; don't
+    // clobber it with the previous view while the state update is pending.
+    if (activeView === 'chat' && hash.startsWith('agents/')) return;
+    if (hash !== activeView) {
       window.history.replaceState(null, '', `#${activeView}`);
     }
   }, [activeView]);
@@ -176,8 +184,8 @@ export default function App() {
     },
     'agents.kanban': () => {
       setActiveView('agents');
-      setAgentsView('work');
-      setAgentsWorkTab('board');
+      setAgentsView('hq');
+      setAgentsWorkTab('tasks');
     },
     'chat.quick-ask': () => {
       window.dispatchEvent(new Event('palimind:quick-ask'));
@@ -289,7 +297,8 @@ export default function App() {
         <div className="view-enter" key={activeView}>
           <Suspense fallback={null}>
             {activeView === 'chat' && <ChatArea />}
-            {activeView === 'agents' && <AgentsWorkspace />}
+            {activeView === 'agents' &&
+              (AGENTS_V2_ENABLED ? <AgentsShellV2 /> : <AgentsWorkspace />)}
             {activeView === 'knowledge' && <KnowledgeView />}
             {activeView === 'projects' && <ProjectsView />}
             {activeView === 'artifacts' && <ArtifactsView />}

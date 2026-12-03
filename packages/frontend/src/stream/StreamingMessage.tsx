@@ -1,6 +1,6 @@
 import CollapsibleMessage from '../components/CollapsibleMessage';
 import { SourcesPanel } from '@/components/sources/SourcesPanel';
-import type { StreamState, VideoTarget } from './types';
+import type { AskMeta, AskTimings, StreamState, VideoTarget } from './types';
 
 /**
  * The answer half of the live turn. Sources sit under the answer; the activity
@@ -67,6 +67,96 @@ export function LiveRunFooter({
   );
 }
 
+function AskGroundingFooter({
+  meta,
+  timings,
+  settled,
+}: {
+  meta: AskMeta;
+  timings: AskTimings | null;
+  settled: boolean;
+}) {
+  if (!settled) return null;
+  const depth = meta.instant ? 'Instant' : meta.early_exit ? 'Fast · keyword' : 'Fast';
+  const ms = timings?.total_ms ? `${Math.round(timings.total_ms)} ms` : null;
+  if (!meta.grounded && !meta.consulted) {
+    return (
+      <div className="ask-grounding ask-grounding--empty">
+        <span>No indexed source matched this question.</span>
+        <button
+          type="button"
+          className="knowledge-link"
+          onClick={() => window.dispatchEvent(new CustomEvent('palimind:open-knowledge-tab', { detail: { tab: 'files' } }))}
+        >
+          Open Files
+        </button>
+        <button
+          type="button"
+          className="knowledge-link"
+          onClick={() => window.dispatchEvent(new CustomEvent('palimind:add-source'))}
+        >
+          Add a source
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="ask-grounding">
+      <span className="ask-grounding__summary">
+        Grounded in {meta.passages || meta.sources.length || 1} passage
+        {(meta.passages || meta.sources.length || 1) === 1 ? '' : 's'}
+        {meta.total_files ? ` · ${meta.consulted} of ${meta.total_files} files` : ''}
+        {' · '}
+        {depth}
+        {ms ? ` · ${ms}` : ''}
+        {meta.cached ? ' · cached' : ''}
+      </span>
+      {meta.sources.length ? (
+        <details className="ask-grounding__details">
+          <summary>Sources</summary>
+          <ul>
+            {meta.sources.map((source, index) => (
+              <li key={`${source.file}-${index}`}>
+                <span title={source.file}>
+                  {source.title || source.file.split('/').pop()}
+                  {source.section ? ` → ${source.section}` : ''}
+                </span>
+                {source.page ? <span>p. {source.page}</span> : null}
+                <button
+                  type="button"
+                  className="knowledge-link"
+                  onClick={() => {
+                    if (source.source_id) {
+                      window.dispatchEvent(
+                        new CustomEvent('palimind:open-source', {
+                          detail: { sourceId: source.source_id },
+                        }),
+                      );
+                    } else if (source.file) {
+                      window.dispatchEvent(
+                        new CustomEvent('palimind:open-knowledge-source', {
+                          detail: { path: source.file },
+                        }),
+                      );
+                    }
+                  }}
+                >
+                  open
+                </button>
+                {source.url ? (
+                  <a href={source.url} target="_blank" rel="noreferrer">
+                    original
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 export default function StreamingMessage({
   state,
   messageIndex,
@@ -109,6 +199,13 @@ export default function StreamingMessage({
         legacySources={state.sources}
         onOpenVideo={onOpenVideo}
       />
+      {state.askMeta ? (
+        <AskGroundingFooter
+          meta={state.askMeta}
+          timings={state.askTimings}
+          settled={state.status !== 'streaming'}
+        />
+      ) : null}
       <LiveRunFooter
         usage={state.usage}
         escalation={state.escalation}

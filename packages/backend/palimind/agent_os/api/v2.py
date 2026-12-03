@@ -1,0 +1,356 @@
+"""HTTP surface for Agent OS (``/api/v2``).
+
+The v1 agent router stays mounted during the cutover.  This router owns the
+new contract only; it never imports the legacy API module.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+
+from palimind.agent_os.api import dto
+from palimind.agent_os.compat import legacy_import
+from palimind.agent_os.domain import events as ev
+from palimind.agent_os.domain import ids
+from palimind.agent_os.domain.errors import AgentOSError
+from palimind.agent_os.engine.provider import provider_status
+from palimind.agent_os.services import agents as agent_service
+from palimind.agent_os.services import chat as chat_service
+from palimind.agent_os.store import runs as run_store
+from palimind.agent_os.store import schema as schema_store
+
+router = APIRouter(prefix="/api/v2", tags=["agent-os"])
+
+
+def _raise(exc: Exception) -> None:
+    if isinstance(exc, AgentOSError):
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    raise exc
+
+
+@router.get("/health")
+def health() -> dict[str, Any]:
+    try:
+        description = schema_store.describe()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)}
+    return {
+        "ok": True,
+        "schema": description,
+        "providers": provider_status(),
+        "active_runs": chat_service.active_runs(),
+    }
+
+
+@router.get("/providers")
+def providers() -> dict[str, Any]:
+    return {"providers": provider_status()}
+
+
+# ── agents ───────────────────────────────────────────────────────────────
+
+
+@router.get("/agents")
+def list_agents(include_archived: bool = False) -> dict[str, Any]:
+    return {
+        "agents": agent_service.list_agents(include_archived=include_archived),
+        "next_cursor": None,
+    }
+
+
+@router.post("/agents", status_code=201)
+def create_agent(payload: dto.AgentCreateIn) -> dict[str, Any]:
+    try:
+        agent = agent_service.create_agent(dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"agent": agent.to_dict(), "readiness": agent_service.readiness(agent)}
+
+
+@router.post("/agents/import-legacy")
+def import_legacy(payload: dto.LegacyImportIn | None = None) -> dict[str, Any]:
+    request = payload or dto.LegacyImportIn()
+    try:
+        return legacy_import.import_legacy(
+            dry_run=request.dry_run, update_existing=request.update_existing
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/agents/{agent_id}")
+def get_agent(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"agent": agent_service.agent_summary(agent)}
+
+
+@router.patch("/agents/{agent_id}")
+def update_agent(agent_id: str, payload: dto.AgentUpdateIn) -> dict[str, Any]:
+    try:
+        agent = agent_service.update_agent(agent_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"agent": agent.to_dict(), "readiness": agent_service.readiness(agent)}
+
+
+@router.post("/agents/{agent_id}/archive")
+def archive_agent(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.archive_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"agent": agent.to_dict()}
+
+
+@router.post("/agents/{agent_id}/restore")
+def restore_agent(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.restore_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"agent": agent.to_dict()}
+
+
+@router.delete("/agents/{agent_id}")
+def delete_agent(agent_id: str) -> dict[str, Any]:
+    try:
+        deleted = agent_service.delete_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Agent not found: {agent_id}")
+    return {"deleted": True, "agent_id": agent_id}
+
+
+@router.get("/agents/{agent_id}/home")
+def agent_home(agent_id: str) -> dict[str, Any]:
+    try:
+        return agent_service.home(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/agents/{agent_id}/readiness")
+def agent_readiness(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return agent_service.readiness(agent)
+
+
+@router.get("/agents/{agent_id}/runs")
+def agent_runs(agent_id: str, limit: int = 50) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"runs": [run.to_dict() for run in run_store.list_runs(agent_id, limit=limit)]}
+
+
+# ── threads and chat ─────────────────────────────────────────────────────
+
+
+@router.get("/agents/{agent_id}/threads")
+def list_threads(agent_id: str, limit: int = 50) -> dict[str, Any]:
+    try:
+        threads = chat_service.list_threads(agent_id, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"threads": [thread.to_dict() for thread in threads]}
+
+
+@router.post("/agents/{agent_id}/threads", status_code=201)
+def create_thread(agent_id: str, payload: dto.ThreadCreateIn | None = None) -> dict[str, Any]:
+    request = payload or dto.ThreadCreateIn()
+    try:
+        thread = chat_service.create_thread(agent_id, title=request.title, kind=request.kind)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"thread": thread.to_dict()}
+
+
+@router.get("/threads/{thread_id}")
+def get_thread(thread_id: str) -> dict[str, Any]:
+    try:
+        thread = chat_service.get_thread(thread_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"thread": thread.to_dict()}
+
+
+@router.get("/threads/{thread_id}/messages")
+def list_messages(thread_id: str, limit: int = 200, before: str = "") -> dict[str, Any]:
+    try:
+        thread = chat_service.get_thread(thread_id)
+        messages = chat_service.messages(thread_id, limit=limit, before=before)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {
+        "thread": thread.to_dict(),
+        "messages": [message.to_dict() for message in messages],
+    }
+
+
+@router.post("/threads/{thread_id}/messages", status_code=202)
+async def post_message(
+    thread_id: str,
+    payload: dto.MessageIn,
+    wait: bool = False,
+) -> dict[str, Any]:
+    try:
+        thread = chat_service.get_thread(thread_id)
+        result = chat_service.send_message(
+            thread.agent_id, payload.text, thread_id=thread_id, wait=True
+        )
+        task = result.get("task")
+        if wait and isinstance(task, asyncio.Task):
+            await task
+            run = run_store.get_run(str(result["run"].id)) or result["run"]
+            return {
+                "run": run.to_dict(),
+                "thread": result["thread"].to_dict(),
+                "message": result["message"].to_dict(),
+                "messages": [
+                    message.to_dict()
+                    for message in chat_service.messages(thread_id=result["thread"].id)
+                ],
+            }
+        if isinstance(task, asyncio.Task):
+            # Keep the task referenced only by the service registry.
+            del task
+        return {
+            "run_id": str(result["run"].id),
+            "thread": result["thread"].to_dict(),
+            "message": result["message"].to_dict(),
+        }
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/messages", status_code=202)
+async def post_agent_message(
+    agent_id: str,
+    payload: dto.MessageIn,
+    wait: bool = False,
+) -> dict[str, Any]:
+    try:
+        result = chat_service.send_message(
+            agent_id, payload.text, thread_id=payload.thread_id, wait=True
+        )
+        if wait:
+            task = result.get("task")
+            if isinstance(task, asyncio.Task):
+                await task
+            run = run_store.get_run(str(result["run"].id)) or result["run"]
+            return {
+                "run": run.to_dict(),
+                "thread": result["thread"].to_dict(),
+                "message": result["message"].to_dict(),
+                "messages": [
+                    message.to_dict()
+                    for message in chat_service.messages(thread_id=result["thread"].id)
+                ],
+            }
+        return {
+            "run_id": str(result["run"].id),
+            "thread": result["thread"].to_dict(),
+            "message": result["message"].to_dict(),
+        }
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+# ── runs ─────────────────────────────────────────────────────────────────
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: str) -> dict[str, Any]:
+    run = run_store.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+    return {"run": run.to_dict()}
+
+
+@router.post("/runs/{run_id}/stop")
+def stop_run(run_id: str) -> dict[str, Any]:
+    try:
+        run = chat_service.stop_run(run_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"run": run.to_dict()}
+
+
+@router.get("/runs/{run_id}/events")
+def run_events(run_id: str) -> dict[str, Any]:
+    run = run_store.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+    return {"run_id": run_id, "trace": run.trace}
+
+
+# ── events ───────────────────────────────────────────────────────────────
+
+
+@router.get("/events")
+async def events_stream(request: Request, once: bool = False) -> StreamingResponse:
+    """Persisted Agent OS feed with Last-Event-ID replay."""
+    from palimind.events import hub as event_hub
+    from palimind.events import sse as event_sse
+    from palimind.events import store as event_store
+
+    last_id = event_sse.last_event_id(request)
+    queue = await event_hub.subscribe(ev.STREAM)
+
+    async def generator() -> AsyncIterator[str]:
+        sent = last_id
+        try:
+            if last_id:
+                missed = await asyncio.to_thread(
+                    event_store.replay, ev.STREAM, last_id, 2000
+                )
+                for item in missed:
+                    sent = max(sent, int(item["event_id"]))
+                    yield event_sse.format_event(item)
+            if once:
+                return
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                if int(item.get("event_id") or 0) <= sent:
+                    continue
+                sent = int(item["event_id"])
+                yield event_sse.format_event(item)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await event_hub.unsubscribe(ev.STREAM, queue)
+
+    return StreamingResponse(generator(), media_type="text/event-stream")
+
+
+# ── misc ─────────────────────────────────────────────────────────────────
+
+
+@router.get("/ids/{kind}")
+def new_id(kind: str) -> dict[str, str]:
+    """Generate an id for clients that optimistically render a new object."""
+    return {"id": ids.new_id(kind)}
+
+
+__all__ = ["router"]

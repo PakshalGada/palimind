@@ -1,11 +1,11 @@
-/* Message-level hover actions — an inline row below the message bubble. */
+/* Message-level actions — a compact primary row plus one overflow menu. */
 
 .message-wrapper {
   position: relative;
 }
 
 .msg-actions {
-  position: static;
+  position: relative;
   align-self: flex-start;
   z-index: 5;
   display: flex;
@@ -13,15 +13,12 @@
   gap: 1px;
   max-height: 0;
   margin-top: 0;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  box-shadow: none;
-  opacity: 0;
+  padding: 0 2px;
   overflow: hidden;
-  transform: translateY(-3px);
+  border-radius: var(--radius-md);
+  opacity: 0;
   pointer-events: none;
+  transform: translateY(-2px);
   transition:
     opacity 0.15s ease,
     transform 0.15s ease,
@@ -32,16 +29,28 @@
   align-self: flex-end;
 }
 .message:hover .msg-actions,
+.message:focus-within .msg-actions,
 .msg-actions:focus-within {
   max-height: 34px;
-  margin-top: 4px;
-  opacity: 1;
+  margin-top: 2px;
+  padding: 2px;
   overflow: visible;
-  transform: translateY(0);
+  opacity: 1;
   pointer-events: auto;
+  transform: translateY(0);
 }
-
-.msg-actions-copy { position: relative; display: inline-flex; }
+/* Touch devices never get :hover; keep the row available. */
+@media (hover: none) {
+  .msg-actions {
+    max-height: 34px;
+    margin-top: 2px;
+    padding: 2px;
+    overflow: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+}
 
 .msg-action-btn {
   display: inline-flex;
@@ -56,49 +65,42 @@
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
-.msg-action-btn:hover { background: var(--color-surface-hover); color: var(--text-main); }
-.msg-action-btn.is-active { color: var(--color-brand); }
-.msg-action-danger:hover { color: var(--color-error); }
-.msg-action-caret { opacity: 0.7; }
-
-/* Speaking indicator: keep the row visible while a message is spoken. */
-.message:has(.msg-action-spin) .msg-actions,
-.message:has(.msg-actions .is-active) .msg-actions {
-  max-height: 34px;
-  margin-top: 4px;
-  opacity: 1;
-  overflow: visible;
-  transform: translateY(0);
-  pointer-events: auto;
+.msg-action-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--text-main);
 }
-.msg-action-spin { animation: msg-action-rotate 1s linear infinite; }
-@keyframes msg-action-rotate {
-  to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .msg-action-spin { animation: none; }
+.msg-action-btn.is-active {
+  color: var(--color-brand);
 }
 
 .msg-actions-menu {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 20;
-  min-width: 190px;
+  z-index: 30;
+  width: 236px;
+  max-height: min(440px, 62vh);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding: 5px;
-  border: none;
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--color-surface-overlay);
   box-shadow: var(--shadow-float);
   animation: msg-menu-in 140ms var(--ease-out) both;
 }
+.user-message .msg-actions-menu {
+  left: auto;
+  right: 0;
+}
 @keyframes msg-menu-in {
   from { opacity: 0; transform: translateY(-3px) scale(0.98); }
 }
 .msg-actions-menu button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   padding: 7px 9px;
   border: none;
@@ -110,7 +112,35 @@
   text-align: left;
   cursor: pointer;
 }
-.msg-actions-menu button:hover { background: var(--color-surface-hover); color: var(--text-main); }
+.msg-actions-menu button:hover,
+.msg-actions-menu button:focus-visible {
+  background: var(--color-surface-hover);
+  color: var(--text-main);
+  outline: none;
+}
+.msg-actions-menu button.is-active {
+  color: var(--color-brand);
+}
+.msg-actions-menu button.is-danger {
+  color: var(--color-error);
+}
+.msg-actions-menu__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+.msg-actions-menu__label {
+  padding: 6px 9px 2px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.msg-actions-menu svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
 
 /* Inline edit form for user messages */
 .message-edit {

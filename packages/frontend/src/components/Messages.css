@@ -480,6 +480,31 @@
     align-items: flex-end;
 }
 
+/* ── quoted reply above a user turn ── */
+.message-reply-quote {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-width: min(620px, 78%);
+    margin: 0 0 4px;
+    padding: 5px 9px;
+    border-left: 2px solid var(--line-strong);
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+    background: var(--surface-2);
+    color: var(--ink-muted);
+    font-size: var(--type-xs);
+    text-align: left;
+}
+.message-reply-quote__author {
+    color: var(--ink-secondary);
+    font-weight: 600;
+}
+.message-reply-quote__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* ── files attached to a user turn ── */
 .message-attachments {
     display: flex;

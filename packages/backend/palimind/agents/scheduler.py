@@ -132,6 +132,10 @@ async def _tick_scheduled() -> None:
 
     now = datetime.now()
     for defn in get_registry().enabled_agents():
+        # New schedules are routines. A migrated agent keeps its legacy fields
+        # for reference but the routine owns the trigger.
+        if getattr(defn, "schedule_routine_id", ""):
+            continue
         if defn.run_mode != "scheduled" or not defn.schedule:
             continue
         if not cron_matches(defn.schedule, now):
@@ -246,6 +250,8 @@ def check_watcher_triggers(root: Path, changed_path: str = "") -> None:
         pass
 
     for defn in get_registry().enabled_agents():
+        if getattr(defn, "schedule_routine_id", ""):
+            continue
         if defn.run_mode != "watcher" or not defn.watcher_pattern:
             continue
         pattern = defn.watcher_pattern

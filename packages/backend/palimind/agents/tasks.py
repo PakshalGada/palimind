@@ -49,6 +49,7 @@ def _row(row: Any) -> dict[str, Any] | None:
         "owner_agent_id": row["owner_agent_id"],
         "status": row["status"],
         "priority": row["priority"],
+        "board_task_id": row["board_task_id"] if "board_task_id" in row.keys() else "",
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "closed_at": row["closed_at"],
@@ -78,6 +79,7 @@ def create_task(
     owner_agent_id: str = "",
     priority: int = 0,
     metadata: dict[str, Any] | None = None,
+    board_task_id: str = "",
 ) -> dict[str, Any]:
     agent_id = str(agent_id or "").strip()
     if not agent_id:
@@ -107,8 +109,8 @@ def create_task(
             """
             INSERT INTO agent_tasks
                 (id, agent_id, thread_id, parent_task_id, owner_agent_id, status,
-                 priority, value, created_at, updated_at, closed_at)
-            VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, NULL)
+                 priority, board_task_id, value, created_at, updated_at, closed_at)
+            VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, NULL)
             """,
             (
                 task_id,
@@ -117,6 +119,7 @@ def create_task(
                 str(parent_task_id or ""),
                 str(owner_agent_id or agent_id),
                 int(priority or 0),
+                str(board_task_id or ""),
                 json.dumps(value),
                 now,
                 now,
@@ -241,6 +244,28 @@ def update_task(task_id: str, **changes: Any) -> dict[str, Any] | None:
                 closed_at,
                 task_id,
             ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    updated = get_task(task_id)
+    if updated and updated.get("board_task_id"):
+        try:
+            from palimind.agents.task_bridge import sync_lane_to_board
+
+            sync_lane_to_board(updated)
+        except Exception as exc:  # noqa: BLE001 - the lane write must not fail
+            print(f"[agents] could not sync lane {task_id} to its board task: {exc}")
+    return updated
+
+
+def link_board_task(task_id: str, board_task_id: str) -> dict[str, Any] | None:
+    """Attach an existing lane to a board task (used by the one-time migration)."""
+    conn = state_store.state_connection()
+    try:
+        conn.execute(
+            "UPDATE agent_tasks SET board_task_id=?, updated_at=? WHERE id=?",
+            (str(board_task_id or ""), _now(), task_id),
         )
         conn.commit()
     finally:

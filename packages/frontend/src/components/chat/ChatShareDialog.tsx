@@ -30,7 +30,7 @@ export default function ChatShareDialog({
   const [includeArtifacts, setIncludeArtifacts] = useState(true);
 
   const session = sessions.find((item) => item.id === activeSessionId);
-  const messages = session?.messages ?? [];
+  const messages = useMemo(() => session?.messages ?? [], [session?.messages]);
   const artifacts = useMemo(() => collectArtifacts(messages), [messages]);
   const sources = useMemo(() => {
     const map = new Map<string, { title?: string; url?: string; file?: string; section?: string; kind?: string }>();

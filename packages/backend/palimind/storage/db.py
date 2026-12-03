@@ -934,6 +934,42 @@ def build_fts_query(query: str, mode: str = "any") -> str:
     return joiner.join(f'"{w}"*' for w in terms)
 
 
+_FTS_SELECT = """
+    SELECT c.id, f.path, c.chunk_index, c.chunk_type, c.content,
+           chunks_fts.rank,
+           c.section_title, c.subsection, c.parent_section, c.main_section,
+           c.page_number, f.doc_year, f.doc_type, f.entity_name
+    FROM chunks_fts
+    JOIN chunks c ON chunks_fts.rowid = c.id
+    JOIN files f ON c.file_id = f.id
+    WHERE chunks_fts MATCH ?
+    ORDER BY chunks_fts.rank
+    LIMIT ?
+"""
+
+
+def _fts_rows_to_results(rows: list[tuple]) -> list[dict]:
+    return [
+        {
+            "chunk_db_id": row[0],
+            "file_path": row[1],
+            "chunk_index": row[2],
+            "chunk_type": row[3],
+            "content": row[4],
+            "score": -row[5],
+            "section_title": row[6] or "",
+            "subsection": row[7] or "",
+            "parent_section": row[8] or "",
+            "main_section": row[9] or "",
+            "page_number": row[10],
+            "doc_year": row[11],
+            "doc_type": row[12] or "other",
+            "entity_name": row[13] or "",
+        }
+        for row in rows
+    ]
+
+
 def fts_search(
     conn: sqlite3.Connection, query: str, limit: int = 5, *, mode: str = "any"
 ) -> list[dict]:
@@ -943,45 +979,28 @@ def fts_search(
         return []
 
     try:
-        cur = conn.execute(
-            """
-            SELECT c.id, f.path, c.chunk_index, c.chunk_type, c.content,
-                   chunks_fts.rank,
-                   c.section_title, c.subsection, c.parent_section, c.main_section,
-                   c.page_number, f.doc_year, f.doc_type, f.entity_name
-            FROM chunks_fts
-            JOIN chunks c ON chunks_fts.rowid = c.id
-            JOIN files f ON c.file_id = f.id
-            WHERE chunks_fts MATCH ?
-            ORDER BY chunks_fts.rank
-            LIMIT ?
-            """,
-            (fts_query, limit),
-        )
+        cur = conn.execute(_FTS_SELECT, (fts_query, limit))
     except Exception:
         return []
+    return _fts_rows_to_results(cur.fetchall())
 
-    results = []
-    for row in cur.fetchall():
-        results.append(
-            {
-                "chunk_db_id": row[0],
-                "file_path": row[1],
-                "chunk_index": row[2],
-                "chunk_type": row[3],
-                "content": row[4],
-                "score": -row[5],
-                "section_title": row[6] or "",
-                "subsection": row[7] or "",
-                "parent_section": row[8] or "",
-                "main_section": row[9] or "",
-                "page_number": row[10],
-                "doc_year": row[11],
-                "doc_type": row[12] or "other",
-                "entity_name": row[13] or "",
-            }
-        )
-    return results
+
+def fts_phrase_search(
+    conn: sqlite3.Connection, phrase_query: str, limit: int = 5
+) -> list[dict]:
+    """Run an exact FTS5 phrase query (``"quoted words"``).
+
+    Kept separate from :func:`fts_search` so the normal OR/AND builder cannot
+    split a phrase back into loose terms.
+    """
+    phrase_query = (phrase_query or "").strip()
+    if not phrase_query:
+        return []
+    try:
+        cur = conn.execute(_FTS_SELECT, (phrase_query, limit))
+    except Exception:
+        return []
+    return _fts_rows_to_results(cur.fetchall())
 
 
 def fts_search_filtered(

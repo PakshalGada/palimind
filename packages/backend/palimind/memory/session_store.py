@@ -814,6 +814,12 @@ def _consume_stopped_marker(root: Path, session_id: str) -> bool:
     return stamp is not None and time.monotonic() - stamp < _STOPPED_TURN_TTL
 
 
+def clear_stopped_turn(root: Path, session_id: str) -> None:
+    """Discard a stale stop marker before a turn that skips the user append."""
+    with _LOCK:
+        _STOPPED_TURNS.pop(_turn_key(root, session_id), None)
+
+
 def _insert_message(
     conn: sqlite3.Connection,
     session_id: str,
@@ -898,10 +904,14 @@ def persist_stopped_turn(
             if conn.execute("SELECT 1 FROM sessions WHERE id=?", (session_id,)).fetchone() is None:
                 conn.rollback()
                 return False
-            last = conn.execute(
-                "SELECT role FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1",
-                (session_id,),
-            ).fetchone()
+            # Check the active path's leaf, not the newest row globally: a
+            # regenerated answer can leave an older sibling with a higher id.
+            leaf = _active_leaf(conn, session_id)
+            last = (
+                conn.execute("SELECT role FROM messages WHERE id=?", (leaf,)).fetchone()
+                if leaf is not None
+                else None
+            )
             if last is None or last[0] != "user":
                 conn.rollback()
                 return False

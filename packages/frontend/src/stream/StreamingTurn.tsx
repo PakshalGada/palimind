@@ -44,11 +44,13 @@ export default function StreamingTurn({ activeSessionId }: { activeSessionId: st
         messageIndex={messageIndex}
       />
 
-      <div className="message user-message">
-        <div className="message-wrapper">
-          <MessageContent content={state.userText} commandChip />
+      {!state.suppressUserEcho && (
+        <div className="message user-message">
+          <div className="message-wrapper">
+            <MessageContent content={state.userText} commandChip />
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="message system-message live-run-message">
         <div className="message-wrapper">

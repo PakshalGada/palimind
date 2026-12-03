@@ -15,8 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from palimind.spaces import web_source
-from palimind.spaces import policy
+from palimind.spaces import policy, web_source
 from palimind.storage.db import (
     attach_collection,
     delete_source,
@@ -755,8 +754,34 @@ def source_content(root: Path, source_id: str) -> dict | None:
     text = ""
     if rel and not row.get("redacted"):
         target = root / rel
+        suffix = target.suffix.lower()
+        text_suffixes = {
+            ".md",
+            ".markdown",
+            ".txt",
+            ".csv",
+            ".json",
+            ".yaml",
+            ".yml",
+            ".html",
+            ".htm",
+            ".xml",
+            ".py",
+            ".js",
+            ".ts",
+            ".tsx",
+            ".css",
+            ".sql",
+            ".log",
+        }
         try:
-            text = target.read_text("utf-8", errors="replace")
+            if suffix in text_suffixes:
+                text = target.read_text("utf-8", errors="replace")
+            elif target.exists():
+                text = (
+                    f"This is a saved {suffix.lstrip('.').upper() or 'binary'} file. "
+                    "Open the original file or inspect it in the Files tab."
+                )
         except OSError:
             text = ""
     elif row.get("redacted"):
@@ -765,7 +790,27 @@ def source_content(root: Path, source_id: str) -> dict | None:
         "source": _public(row),
         "content": text,
         "related": related_sources(root, source_id),
+        "collections": collections_for_source(root, source_id),
     }
+
+
+def collections_for_source(root: Path, source_id: str) -> list[dict]:
+    """Collections that currently contain one source, for the reader."""
+    conn = get_connection(Path(root))
+    try:
+        rows = conn.execute(
+            """
+            SELECT c.id, c.name
+            FROM collections c
+            JOIN source_collections sc ON sc.collection_id = c.id
+            WHERE sc.source_id = ?
+            ORDER BY c.name
+            """,
+            (str(source_id),),
+        ).fetchall()
+        return [{"id": row[0], "name": row[1]} for row in rows]
+    finally:
+        conn.close()
 
 
 # ── collections ──────────────────────────────────────────────────────────────

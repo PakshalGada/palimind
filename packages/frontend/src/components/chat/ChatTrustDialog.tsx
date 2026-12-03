@@ -77,6 +77,7 @@ export default function ChatTrustDialog({
     agentId: selectedAgentId,
     projectId: activeProjectId,
   });
+  const retentionStorageKey = retentionKey(activeSessionId);
 
   useEffect(() => {
     if (!open) return;
@@ -93,7 +94,7 @@ export default function ChatTrustDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, retentionKey(activeSessionId), activeSessionId]);
+  }, [open, retentionStorageKey, activeSessionId]);
 
   const contextText = useMemo(() => {
     const messages = (session?.messages ?? []).slice(-16).map((message) => {

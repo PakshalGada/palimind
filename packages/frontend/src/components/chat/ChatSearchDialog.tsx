@@ -14,7 +14,7 @@ export default function ChatSearchDialog({
   const { sessions, activeSessionId } = useApp();
   const [query, setQuery] = useState('');
   const session = sessions.find((item) => item.id === activeSessionId);
-  const messages = session?.messages ?? [];
+  const messages = useMemo(() => session?.messages ?? [], [session?.messages]);
 
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -50,6 +50,13 @@ export default function ChatSearchDialog({
             autoFocus
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && results[0]) {
+                event.preventDefault();
+                const first = results[0];
+                jump(first.index, first.message.id);
+              }
+            }}
             placeholder="Search messages…"
             aria-label="Search chat messages"
           />

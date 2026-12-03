@@ -15,9 +15,12 @@ from typing import Any
 from fastapi.responses import StreamingResponse
 
 from palimind.ask.flash import (
+    _CACHE_VERSION,
+    _PROMPT_VERSION,
     answer_cache_get,
     answer_cache_set,
     fast_ask,
+    followup_search_query,
     index_fingerprint,
 )
 from palimind.ask.router import normalize_query
@@ -79,6 +82,7 @@ def _sources_from_results(results: list[dict[str, Any]]) -> list[Any]:
                     result.get("section_title") or result.get("main_section") or ""
                 ),
                 url=str(result.get("source_url") or ""),
+                source_id=str(result.get("source_id") or ""),
             )
         )
     return sources
@@ -92,6 +96,134 @@ def _user_prompt(query: str, context: str, consulted: int, total: int) -> str:
         f"Question: {query}\n\n"
         "Answer from the documents above. Cite [n] for every factual claim."
     )
+
+
+_META_SOURCE_LIMIT = 8
+
+
+def _meta_sources(
+    sources: list[Any] | None,
+    results: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Normalize Source objects, citation dicts or result rows for the UI."""
+    pages: dict[tuple[str, str], Any] = {}
+    for result in results:
+        file = str(result.get("file_path") or "")
+        section = str(result.get("section_title") or result.get("main_section") or "")
+        if file:
+            pages.setdefault((file, section), result.get("page_number"))
+
+    payload: list[dict[str, Any]] = []
+    for source in sources or []:
+        if isinstance(source, dict):
+            file = str(source.get("file") or source.get("file_path") or "")
+            section = str(source.get("section") or "")
+            title = str(source.get("title") or "")
+            url = str(source.get("url") or "")
+            page = source.get("page")
+            source_id = str(source.get("source_id") or "")
+        else:
+            file = str(getattr(source, "file", "") or getattr(source, "file_path", "") or "")
+            section = str(getattr(source, "section", "") or "")
+            title = str(getattr(source, "title", "") or "")
+            url = str(getattr(source, "url", "") or "")
+            page = getattr(source, "page", None)
+            source_id = str(getattr(source, "source_id", "") or "")
+        if not file:
+            continue
+        if page is None:
+            page = pages.get((file, section))
+        payload.append(
+            {
+                "file": file,
+                "title": title or Path(file).name,
+                "section": section,
+                "page": page,
+                "url": url,
+                "source_id": source_id,
+            }
+        )
+        if len(payload) >= _META_SOURCE_LIMIT:
+            return payload
+
+    if payload:
+        return payload
+    for result in results[:_META_SOURCE_LIMIT]:
+        file = str(result.get("file_path") or "")
+        if not file:
+            continue
+        section = str(result.get("section_title") or result.get("main_section") or "")
+        payload.append(
+            {
+                "file": file,
+                "title": str(result.get("source_title") or Path(file).name),
+                "section": section,
+                "page": result.get("page_number"),
+                "url": str(result.get("source_url") or ""),
+                "source_id": str(result.get("source_id") or ""),
+            }
+        )
+    return payload
+
+
+def _ask_meta_event(
+    packet: dict[str, Any] | None,
+    *,
+    model: str,
+    cached: bool,
+    sources: list[Any] | None = None,
+    results: list[dict[str, Any]] | None = None,
+    consulted: int | None = None,
+    total_files: int | None = None,
+    passages: int | None = None,
+) -> dict[str, Any]:
+    """Grounding footer metadata; tolerant of handcrafted test packets."""
+    packet = packet or {}
+    context = packet.get("context") or {}
+    local_results = list(results if results is not None else context.get("results") or [])
+    if sources is None:
+        sources = _sources_from_results(local_results)
+
+    unique_files = {
+        str(result.get("file_path") or "")
+        for result in local_results
+        if result.get("file_path")
+    }
+    for source in sources:
+        if isinstance(source, dict):
+            file = source.get("file") or source.get("file_path")
+        else:
+            file = getattr(source, "file", "")
+        if file:
+            unique_files.add(str(file))
+    if consulted is None:
+        value = context.get("consulted")
+        consulted = int(value) if value is not None else len(unique_files)
+    if total_files is None:
+        value = context.get("total_files")
+        total_files = int(value) if value is not None else int(consulted or 0)
+    if passages is None:
+        value = context.get("total_results")
+        passages = int(value) if value is not None else len(local_results)
+    try:
+        confidence = round(float(packet.get("confidence") or 0.0), 3)
+    except (TypeError, ValueError):
+        confidence = 0.0
+
+    return {
+        "type": "ask_meta",
+        "grounded": bool(local_results or sources or packet.get("instant")),
+        "instant": bool(packet.get("instant")),
+        "early_exit": bool(packet.get("early_exit")),
+        "cached": bool(cached),
+        "consulted": int(consulted or 0),
+        "total_files": int(total_files or 0),
+        "sources": _meta_sources(sources, local_results),
+        "passages": int(passages or 0),
+        "confidence": confidence,
+        "kind": str(packet.get("kind") or "answer"),
+        "model": model,
+    }
 
 
 async def flash_ask_stream(
@@ -127,15 +259,20 @@ async def flash_ask_stream(
 
         yield _reasoning("FlashAsk — fast retrieval, no planner")
         started = time.perf_counter()
+        search_query = followup_search_query(visible, history_to_send)
 
         cache_key = None
         cached_answer = None
         try:
             cache_key = (
+                _CACHE_VERSION,
+                _PROMPT_VERSION,
                 str(active_field),
                 index_fingerprint(active_field),
                 normalize_query(visible),
+                normalize_query(search_query),
                 chat_model,
+                tuple(sorted(files_filter or [])),
             )
             cached_answer = answer_cache_get(cache_key)
         except Exception:  # noqa: BLE001 - caching is optional
@@ -145,6 +282,15 @@ async def flash_ask_stream(
             text = str(cached_answer.get("text") or "")
             cached_refs = list(cached_answer.get("refs") or [])
             cached_payload = cached_answer.get("payload")
+            cached_consulted = cached_answer.get("consulted")
+            cached_total_files = cached_answer.get("total_files")
+            cached_sources = list((cached_payload or {}).get("sources") or [])
+            if not cached_sources:
+                cached_sources = [
+                    {"file": str(path)}
+                    for path in cached_answer.get("source_files") or []
+                    if path
+                ]
             yield _reasoning("Answer cache hit — no retrieval or model call.")
             if cached_refs:
                 yield _sse({"type": "citations", "citations": cached_refs})
@@ -166,9 +312,28 @@ async def flash_ask_stream(
                     "kind": cached_answer.get("kind") or "answer",
                     "instant": bool(cached_answer.get("instant")),
                     "early_exit": bool(cached_answer.get("early_exit")),
+                    "consulted": cached_consulted,
+                    "total_files": cached_total_files,
                     "stages": {},
                     "model": chat_model,
                 }
+            )
+            yield _sse(
+                _ask_meta_event(
+                    {
+                        "kind": cached_answer.get("kind") or "answer",
+                        "instant": cached_answer.get("instant"),
+                        "early_exit": cached_answer.get("early_exit"),
+                        "confidence": cached_answer.get("confidence"),
+                    },
+                    model=chat_model,
+                    cached=True,
+                    sources=cached_sources,
+                    results=[],
+                    consulted=cached_consulted,
+                    total_files=cached_total_files,
+                    passages=cached_answer.get("passages"),
+                )
             )
             if active_sess_id and text:
                 await asyncio.to_thread(
@@ -192,6 +357,7 @@ async def flash_ask_stream(
                 ollama_url=ollama_url,
                 embed_model=embed_model,
                 deadline_ms=deadline_ms,
+                search_query=search_query,
             )
         except Exception as exc:  # noqa: BLE001
             message = f"**Ask failed:** could not read this space ({exc})."
@@ -203,8 +369,19 @@ async def flash_ask_stream(
         retrieve_ms = int(float(packet.get("timings", {}).get("retrieve_ms") or 0))
         stages = dict(packet.get("timings") or {})
         early_exit = bool(packet.get("early_exit"))
-        results = list(packet["context"].get("results") or [])
-        total = len(packet["context"].get("sources") or [])
+        context = packet.get("context") or {}
+        results = list(context.get("results") or [])
+        unique_files = {
+            str(result.get("file_path") or "")
+            for result in results
+            if result.get("file_path")
+        }
+        consulted_raw = context.get("consulted")
+        consulted = (
+            int(consulted_raw) if consulted_raw is not None else len(unique_files)
+        )
+        total_raw = context.get("total_files")
+        total_files = int(total_raw) if total_raw is not None else consulted
         cached = bool(packet.get("cached"))
         if early_exit:
             yield _reasoning(
@@ -225,6 +402,18 @@ async def flash_ask_stream(
             yield _reasoning("No indexed content matched.")
             yield _sse({"type": "token", "text": message})
             yield _sse({"type": "answer_final", "text": message})
+            yield _sse(
+                _ask_meta_event(
+                    packet,
+                    model=chat_model,
+                    cached=cached,
+                    sources=[],
+                    results=[],
+                    consulted=0,
+                    total_files=total_files,
+                    passages=0,
+                )
+            )
             if active_sess_id:
                 await asyncio.to_thread(
                     append_message_to_session,
@@ -282,9 +471,23 @@ async def flash_ask_stream(
                     "kind": packet["kind"],
                     "instant": True,
                     "early_exit": early_exit,
+                    "consulted": consulted,
+                    "total_files": total_files,
                     "stages": stages,
                     "model": chat_model,
                 }
+            )
+            yield _sse(
+                _ask_meta_event(
+                    packet,
+                    model=chat_model,
+                    cached=cached,
+                    sources=sources,
+                    results=results,
+                    consulted=consulted,
+                    total_files=total_files,
+                    passages=len(results),
+                )
             )
             source_files = [str(source.file or "") for source in sources]
             if cache_key:
@@ -298,6 +501,10 @@ async def flash_ask_stream(
                         "instant": True,
                         "early_exit": early_exit,
                         "kind": packet["kind"],
+                        "confidence": packet.get("confidence"),
+                        "consulted": consulted,
+                        "total_files": total_files,
+                        "passages": len(results),
                     },
                 )
             if active_sess_id:
@@ -319,15 +526,18 @@ async def flash_ask_stream(
             return
 
         # ── Model path: the user's chosen model, small prompt, capped output ──
-        context_text = str(packet["context"].get("content") or "")
+        context_text = str(context.get("content") or "")
+        prompt_consulted = consulted
+        prompt_total = max(total_files, consulted)
         if attachment_context:
             context_text = f"{context_text}\n\n{attachment_context}".strip()
-            total += 1
+            prompt_consulted += 1
+            prompt_total = max(prompt_total, prompt_consulted)
         prompt = _user_prompt(
             visible,
             context_text,
-            len(packet["context"].get("sources") or []),
-            total,
+            prompt_consulted,
+            prompt_total,
         )
         history = list(history_to_send or [])[-4:]
 
@@ -425,9 +635,19 @@ async def flash_ask_stream(
                             refs = _text_refs(results)
                             if refs:
                                 yield _sse({"type": "citations", "citations": refs})
+                            consulted = len(
+                                {
+                                    str(result.get("file_path") or "")
+                                    for result in results
+                                    if result.get("file_path")
+                                }
+                            )
                             context_text = deep_text
                             prompt = _user_prompt(
-                                visible, context_text, len(sources), max(total, len(sources))
+                                visible,
+                                context_text,
+                                consulted,
+                                max(total_files, consulted),
                             )
                             agen = open_stream(prompt)
                             try:
@@ -496,9 +716,23 @@ async def flash_ask_stream(
                 "kind": packet["kind"],
                 "instant": False,
                 "early_exit": early_exit,
+                "consulted": consulted,
+                "total_files": total_files,
                 "stages": stages,
                 "model": chat_model,
             }
+        )
+        yield _sse(
+            _ask_meta_event(
+                packet,
+                model=chat_model,
+                cached=cached,
+                sources=sources,
+                results=results,
+                consulted=consulted,
+                total_files=total_files,
+                passages=len(results),
+            )
         )
         print(
             f"[ask] flash model={chat_model} kind={packet['kind']} "
@@ -518,6 +752,10 @@ async def flash_ask_stream(
                     "instant": False,
                     "early_exit": early_exit,
                     "kind": packet["kind"],
+                    "confidence": packet.get("confidence"),
+                    "consulted": consulted,
+                    "total_files": total_files,
+                    "passages": len(results),
                 },
             )
         if active_sess_id and final_text:

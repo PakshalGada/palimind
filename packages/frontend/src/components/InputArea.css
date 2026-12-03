@@ -207,6 +207,53 @@
     margin: 4px 6px;
     background: var(--line);
 }
+/* Context already in the prompt: keep it visible and one click from removal. */
+.composer-context-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    max-width: var(--measure-reading);
+    margin: 0 auto;
+    padding: 0 2px;
+    color: var(--ink-muted);
+    font-size: var(--type-xs);
+}
+.composer-context-strip__label {
+    font-family: var(--font-mono);
+    font-size: var(--type-2xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+.composer-context-strip__chip {
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--ink-secondary);
+    font-family: var(--font-sans);
+    font-size: var(--type-xs);
+    cursor: pointer;
+}
+.composer-context-strip__chip:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+}
+.composer-context-strip__manage {
+    margin-left: auto;
+    padding: 2px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    font-family: var(--font-sans);
+    font-size: var(--type-xs);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.composer-context-strip__manage:hover {
+    color: var(--ink);
+}
 .composer-switch {
     position: relative;
     width: 28px;

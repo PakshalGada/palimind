@@ -11,10 +11,23 @@ import './OverviewView.css';
 function relTime(ts?: number | null): string {
   if (!ts) return '—';
   const diff = Date.now() / 1000 - ts;
+  if (diff < 0) {
+    const ahead = Math.abs(diff);
+    if (ahead < 60) return 'soon';
+    if (ahead < 3600) return `in ${Math.floor(ahead / 60)}m`;
+    if (ahead < 86400) return `in ${Math.floor(ahead / 3600)}h`;
+    return `in ${Math.floor(ahead / 86400)}d`;
+  }
   if (diff < 60) return 'now';
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
   return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function nextRunLabel(ts?: number | null): string {
+  if (!ts) return 'not scheduled';
+  if (ts <= Date.now() / 1000) return 'due now';
+  return `next ${relTime(ts)}`;
 }
 
 function statusTone(status?: string): 'success' | 'warn' | 'danger' | 'muted' {
@@ -128,7 +141,7 @@ export default function OverviewView({
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 10_000);
+    const timer = window.setInterval(() => void refresh(), 60_000);
     const onChange = () => void refresh();
     window.addEventListener('palimind:agents-changed', onChange);
     return () => {
@@ -141,6 +154,7 @@ export default function OverviewView({
     () => [...(overview?.agents ?? []), ...(overview?.teams ?? [])],
     [overview],
   );
+  const liveTargets = useMemo(() => targets.filter((target) => target.running), [targets]);
   const counts = overview?.counts;
 
   const todayTokens = useMemo(() => {
@@ -250,6 +264,12 @@ export default function OverviewView({
   };
 
   const runNow = async (target: OverviewTarget) => {
+    if (target.target_type === 'agent') {
+      window.dispatchEvent(
+        new CustomEvent('palimind:run-agent', { detail: { agentId: target.id } }),
+      );
+      return;
+    }
     setBusy(target.id);
     try {
       const res = await api.agents.runNow(target.id);
@@ -268,56 +288,7 @@ export default function OverviewView({
         <Stat label="Working" value={counts?.working ?? 0} tone="success" />
         <Stat label="Waiting on you" value={counts?.waiting ?? waiting.length} tone="warn" />
         <Stat label="Scheduled" value={counts?.scheduled ?? 0} />
-        <Stat label="Tokens today" value={todayTokens.toLocaleString()} />
       </div>
-
-      <section className="ag-overview__panel ag-insights">
-        <header>
-          <h3>Usage · last {usageDays} days</h3>
-          <div className="ag-insights__range">
-            <select value={usageDays} onChange={(event) => setUsageDays(Number(event.target.value))}>
-              <option value={7}>7 days</option>
-              <option value={30}>30 days</option>
-              <option value={90}>90 days</option>
-            </select>
-            <span>{periodCalls} calls</span>
-          </div>
-        </header>
-        <div className="ag-insights__stats">
-          <div>
-            <span>Tokens</span>
-            <strong>{compactTokens(periodTokens || todayTokens)}</strong>
-          </div>
-          <div>
-            <span>Prompt</span>
-            <strong>{compactTokens(usage?.total?.prompt_tokens || 0)}</strong>
-          </div>
-          <div>
-            <span>Completion</span>
-            <strong>{compactTokens(usage?.total?.completion_tokens || 0)}</strong>
-          </div>
-          <div>
-            <span>Est. cost</span>
-            <strong>${periodCost.toFixed(4)}</strong>
-          </div>
-          {(usage?.unpriced_calls || 0) > 0 && (
-            <div>
-              <span>Unpriced</span>
-              <strong>{usage?.unpriced_calls}</strong>
-            </div>
-          )}
-        </div>
-        <div className="ag-insights__grid">
-          <div className="ag-insights__col">
-            <div className="ag-insights__col-head">By stage</div>
-            <Bars rows={stageRows} totalLabel="Stages come from the latest runs' event usage." />
-          </div>
-          <div className="ag-insights__col">
-            <div className="ag-insights__col-head">By agent</div>
-            <Bars rows={agentRows} totalLabel="Recorded provider calls in this period." />
-          </div>
-        </div>
-      </section>
 
       <section className="ag-overview__panel">
         <header>
@@ -348,6 +319,34 @@ export default function OverviewView({
                   }
                 >
                   Open
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="ag-overview__panel">
+        <header>
+          <h3>Live now</h3>
+          <span>{liveTargets.length}</span>
+        </header>
+        {liveTargets.length === 0 ? (
+          <p className="ag-overview__empty">Nothing is running right now.</p>
+        ) : (
+          <ul className="ag-overview__waiting">
+            {liveTargets.map((target) => (
+              <li key={`${target.target_type}-${target.id}`}>
+                <span className="ag-overview__kind">
+                  <StatusMark status="running" size={13} />
+                  live
+                </span>
+                <div>
+                  <strong>{target.display_name || target.name}</strong>
+                  <span>{target.current_step || 'Working…'}</span>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => void stop(target)}>
+                  Stop
                 </Button>
               </li>
             ))}
@@ -401,7 +400,15 @@ export default function OverviewView({
                 {target.current_step || target.last_run_status || 'No run yet'}
               </p>
               <div className="ag-overview__card-foot">
-                <span>{relTime(target.last_run_at ?? target.next_run)}</span>
+                <span>
+                  {target.running
+                    ? 'running now'
+                    : target.next_run
+                      ? nextRunLabel(target.next_run)
+                      : target.last_run_at
+                        ? `last ${relTime(target.last_run_at)}`
+                        : 'never run'}
+                </span>
                 <div>
                   {target.running ? (
                     <button
@@ -476,6 +483,56 @@ export default function OverviewView({
           {runs.length === 0 && <p className="ag-overview__empty">No runs yet.</p>}
         </div>
       </section>
+
+      <details className="ag-overview__panel ag-overview__usage">
+        <summary>
+          <h3>Usage</h3>
+          <span>{periodCalls} calls · last {usageDays} days</span>
+        </summary>
+        <div className="ag-overview__usage-body">
+          <div className="ag-insights__range">
+            <select value={usageDays} onChange={(event) => setUsageDays(Number(event.target.value))}>
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+            </select>
+          </div>
+          <div className="ag-insights__stats">
+            <div>
+              <span>Tokens</span>
+              <strong>{compactTokens(periodTokens || todayTokens)}</strong>
+            </div>
+            <div>
+              <span>Prompt</span>
+              <strong>{compactTokens(usage?.total?.prompt_tokens || 0)}</strong>
+            </div>
+            <div>
+              <span>Completion</span>
+              <strong>{compactTokens(usage?.total?.completion_tokens || 0)}</strong>
+            </div>
+            <div>
+              <span>Est. cost</span>
+              <strong>${periodCost.toFixed(4)}</strong>
+            </div>
+            {(usage?.unpriced_calls || 0) > 0 && (
+              <div>
+                <span>Unpriced</span>
+                <strong>{usage?.unpriced_calls}</strong>
+              </div>
+            )}
+          </div>
+          <div className="ag-insights__grid">
+            <div className="ag-insights__col">
+              <div className="ag-insights__col-head">By stage</div>
+              <Bars rows={stageRows} totalLabel="Stages come from the latest runs' event usage." />
+            </div>
+            <div className="ag-insights__col">
+              <div className="ag-insights__col-head">By agent</div>
+              <Bars rows={agentRows} totalLabel="Recorded provider calls in this period." />
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

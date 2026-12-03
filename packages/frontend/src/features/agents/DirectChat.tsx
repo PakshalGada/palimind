@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, KeyRound, AlertTriangle, X, ChevronUp, ChevronDown } from 'lucide-react';
+import { KeyRound, AlertTriangle, X, ChevronUp, ChevronDown } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
 import AgentAvatar from '../../components/AgentAvatar';
@@ -9,7 +9,6 @@ import { streamBelongsTo } from '../../stream/reducer';
 import AgentMessage from './AgentMessage';
 import AgentPresence from './AgentPresence';
 import InputArea from '../../components/InputArea';
-import ConversationHeader from './ConversationHeader';
 import type { AgentListItem, BrowserTakeover } from '../../types';
 import './DirectChat.css';
 
@@ -136,8 +135,13 @@ export default function DirectChat({
         setSearchQuery('');
       }
     };
+    const onSearch = () => setSearchOpen(true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('palimind:agent-search', onSearch);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('palimind:agent-search', onSearch);
+    };
   }, [searchOpen]);
 
   useEffect(() => {
@@ -174,7 +178,6 @@ export default function DirectChat({
 
   return (
     <div className="ag-chat">
-      <ConversationHeader agent={agent} onSearch={() => setSearchOpen(true)} />
       {searchOpen && (
         <div className="ag-search" role="search">
           <input
@@ -258,14 +261,8 @@ export default function DirectChat({
                 </button>
               ))}
             </div>
-            <div className="ag-chat-empty__sample" aria-hidden="true">
-              <div className="ag-chat-empty__sample-prompt">“Draft a brief on what changed this week.”</div>
-              <div className="ag-chat-empty__sample-step">Searching the web</div>
-              <div className="ag-chat-empty__sample-step">Reading 3 sources</div>
-              <div className="ag-chat-empty__sample-step">Writing the brief</div>
-            </div>
             <span className="ag-chat-empty__hint">
-              <Sparkles size={11} /> Use @ to call another agent in this chat.
+              Use @ to call another agent in this chat.
             </span>
           </div>
         ) : (
@@ -342,8 +339,8 @@ export default function DirectChat({
             <button
               type="button"
               onClick={() =>
-                window.dispatchEvent(new CustomEvent('palimind:open-agent-config', {
-                  detail: { agentId: agent.id, tab: 'instructions' },
+                window.dispatchEvent(new CustomEvent('palimind:open-agent-profile', {
+                  detail: { agentId: agent.id },
                 }))
               }
             >

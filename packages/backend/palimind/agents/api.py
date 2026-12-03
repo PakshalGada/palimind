@@ -818,6 +818,10 @@ async def answer_agent_question(agent_id: str, req: Request):
     answer = str(body.get("answer") or "")
     choice = str(body.get("choice") or "")
     ok = questions.answer(question_id, answer=answer, choice=choice)
+    if ok:
+        from palimind.agents.events import publish_agents_changed
+
+        await publish_agents_changed("question_answered", agent_id=agent_id)
     return {"status": "ok" if ok else "no_pending"}
 
 
@@ -1234,4 +1238,8 @@ async def approve(agent_id: str, req: Request):
         run_id or None,
         args=override if isinstance(override, dict) else None,
     )
+    if ok:
+        from palimind.agents.events import publish_agents_changed
+
+        await publish_agents_changed("approval_resolved", agent_id=agent_id, run_id=run_id)
     return {"status": "ok" if ok else "no_pending"}

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   ExternalLink,
   Eye,
@@ -15,13 +17,18 @@ import {
   Settings,
   Star,
   Trash2,
+  UploadCloud,
 } from 'lucide-react';
 import { api } from '../../api';
 import type { KnowledgeSource, SourceCollection } from '../../types';
 import { useApp } from '../../AppContext';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { Dialog, EmptyState, SkeletonList } from '../../ui/primitives';
 import SpaceSettingsDialog from './SpaceSettingsDialog';
 import SavedSearchesDialog from './SavedSearchesDialog';
+import SourceReader from './SourceReader';
+
+const PAGE_SIZE = 60;
 
 const PENDING = new Set(['queued', 'fetching', 'extracting', 'writing', 'indexing']);
 const STATUS_LABEL: Record<string, string> = {
@@ -36,11 +43,6 @@ const STATUS_LABEL: Record<string, string> = {
   blocked: 'Blocked',
   not_modified: 'Up to date',
 };
-
-function stripFrontMatter(text: string): string {
-  if (!text.startsWith('---')) return text;
-  return text.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '');
-}
 
 function dateLabel(value?: number | null): string {
   if (!value) return '';
@@ -73,17 +75,32 @@ function statusTone(status: string): string {
 interface Props {
   spaceId: string | null;
   onCountChange?: (count: number) => void;
+  openSourceId?: string | null;
+  onOpenSourceConsumed?: () => void;
+  openAdd?: boolean;
+  onAddConsumed?: () => void;
 }
 
-export default function SourcesPanel({ spaceId, onCountChange }: Props) {
+export default function SourcesPanel({
+  spaceId,
+  onCountChange,
+  openSourceId,
+  onOpenSourceConsumed,
+  openAdd,
+  onAddConsumed,
+}: Props) {
   const { addToast } = useApp();
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [total, setTotal] = useState(0);
   const [collections, setCollections] = useState<SourceCollection[]>([]);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query.trim(), 250);
   const [status, setStatus] = useState('');
   const [readingState, setReadingState] = useState('');
   const [collection, setCollection] = useState('');
+  const [kind, setKind] = useState('');
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -96,13 +113,18 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
   const [noteText, setNoteText] = useState('');
   const [noteTitle, setNoteTitle] = useState('');
   const [adding, setAdding] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const uploadRef = useRef<HTMLInputElement>(null);
   const [reader, setReader] = useState<{
     source: KnowledgeSource;
     content: string;
     related?: KnowledgeSource[];
+    collections?: { id: string; name: string }[];
   } | null>(null);
   const [readerLoading, setReaderLoading] = useState(false);
-  const [readerNote, setReaderNote] = useState('');
+  const [readerCollections, setReaderCollections] = useState<{ id: string; name: string }[]>([]);
+  const requestSeq = useRef(0);
+  const openedSourceRef = useRef<string | null>(null);
 
   const fetchSources = useCallback(async () => {
     if (!spaceId) {
@@ -110,29 +132,60 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
       setTotal(0);
       return;
     }
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
       const data = await api.spaces.sources.list(spaceId, {
-        q: query.trim(),
+        q: debouncedQuery,
         status,
         reading_state: readingState,
         collection,
-        limit: 200,
+        kind,
+        favorite: favoriteOnly ? true : undefined,
+        limit: PAGE_SIZE,
+        offset,
       });
+      if (seq !== requestSeq.current) return;
       if (data.error) {
         setError(data.error);
         return;
       }
       setSources(data.sources || []);
       setTotal(data.total || 0);
-      onCountChange?.(data.total || 0);
+      // The tab badge is the whole library, not the current filtered page.
+      if (!debouncedQuery && !status && !readingState && !collection && !kind && !favoriteOnly) {
+        onCountChange?.(data.total || 0);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load sources.');
+      if (seq === requestSeq.current) {
+        setError(e instanceof Error ? e.message : 'Could not load sources.');
+      }
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
-  }, [spaceId, query, status, readingState, collection, onCountChange]);
+  }, [
+    spaceId,
+    debouncedQuery,
+    status,
+    readingState,
+    collection,
+    kind,
+    favoriteOnly,
+    offset,
+    onCountChange,
+  ]);
+
+  useEffect(() => {
+    setOffset(0);
+  }, [debouncedQuery, status, readingState, collection, kind, favoriteOnly, spaceId]);
+
+  useEffect(() => {
+    setSources([]);
+    setTotal(0);
+    setReader(null);
+    setReaderCollections([]);
+  }, [spaceId]);
 
   const fetchCollections = useCallback(async () => {
     if (!spaceId) return;
@@ -170,6 +223,12 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
     window.addEventListener('palimind:add-source', handler);
     return () => window.removeEventListener('palimind:add-source', handler);
   }, []);
+
+  useEffect(() => {
+    if (!openAdd) return;
+    setAddOpen(true);
+    onAddConsumed?.();
+  }, [openAdd, onAddConsumed]);
 
   const pendingCount = useMemo(
     () => sources.filter((source) => PENDING.has(source.status)).length,
@@ -222,35 +281,95 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
     }
   };
 
-  const openReader = async (source: KnowledgeSource) => {
+  const uploadFiles = async (files: FileList | File[]) => {
     if (!spaceId) return;
-    setReaderLoading(true);
-    try {
-      const data = await api.spaces.sources.content(spaceId, source.id);
-      if (data.error || !data.source) {
-        addToast(data.error || 'Could not open the source.', { tone: 'error' });
-        return;
+    const list = Array.from(files).slice(0, 25);
+    if (!list.length) return;
+    setUploading(true);
+    let saved = 0;
+    let failed = 0;
+    for (const file of list) {
+      try {
+        const data = await api.spaces.sources.upload(spaceId, file);
+        if (data.error || !data.source) failed += 1;
+        else saved += 1;
+      } catch {
+        failed += 1;
       }
-      setReader({
-        source: data.source,
-        content: data.content || '',
-        related: data.related || [],
-      });
-      setReaderNote(data.source.note || '');
-    } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Could not open the source.', { tone: 'error' });
-    } finally {
-      setReaderLoading(false);
     }
+    setUploading(false);
+    addToast(
+      failed ? `Uploaded ${saved}; ${failed} failed` : `Uploaded ${saved} file${saved === 1 ? '' : 's'}`,
+      { tone: failed ? 'warning' : 'success' },
+    );
+    await fetchSources();
+    window.dispatchEvent(new CustomEvent('palimind:sources-changed'));
   };
 
-  const act = async (source: KnowledgeSource, action: 'refresh' | 'reindex' | 'delete' | 'state' | 'favorite') => {
+  const openReader = useCallback(
+    async (source: KnowledgeSource) => {
+      if (!spaceId) return;
+      setReaderLoading(true);
+      try {
+        const data = await api.spaces.sources.content(spaceId, source.id);
+        if (data.error || !data.source) {
+          addToast(data.error || 'Could not open the source.', { tone: 'error' });
+          return;
+        }
+        setReader({
+          source: data.source,
+          content: data.content || '',
+          related: data.related || [],
+          collections: data.collections || [],
+        });
+        setReaderCollections(data.collections || []);
+      } catch (e) {
+        addToast(e instanceof Error ? e.message : 'Could not open the source.', { tone: 'error' });
+      } finally {
+        setReaderLoading(false);
+      }
+    },
+    [spaceId, addToast],
+  );
+
+  // Deep links from citations, file details and insights can request a source
+  // by id. Wait for the list so a source outside the current page still opens.
+  useEffect(() => {
+    if (!openSourceId) openedSourceRef.current = null;
+  }, [openSourceId]);
+
+  useEffect(() => {
+    if (!openSourceId || openedSourceRef.current === openSourceId) return;
+    const existing = sources.find((source) => source.id === openSourceId);
+    if (existing) {
+      openedSourceRef.current = openSourceId;
+      void openReader(existing);
+      onOpenSourceConsumed?.();
+      return;
+    }
+    if (!spaceId) return;
+    openedSourceRef.current = openSourceId;
+    void api.spaces.sources
+      .get(spaceId, openSourceId)
+      .then((data) => {
+        if (data.source) {
+          void openReader(data.source);
+          onOpenSourceConsumed?.();
+        }
+      })
+      .catch(() => undefined);
+  }, [openSourceId, sources, spaceId, openReader, onOpenSourceConsumed]);
+
+  const act = async (
+    source: KnowledgeSource,
+    action: 'refresh' | 'retry' | 'reindex' | 'delete' | 'state' | 'favorite',
+  ) => {
     if (!spaceId) return;
     try {
-      if (action === 'refresh') {
+      if (action === 'refresh' || action === 'retry') {
         const data = await api.spaces.sources.refresh(spaceId, source.id);
         if (data.error) addToast(data.error, { tone: 'error' });
-        else addToast('Refreshing source…', { tone: 'success' });
+        else addToast(action === 'retry' ? 'Retrying source…' : 'Refreshing source…', { tone: 'success' });
       } else if (action === 'reindex') {
         const data = await api.spaces.sources.reindex(spaceId, source.id);
         if (data.error) addToast(data.error, { tone: 'error' });
@@ -259,7 +378,10 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
         if (!window.confirm(`Remove "${source.title || source.url}" from this space?`)) return;
         const data = await api.spaces.sources.remove(spaceId, source.id);
         if (data.error) addToast(data.error, { tone: 'error' });
-        else addToast('Source removed', { tone: 'success' });
+        else {
+          addToast('Source removed', { tone: 'success' });
+          setReader((current) => (current?.source.id === source.id ? null : current));
+        }
       } else if (action === 'state') {
         const next =
           source.reading_state === 'unread'
@@ -277,19 +399,15 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
     }
   };
 
-  const saveNote = async () => {
+  const reloadReaderCollections = async () => {
     if (!spaceId || !reader) return;
     try {
-      const data = await api.spaces.sources.update(spaceId, reader.source.id, { note: readerNote });
-      if (data.error) {
-        addToast(data.error, { tone: 'error' });
-        return;
-      }
-      setReader({ ...reader, source: data.source || reader.source });
-      addToast('Note saved', { tone: 'success' });
-      await fetchSources();
-    } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Could not save the note.', { tone: 'error' });
+      const data = await api.spaces.sources.content(spaceId, reader.source.id);
+      setReaderCollections(data.collections || []);
+      if (data.source) setReader((current) => (current ? { ...current, source: data.source! } : current));
+      void fetchCollections();
+    } catch {
+      // The reader still works without the refreshed membership list.
     }
   };
 
@@ -318,7 +436,17 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
   }
 
   return (
-    <div className="sources-panel">
+    <div
+      className="sources-panel"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        void uploadFiles(e.dataTransfer.files);
+      }}
+    >
       <div className="sources-toolbar">
         <div className="knowledge-search sources-search">
           <Search size={14} />
@@ -328,6 +456,15 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
+        <select className="ui-select" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">All kinds</option>
+          <option value="web">Web</option>
+          <option value="text">Notes</option>
+          <option value="file">Files</option>
+          <option value="feed">Feeds</option>
+          <option value="digest">Digests</option>
+          <option value="alert">Alerts</option>
+        </select>
         <select className="ui-select" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
           <option value="ready">Ready</option>
@@ -354,6 +491,14 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className={`ui-btn ui-btn--sm${favoriteOnly ? ' is-active' : ''}`}
+          aria-pressed={favoriteOnly}
+          onClick={() => setFavoriteOnly((value) => !value)}
+        >
+          <Star size={13} fill={favoriteOnly ? 'currentColor' : 'none'} /> Favourites
+        </button>
         <button type="button" className="ui-btn ui-btn--sm" onClick={() => void createCollection()}>
           <Plus size={13} /> Collection
         </button>
@@ -365,6 +510,24 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
         </button>
         <button
           type="button"
+          className="ui-btn ui-btn--sm"
+          disabled={uploading}
+          onClick={() => uploadRef.current?.click()}
+        >
+          <UploadCloud size={13} /> {uploading ? 'Uploading…' : 'Upload'}
+        </button>
+        <input
+          ref={uploadRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) void uploadFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <button
+          type="button"
           className="ui-btn ui-btn--primary ui-btn--sm"
           onClick={() => setAddOpen(true)}
         >
@@ -374,12 +537,32 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
 
       <div className="sources-meta">
         <span>
-          {total} source{total === 1 ? '' : 's'}
+          {total ? `${Math.min(offset + 1, total)}–${Math.min(offset + PAGE_SIZE, total)} of ${total}` : '0'} source
+          {total === 1 ? '' : 's'}
           {pendingCount ? ` · ${pendingCount} in progress` : ''}
+          {query || kind || status || readingState || collection || favoriteOnly ? ' · filtered' : ''}
         </span>
-        <button type="button" className="knowledge-link" onClick={() => void fetchSources()}>
-          <RefreshCw size={11} /> Refresh
-        </button>
+        <span className="sources-meta__actions">
+          {query || kind || status || readingState || collection || favoriteOnly ? (
+            <button
+              type="button"
+              className="knowledge-link"
+              onClick={() => {
+                setQuery('');
+                setKind('');
+                setStatus('');
+                setReadingState('');
+                setCollection('');
+                setFavoriteOnly(false);
+              }}
+            >
+              Clear filters
+            </button>
+          ) : null}
+          <button type="button" className="knowledge-link" onClick={() => void fetchSources()}>
+            <RefreshCw size={11} /> Refresh
+          </button>
+        </span>
       </div>
 
       {loading && sources.length === 0 ? (
@@ -492,7 +675,17 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
                   >
                     {source.redacted ? <Eye size={13} /> : <EyeOff size={13} />}
                   </button>
-                  {source.kind === 'web' ? (
+                  {source.status === 'failed' || source.status === 'blocked' ? (
+                    <button
+                      type="button"
+                      className="ui-icon-btn"
+                      title="Retry source"
+                      aria-label="Retry source"
+                      onClick={() => void act(source, 'retry')}
+                    >
+                      <RefreshCw size={13} />
+                    </button>
+                  ) : source.kind === 'web' ? (
                     <button
                       type="button"
                       className="ui-icon-btn"
@@ -518,6 +711,27 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
           ))}
         </div>
       )}
+
+      {total > PAGE_SIZE ? (
+        <div className="knowledge-pager">
+          <button
+            type="button"
+            className="ui-btn ui-btn--sm"
+            disabled={offset === 0 || loading}
+            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+          >
+            <ChevronLeft size={13} /> Previous
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn--sm"
+            disabled={offset + PAGE_SIZE >= total || loading}
+            onClick={() => setOffset(offset + PAGE_SIZE)}
+          >
+            Next <ChevronRight size={13} />
+          </button>
+        </div>
+      ) : null}
 
       <Dialog
         open={addOpen}
@@ -677,88 +891,31 @@ export default function SourcesPanel({ spaceId, onCountChange }: Props) {
         </div>
       </Dialog>
 
-      <Dialog
-        open={Boolean(reader)}
-        onClose={() => setReader(null)}        title={reader?.source.title || reader?.source.url || 'Source'}
-        subtitle={
-          reader?.source.site
-            ? `${reader.source.site}${reader.source.published_at ? ` · ${reader.source.published_at.slice(0, 10)}` : ''}`
-            : reader?.source.kind
-        }
-        width={820}
-        footer={
-          reader ? (
-            <>
-              {reader.source.url ? (
-                <a className="ui-btn" href={reader.source.url} target="_blank" rel="noreferrer">
-                  <ExternalLink size={13} /> Open original
-                </a>
-              ) : null}
-              <button
-                type="button"
-                className="ui-btn"
-                onClick={() => void act(reader.source, 'reindex')}
-              >
-                <RefreshCw size={13} /> Reindex
-              </button>
-              <button type="button" className="ui-btn ui-btn--primary" onClick={() => void saveNote()}>
-                Save note
-              </button>
-            </>
-          ) : null
-        }
-      >
-        {readerLoading ? (
+      {readerLoading ? (
+        <Dialog open onClose={() => setReader(null)} title="Opening source…" width={860}>
           <SkeletonList rows={6} avatar={false} />
-        ) : reader ? (
-          <div className="source-reader">
-            <div className="source-reader__meta">
-              <span className={`knowledge-pill knowledge-pill--${statusTone(reader.source.status)}`}>
-                {STATUS_LABEL[reader.source.status] || reader.source.status}
-              </span>
-              {reader.source.redacted ? (
-                <span className="knowledge-pill knowledge-pill--error">Redacted</span>
-              ) : (
-                <span className="knowledge-pill knowledge-pill--ok">Local only</span>
-              )}
-              {reader.source.author ? <span>By {reader.source.author}</span> : null}
-              {reader.source.fetched_at ? <span>Saved {dateLabel(reader.source.fetched_at)}</span> : null}
-              {reader.source.file_path ? (
-                <code title={reader.source.file_path}>{reader.source.file_path}</code>
-              ) : null}
-            </div>
-            <label className="space-create__field">
-              <span>Your note</span>
-              <textarea
-                className="ui-input"
-                rows={2}
-                value={readerNote}
-                placeholder="Why did you save this?"
-                onChange={(e) => setReaderNote(e.target.value)}
-              />
-            </label>
-            <pre className="source-reader__content">{stripFrontMatter(reader.content)}</pre>
-            {reader.related?.length ? (
-              <div className="source-reader__related">
-                <span>Related sources</span>
-                <div>
-                  {reader.related.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="knowledge-tag"
-                      onClick={() => void openReader(item)}
-                      title={item.url || item.file_path}
-                    >
-                      {item.title || item.url}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </Dialog>
+        </Dialog>
+      ) : null}
+      {!readerLoading && reader && spaceId ? (
+        <SourceReader
+          spaceId={spaceId}
+          source={reader.source}
+          content={reader.content}
+          related={reader.related || []}
+          collections={readerCollections}
+          allCollections={collections}
+          onClose={() => setReader(null)}
+          onUpdated={(updated) => {
+            setReader((current) => (current ? { ...current, source: updated } : current));
+            void fetchSources();
+          }}
+          onRefresh={() => void act(reader.source, 'refresh')}
+          onReindex={() => void act(reader.source, 'reindex')}
+          onRemove={() => void act(reader.source, 'delete')}
+          onOpenRelated={(item) => void openReader(item)}
+          onCollectionsChanged={() => void reloadReaderCollections()}
+        />
+      ) : null}
 
       <SpaceSettingsDialog
         open={settingsOpen}

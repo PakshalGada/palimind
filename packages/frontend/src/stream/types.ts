@@ -45,6 +45,48 @@ export interface VideoTarget {
   end?: number | null;
 }
 
+/** One source behind a FlashAsk answer. */
+export interface AskMetaSource {
+  file: string;
+  title?: string;
+  section?: string;
+  page?: number | null;
+  url?: string;
+  source_id?: string;
+}
+
+/** Grounding metadata emitted by FlashAsk before `done`. */
+export interface AskMeta {
+  grounded: boolean;
+  instant: boolean;
+  early_exit: boolean;
+  cached: boolean;
+  consulted: number;
+  total_files: number;
+  sources: AskMetaSource[];
+  passages: number;
+  confidence: number;
+  kind: string;
+  model: string;
+}
+
+/** Timing breakdown for one Ask turn. */
+export interface AskTimings {
+  retrieve_ms: number;
+  ttft_ms: number;
+  total_ms: number;
+  prompt_tokens: number;
+  output_tokens: number;
+  cached: boolean;
+  kind: string;
+  instant: boolean;
+  early_exit: boolean;
+  stages: Record<string, number>;
+  model: string;
+  consulted?: number;
+  total_files?: number;
+}
+
 /**
  * Every SSE payload the chat stream can emit, discriminated on `type`.
  * Unknown orchestrator events are normalised to `{ type: 'orchestrator' }`
@@ -188,6 +230,8 @@ export type StreamEvent =
     }
   | { type: 'progress'; text?: string }
   | { type: 'answer_final'; text?: string }
+  | ({ type: 'ask_meta' } & Partial<AskMeta>)
+  | ({ type: 'ask_timings' } & Partial<AskTimings>)
   | { type: 'done' }
   | { type: 'error'; text?: string }
   | { type: 'orchestrator'; data: Record<string, unknown> };
@@ -207,6 +251,8 @@ export interface StreamState {
   status: StreamStatus;
   /** Echoed user prompt (also used to hide the live turn on session switch). */
   userText: string;
+  /** Regenerate turns already have their prompt in the transcript. */
+  suppressUserEcho: boolean;
   /**
    * Session this turn belongs to: the one it was sent from, or (for a brand-new
    * chat) the id the server reports in its first `session` event. `null` until
@@ -237,6 +283,9 @@ export interface StreamState {
   activityLabel: string | null;
   /** A provider/model problem that needs a user action. */
   modelNotice: ModelNotice | null;
+  /** FlashAsk grounding + timing metadata for this turn. */
+  askMeta: AskMeta | null;
+  askTimings: AskTimings | null;
   answerStarted: boolean;
   /** Bumped on every visible change so consumers can auto-scroll cheaply. */
   revision: number;
@@ -245,6 +294,7 @@ export interface StreamState {
 export const initialStreamState: StreamState = {
   status: 'idle',
   userText: '',
+  suppressUserEcho: false,
   sessionId: null,
   startedAt: null,
   progress: [],
@@ -262,12 +312,19 @@ export const initialStreamState: StreamState = {
   escalation: null,
   activityLabel: null,
   modelNotice: null,
+  askMeta: null,
+  askTimings: null,
   answerStarted: false,
   revision: 0,
 };
 
 export type StreamAction =
-  | { type: 'start'; userText: string; sessionId: string | null }
+  | {
+      type: 'start';
+      userText: string;
+      sessionId: string | null;
+      suppressUserEcho?: boolean;
+    }
   | { type: 'reset' }
   | { type: 'setSession'; sessionId: string }
   | { type: 'setAnswer'; text: string }
@@ -282,6 +339,8 @@ export type StreamAction =
   | { type: 'setSuggestions'; suggestions: string[] }
   | { type: 'setActivity'; label: string | null }
   | { type: 'setModelNotice'; notice: ModelNotice | null }
+  | { type: 'setAskMeta'; meta: AskMeta | null }
+  | { type: 'setAskTimings'; timings: AskTimings | null }
   | { type: 'setEscalation'; escalation: string | null }
   | { type: 'setDuration'; duration: string }
   | { type: 'answerStarted' }

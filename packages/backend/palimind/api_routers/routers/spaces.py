@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import Response
 
 router = APIRouter(prefix="/api/spaces", tags=["knowledge"])
@@ -329,6 +329,40 @@ async def add_space_sources(space_id: str, req: Request):
         except Exception as exc:  # noqa: BLE001
             errors.append({"url": url, "error": str(exc)})
     return {"status": "success", "sources": created, "errors": errors}
+
+
+@router.post("/{space_id}/sources/upload")
+async def upload_space_source(space_id: str, file: UploadFile = File(...)):
+    """Save a local file into ``sources/files`` and index it in the background."""
+    from palimind.spaces import sources as sources_mod
+
+    root = _space_root(space_id)
+    if root is None:
+        return {"error": "Space not found"}
+    name = Path(str(file.filename or "upload")).name or "upload"
+    try:
+        payload = await file.read()
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"Could not read the upload: {exc}"}
+    if not payload:
+        return {"error": "The selected file is empty."}
+    if len(payload) > 50 * 1024 * 1024:
+        return {"error": "Files over 50 MB cannot be uploaded here. Copy the file into the space folder and Sync instead."}
+    suffix = Path(name).suffix or ".bin"
+    record = await asyncio.to_thread(
+        sources_mod.create_output_source,
+        root,
+        payload,
+        title=Path(name).stem or name,
+        suffix=suffix,
+        tags=None,
+    )
+    if record.get("error"):
+        return {"error": record["error"]}
+    asyncio.create_task(
+        asyncio.to_thread(sources_mod.index_source, root, str(record["id"]))
+    )
+    return {"status": "success", "source": record}
 
 
 @router.get("/{space_id}/sources")

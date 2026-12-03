@@ -325,27 +325,43 @@ async def clear_team_notes(team_id: str):
 
 @router.get("/routines")
 async def list_routines():
-    return {"routines": routines.list_routines()}
+    from palimind.jobs.cron import next_cron_time
+
+    items = routines.list_routines()
+    for routine in items:
+        upcoming = None
+        if routine.get("enabled") and routine.get("run_mode") == "scheduled":
+            upcoming = next_cron_time(str(routine.get("schedule") or ""))
+        routine["next_run"] = upcoming.timestamp() if upcoming is not None else None
+    return {"routines": items}
 
 
 @router.post("/routines")
 async def create_routine(req: Request):
     body = await req.json()
     try:
-        return {"routine": routines.create_routine(body)}
+        routine = routines.create_routine(body)
     except ValueError as exc:
         return {"error": str(exc)}
+    from palimind.agents.events import publish_agents_changed
+
+    await publish_agents_changed("routine_created", routine_id=str(routine.get("id") or ""))
+    return {"routine": routine}
 
 
 @router.patch("/routines/{routine_id}")
 async def update_routine(routine_id: str, req: Request):
     body = await req.json()
     try:
-        return {"routine": routines.update_routine(routine_id, body)}
+        routine = routines.update_routine(routine_id, body)
     except KeyError:
         return {"error": "Routine not found"}
     except ValueError as exc:
         return {"error": str(exc)}
+    from palimind.agents.events import publish_agents_changed
+
+    await publish_agents_changed("routine_updated", routine_id=routine_id)
+    return {"routine": routine}
 
 
 @router.delete("/routines/{routine_id}")

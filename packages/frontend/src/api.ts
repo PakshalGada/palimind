@@ -1,4 +1,4 @@
-import type { AgentActivitySnapshot, AgentChatMessage, AgentDefinition, AgentListItem, AgentPlan, AgentQuestion, Approval, BackgroundTask, ChatAttachment, DirItem, EffortLevel, Goal, GoalNotification, GraphData, HardwareData, KnowledgeSource, KnowledgeSpace, LibraryArtifact, MarketplaceSkill, MemoryEntry, ModelItem, Overview, PlanTemplate, Project, ProjectArtifact, ProjectKbStatus, ProjectScope, QueueItem, RecentRun, Recommendation, RegistryArtifactVersion, Routine, RunRecord, SetupTask, SkillCommand, SkillMeta, SourceCollection, Team, TeamMessage, TeamNote, TeamRun, ToolMeta, TreeNode, VerificationReport, WorkspaceFile } from './types';
+import type { AgentActivitySnapshot, AgentChatMessage, AgentDefinition, AgentListItem, AgentPlan, AgentQuestion, Approval, BackgroundTask, ChatAttachment, DirItem, DocumentDiagnostics, DocumentFile, DocumentFileDetail, DocumentIndexRun, DocumentSearchResult, DocumentSettings, DocumentStats, EffortLevel, Goal, GoalNotification, GraphData, HardwareData, KnowledgeSource, KnowledgeSpace, LibraryArtifact, MarketplaceSkill, MemoryEntry, ModelItem, Overview, PlanTemplate, Project, ProjectArtifact, ProjectKbStatus, ProjectScope, QueueItem, RecentRun, Recommendation, RegistryArtifactVersion, Routine, RunRecord, SetupTask, SkillCommand, SkillMeta, SourceCollection, Team, TeamMessage, TeamNote, TeamRun, ToolMeta, TreeNode, VerificationReport, WorkspaceFile } from './types';
 import type { DeckPlan } from './utils/deckPlan';
 
 const BASE = '/api';
@@ -360,7 +360,15 @@ export const api = {
     },
   },
   agents: {
-    list: () => get<{ agents?: AgentListItem[]; error?: string }>('/agents'),
+    list: (includeHidden = false) =>
+      get<{ agents?: AgentListItem[]; error?: string }>(
+        `/agents${includeHidden ? '?include_hidden=true' : ''}`,
+      ),
+    hidden: () => get<{ agents?: AgentListItem[]; error?: string }>('/agents/hidden'),
+    hide: (agentId: string) =>
+      post<AgentListItem & { error?: string }>(`/agents/${agentId}/hide`),
+    restore: (agentId: string) =>
+      post<AgentListItem & { error?: string }>(`/agents/${agentId}/restore`),
     setupStatus: () =>
       get<{
         local?: { ready?: boolean; models?: string[]; ollama_url?: string };
@@ -912,7 +920,98 @@ export const api = {
         `/document/graph${suffix}`,
       );
     },
-    rebuild: () => post<{ error?: string }>('/document/graph/rebuild'),
+    rebuild: (scope = 'field') =>
+      post<{ error?: string; node_count?: number; edge_count?: number; indexed_files?: number }>(
+        '/document/graph/rebuild',
+        { scope },
+      ),
+  },
+  /** Indexed-folder library: stats, files, runs, diagnostics and settings. */
+  document: {
+    stats: (scope = 'field') =>
+      get<DocumentStats>(`/document/stats?scope=${encodeURIComponent(scope)}`),
+    diagnostics: (scope = 'field') =>
+      get<DocumentDiagnostics>(`/document/diagnostics?scope=${encodeURIComponent(scope)}`),
+    files: (
+      params: {
+        scope?: string;
+        q?: string;
+        doc_type?: string;
+        doc_year?: number;
+        entity?: string;
+        status?: string;
+        sort?: string;
+        limit?: number;
+        offset?: number;
+      } = {},
+    ) => {
+      const query = new URLSearchParams();
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== '' && value !== null) query.set(key, String(value));
+      });
+      if (!query.has('scope')) query.set('scope', 'field');
+      return get<{ files: DocumentFile[]; total: number; limit: number; offset: number; error?: string }>(
+        `/document/files?${query}`,
+      );
+    },
+    fileDetail: (path: string, scope = 'field', includeContent = false) => {
+      const query = new URLSearchParams({ path, scope });
+      if (includeContent) query.set('include_content', 'true');
+      return get<DocumentFileDetail>(`/document/files/detail?${query}`);
+    },
+    reindexFile: (path: string, scope = 'field') =>
+      post<{ status?: string; file?: string; indexed?: number; deleted?: number; error?: string }>(
+        '/document/files/reindex',
+        { path, scope },
+      ),
+    removeFile: (path: string, scope = 'field') =>
+      del<{ removed?: boolean; path?: string; error?: string }>(
+        `/document/files?path=${encodeURIComponent(path)}&scope=${encodeURIComponent(scope)}`,
+      ),
+    search: (
+      q: string,
+      params: { scope?: string; limit?: number; doc_type?: string; doc_year?: number; entity?: string; section?: string; collection?: string } = {},
+    ) => {
+      const query = new URLSearchParams({ q, scope: params.scope || 'field' });
+      Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== '' && value !== null && key !== 'scope') {
+          query.set(key, String(value));
+        }
+      });
+      return get<DocumentSearchResult>(`/document/search?${query}`);
+    },
+    config: (scope = 'field') =>
+      get<DocumentSettings>(`/document/config?scope=${encodeURIComponent(scope)}`),
+    updateConfig: (changes: Partial<DocumentSettings>, scope = 'field') =>
+      patch<{ status?: string; settings?: DocumentSettings; error?: string }>(
+        `/document/config?scope=${encodeURIComponent(scope)}`,
+        { ...changes, scope },
+      ),
+    sync: (scope = 'field', wait = false) =>
+      post<{ status?: string; run?: DocumentIndexRun; error?: string }>(
+        `/document/sync?scope=${encodeURIComponent(scope)}`,
+        { scope, wait },
+      ),
+    runs: (scope = 'field', limit = 40) =>
+      get<{ runs: DocumentIndexRun[]; scope?: string }>(
+        `/document/runs?scope=${encodeURIComponent(scope)}&limit=${limit}`,
+      ),
+    run: (runId: string) =>
+      get<{ run?: DocumentIndexRun; error?: string }>(
+        `/document/runs/${encodeURIComponent(runId)}`,
+      ),
+    runEvents: (runId: string, limit = 200) =>
+      get<{ events: Record<string, unknown>[]; error?: string }>(
+        `/document/runs/${encodeURIComponent(runId)}/events?limit=${limit}`,
+      ),
+    cancelRun: (runId: string) =>
+      post<{ run?: DocumentIndexRun; error?: string }>(
+        `/document/runs/${encodeURIComponent(runId)}/cancel`,
+      ),
+    resumeRun: (runId: string) =>
+      post<{ run?: DocumentIndexRun; error?: string }>(
+        `/document/runs/${encodeURIComponent(runId)}/resume`,
+      ),
   },
   fs: {
     list: (path?: string) => get<{ current_path: string; parent_path?: string; items: DirItem[]; error?: string }>(`/fs/list${path ? `?path=${encodeURIComponent(path)}` : ''}`),
@@ -1033,12 +1132,31 @@ export const api = {
           `/spaces/${encodeURIComponent(spaceId)}/sources`,
           data,
         ),
+      upload: async (spaceId: string, file: File) => {
+        const body = new FormData();
+        body.append('file', file);
+        const res = await fetch(`${BASE}/spaces/${encodeURIComponent(spaceId)}/sources/upload`, {
+          method: 'POST',
+          credentials: 'include',
+          body,
+        });
+        return parse<{ status?: string; source?: KnowledgeSource; error?: string }>(
+          res,
+          'POST /spaces/{id}/sources/upload',
+        );
+      },
       get: (spaceId: string, sourceId: string) =>
         get<{ source?: KnowledgeSource; error?: string }>(
           `/spaces/${encodeURIComponent(spaceId)}/sources/${encodeURIComponent(sourceId)}`,
         ),
       content: (spaceId: string, sourceId: string) =>
-        get<{ source?: KnowledgeSource; content?: string; related?: KnowledgeSource[]; error?: string }>(
+        get<{
+          source?: KnowledgeSource;
+          content?: string;
+          related?: KnowledgeSource[];
+          collections?: { id: string; name: string }[];
+          error?: string;
+        }>(
           `/spaces/${encodeURIComponent(spaceId)}/sources/${encodeURIComponent(sourceId)}/content`,
         ),
       update: (
@@ -1724,14 +1842,27 @@ export const api = {
   },
   tasks: {
     list: () => get<{ tasks: import('./types').KanbanTask[] }>('/tasks'),
+    get: (id: string) =>
+      get<{ task?: import('./types').KanbanTask; error?: string }>(
+        `/tasks/${encodeURIComponent(id)}`,
+      ),
     create: (task: Partial<import('./types').KanbanTask>) =>
       post<{ task?: import('./types').KanbanTask; error?: string }>('/tasks', task),
     update: (id: string, changes: Partial<import('./types').KanbanTask>) =>
       patch<{ task?: import('./types').KanbanTask; error?: string }>(`/tasks/${encodeURIComponent(id)}`, changes),
     delete: (id: string) => del<{ status?: string }>(`/tasks/${encodeURIComponent(id)}`),
-    run: (id: string) =>
-      post<{ task?: import('./types').KanbanTask; output?: string; error?: string }>(
+    run: (id: string, input?: string) =>
+      post<{ status?: string; task?: import('./types').KanbanTask; lane?: unknown; error?: string }>(
         `/tasks/${encodeURIComponent(id)}/run`,
+        input ? { input } : undefined,
+      ),
+    stop: (id: string) =>
+      post<{ task?: import('./types').KanbanTask; error?: string }>(
+        `/tasks/${encodeURIComponent(id)}/stop`,
+      ),
+    lane: (id: string) =>
+      get<{ lane?: import('./types').KanbanTask['lane']; deliveries?: unknown[]; error?: string }>(
+        `/tasks/${encodeURIComponent(id)}/lane`,
       ),
   },
 };

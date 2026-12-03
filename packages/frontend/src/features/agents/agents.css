@@ -452,6 +452,48 @@
   margin: 0;
 }
 .ax-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ax-form__hint {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--type-xs);
+  line-height: 1.5;
+}
+.ax-routine-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ax-routine-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.ax-routine-row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.ax-routine-row strong {
+  color: var(--ink);
+  font-size: var(--type-sm);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ax-routine-row span {
+  color: var(--ink-muted);
+  font-size: var(--type-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ax-advanced {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
@@ -884,6 +926,51 @@
   width: min(980px, 96vw);
   height: min(840px, 92vh);
   flex-direction: column;
+}
+
+.ag-profile {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 20px 24px;
+}
+.ag-profile-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.ax-settings.ax-settings--page {
+  width: 100%;
+  max-width: 1180px;
+  min-height: 0;
+  height: calc(100vh - 110px);
+  margin: 0 auto;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ax-settings--page .ax-settings__hero {
+  padding: 14px 18px;
+}
+.ax-settings--page .ax-settings__content {
+  padding: 20px 24px;
+}
+.ax-settings--page .ax-settings__foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+}
+@media (max-width: 900px) {
+  .ag-profile { padding: 10px; }
+  .ax-settings.ax-settings--page { height: calc(100vh - 88px); }
+  .ax-settings--page .ax-settings__rail { width: 56px; }
+  .ax-settings--page .ax-settings__rail-btn span { display: none; }
 }
 .ax-settings__hero {
   display: flex;

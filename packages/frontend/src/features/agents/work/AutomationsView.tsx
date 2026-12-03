@@ -10,6 +10,13 @@ import './AutomationsView.css';
 function relTime(ts?: number | null): string {
   if (!ts) return 'never';
   const diff = Date.now() / 1000 - ts;
+  if (diff < 0) {
+    const ahead = Math.abs(diff);
+    if (ahead < 60) return 'soon';
+    if (ahead < 3600) return `in ${Math.floor(ahead / 60)}m`;
+    if (ahead < 86400) return `in ${Math.floor(ahead / 3600)}h`;
+    return `in ${Math.floor(ahead / 86400)}d`;
+  }
   if (diff < 60) return 'just now';
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
@@ -41,8 +48,13 @@ export default function AutomationsView({
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 15_000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    const onChanged = () => void refresh();
+    window.addEventListener('palimind:agents-changed', onChanged);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('palimind:agents-changed', onChanged);
+    };
   }, [refresh]);
 
   const toggle = async (routine: Routine) => {
@@ -97,7 +109,14 @@ export default function AutomationsView({
                 <span className="ag-routine__name">{routine.name}</span>
                 <span className="ag-routine__meta">
                   {routine.target_type} · {routine.run_mode}
-                  {routine.schedule ? ` · ${routine.schedule}` : ''} · last {relTime(routine.last_run_at)}
+                  {routine.schedule ? ` · ${routine.schedule}` : ''}
+                  {routine.next_run
+                    ? routine.next_run > Date.now() / 1000
+                      ? ` · next ${relTime(routine.next_run)}`
+                      : ' · overdue'
+                    : ''}
+                  {' · '}last {relTime(routine.last_run_at)}
+                  {routine.last_status ? ` (${routine.last_status})` : ''}
                 </span>
               </div>
               <Toggle

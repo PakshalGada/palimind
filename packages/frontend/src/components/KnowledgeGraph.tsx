@@ -312,6 +312,7 @@ export default function KnowledgeGraph() {
   const baseEdgesRef = useRef<Record<string, unknown>[]>([]);
   const adjacencyRef = useRef<Map<string, Set<string>>>(new Map());
   const visRef = useRef<VisModules | null>(null);
+  const scopeRef = useRef('field');
 
   const [visReady, setVisReady] = useState(false);
   const [open, setOpen] = useState(false);
@@ -633,7 +634,7 @@ export default function KnowledgeGraph() {
     setError(null);
     setNeedsRebuild(false);
     try {
-      const res = await api.graph.get();
+      const res = await api.graph.get({ scope: scopeRef.current });
       if (res.error) {
         setError(res.error);
         setData({ nodes: [], edges: [] });
@@ -653,7 +654,9 @@ export default function KnowledgeGraph() {
   }, []);
 
   useEffect(() => {
-    const openHandler = () => {
+    const openHandler = (event: Event) => {
+      const detail = (event as CustomEvent<{ scope?: string }>).detail;
+      scopeRef.current = detail?.scope || 'field';
       setOpen(true);
       // Fetch the renderer in parallel with the graph payload the first time
       // the modal is opened, then re-render once both are ready.
@@ -689,7 +692,7 @@ export default function KnowledgeGraph() {
 
   const handleRebuild = async () => {
     try {
-      const result = await api.graph.rebuild();
+      const result = await api.graph.rebuild(scopeRef.current);
       if (result.error) {
         alert('Rebuild error: ' + result.error);
       } else {

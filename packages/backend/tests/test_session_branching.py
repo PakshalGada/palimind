@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
+from fastapi.responses import StreamingResponse
 
 from palimind.memory import session_store
 
@@ -203,6 +205,138 @@ def test_fork_and_switch_endpoints(root: Path, monkeypatch) -> None:
     assert [m["content"] for m in session["messages"]] == ["q1", "a1", "q2", "a2"]
     assert len(session["branches"][str(fork_at)]) == 2
     assert any(not entry["active"] for entry in session["branches"][str(fork_at)])
+
+def test_regenerate_answer_as_sibling_branch(root: Path) -> None:
+    """Regenerate keeps the old answer: move the leaf to the prompt, then append."""
+    data = session_store.load_sessions(root)
+    sid = data["active_session_id"]
+    session_store.append_message_to_session(root, sid, "user", "q1")
+    session_store.append_message_to_session(root, sid, "system", "a1")
+
+    session = session_store.load_session_by_id(root, sid)
+    user_id = _user_msg_ids(session)[-1]
+    session_store.set_session_active_leaf(root, sid, user_id)
+    session_store.append_message_to_session(root, sid, "system", "a1 retry")
+
+    session = session_store.load_session_by_id(root, sid)
+    assert [m["content"] for m in session["messages"]] == ["q1", "a1 retry"]
+    entries = session["branches"][str(user_id)]
+    assert len(entries) == 2
+
+    old_leaf = next(entry["leaf_id"] for entry in entries if not entry["active"])
+    session_store.set_session_active_leaf(root, sid, old_leaf)
+    session = session_store.load_session_by_id(root, sid)
+    assert [m["content"] for m in session["messages"]] == ["q1", "a1"]
+    assert len(session["branches"][str(user_id)]) == 2
+
+
+def test_stopped_regenerate_saves_partial_under_the_prompt(root: Path) -> None:
+    data = session_store.load_sessions(root)
+    sid = data["active_session_id"]
+    session_store.append_message_to_session(root, sid, "user", "q1")
+    session_store.append_message_to_session(root, sid, "system", "a1")
+    session = session_store.load_session_by_id(root, sid)
+    user_id = _user_msg_ids(session)[-1]
+
+    session_store.set_session_active_leaf(root, sid, user_id)
+    assert session_store.persist_stopped_turn(root, sid, "partial retry") is True
+
+    session = session_store.load_session_by_id(root, sid)
+    assert [m["content"] for m in session["messages"]] == ["q1", "partial retry"]
+    assert len(session["branches"][str(user_id)]) == 2
+
+
+def test_user_turn_keeps_reply_quote_metadata(root: Path) -> None:
+    data = session_store.load_sessions(root)
+    sid = data["active_session_id"]
+    session_store.append_message_to_session(
+        root, sid, "user", "follow up", extra={"reply_to": 42}
+    )
+    session = session_store.load_session_by_id(root, sid)
+    assert session["messages"][0]["reply_to"] == 42
+
+
+def test_clear_stopped_turn_allows_regenerate_append(root: Path) -> None:
+    data = session_store.load_sessions(root)
+    sid = data["active_session_id"]
+    session_store.append_message_to_session(root, sid, "user", "q1")
+    session_store.append_message_to_session(root, sid, "system", "a1")
+    session = session_store.load_session_by_id(root, sid)
+    user_id = _user_msg_ids(session)[-1]
+
+    # A stale stop marker would otherwise suppress the next assistant append.
+    assert session_store.persist_stopped_turn(root, sid, "") is False
+    session_store.set_session_active_leaf(root, sid, user_id)
+    session_store.clear_stopped_turn(root, sid)
+    session_store.append_message_to_session(root, sid, "system", "a1 retry")
+
+    session = session_store.load_session_by_id(root, sid)
+    assert [m["content"] for m in session["messages"]] == ["q1", "a1 retry"]
+
+
+def test_chat_stream_regenerate_skips_user_append_and_trims_history(
+    root: Path, monkeypatch
+) -> None:
+    import palimind.api_server as api_server
+
+    data = session_store.load_sessions(root)
+    sid = data["active_session_id"]
+    session_store.append_message_to_session(root, sid, "user", "q1")
+    session_store.append_message_to_session(root, sid, "system", "a1")
+    session = session_store.load_session_by_id(root, sid)
+    user_id = _user_msg_ids(session)[-1]
+
+    monkeypatch.setattr(api_server, "_chat_root", lambda scope: root)
+    monkeypatch.setattr(
+        "palimind.opencode.router.resolve_model",
+        lambda model, url, fallback_model=None: (model, url, None),
+    )
+
+    captured: dict = {}
+
+    async def fake_llm(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+
+        async def body():
+            yield b""
+
+        return StreamingResponse(body(), media_type="text/event-stream")
+
+    monkeypatch.setattr(api_server, "llm_mode_stream", fake_llm)
+
+    class FakeEntry:
+        def bind(self, *args, **kwargs):
+            self.bound = (args, kwargs)
+
+    entry = FakeEntry()
+    asyncio.run(
+        api_server._chat_stream_response(
+            entry,
+            "q1",
+            sid,
+            None,
+            None,
+            "llm",
+            "false",
+            None,
+            "chat",
+            None,
+            None,
+            None,
+            None,
+            user_id,
+            None,
+            None,
+        )
+    )
+
+    assert captured["args"][2] == []  # the prompt is not repeated as history
+    assert captured["kwargs"]["save_user"] is False
+    assert captured["kwargs"]["reply_to"] is None
+    session = session_store.load_session_by_id(root, sid)
+    assert [m["content"] for m in session["messages"]] == ["q1"]
+
 
 def test_legacy_full_session_write_keeps_linear_chain(root: Path) -> None:
     data = session_store.load_sessions(root)

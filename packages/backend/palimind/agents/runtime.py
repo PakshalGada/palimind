@@ -544,6 +544,16 @@ def _make_approval_provider(
                 team_id=team_id,
                 tier=_tool_tier(str(pending.get("tool", ""))),
             )
+            try:
+                from palimind.agents.events import publish_agents_changed
+
+                await publish_agents_changed(
+                    "approval_requested",
+                    agent_id=ra.agent_id,
+                    run_id=ra.run_id,
+                )
+            except Exception:
+                pass
             if team_id:
                 try:
                     from palimind.agents import team_chat

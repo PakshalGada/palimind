@@ -50,7 +50,7 @@ export default function AgentsInbox({ open, onClose }: { open: boolean; onClose:
   useEffect(() => {
     if (!open) return;
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
+    const timer = window.setInterval(() => void refresh(), 30_000);
     const onChanged = () => void refresh();
     window.addEventListener('palimind:agents-changed', onChanged);
     return () => {

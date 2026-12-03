@@ -113,3 +113,88 @@
     background: var(--surface-hover);
     color: var(--ink);
 }
+
+/* ── Ask grounding footer ─────────────────────────────────────────────────── */
+
+.ask-grounding {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-top: 10px;
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--type-2xs);
+}
+
+.ask-grounding--empty {
+    color: var(--ink);
+}
+
+.ask-grounding__summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.ask-grounding__details summary {
+    cursor: pointer;
+    color: var(--ink-muted);
+    list-style: none;
+}
+
+.ask-grounding__details summary::-webkit-details-marker {
+    display: none;
+}
+
+.ask-grounding__details summary:hover {
+    color: var(--ink);
+}
+
+.ask-grounding__details ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 6px 0 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    list-style: none;
+}
+
+.ask-grounding__details li {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ask-grounding__details li > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-secondary);
+}
+
+.ask-grounding__details a {
+    color: var(--ink-muted);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.ask-grounding__details button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--type-2xs);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.ask-grounding__details button:hover {
+    color: var(--ink);
+}

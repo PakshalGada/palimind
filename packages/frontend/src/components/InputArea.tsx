@@ -33,6 +33,7 @@ import LoadingSpinner from "./LoadingSpinner";
 import AgentAvatar from "./AgentAvatar";
 import { ComposerCaption } from "./ComposerCaption";
 import DataModeDialog from "./chat/DataModeDialog";
+import { openChatTool } from "./chat/chatTools";
 import { botStateFor } from "../bots/config";
 import MicWave from "./MicWave";
 import { useApp } from "../AppContext";
@@ -42,8 +43,9 @@ import { useChatStreamActions } from "../stream/context";
 import { memoryForScope } from "../utils/chatMemory";
 import { routeChatSubMode } from "../utils/chatRouting";
 import { captureBrowserScreen, dataUrlToFile, readClipboardPayload } from "../utils/capture";
-import { exportWAV } from "../utils/audio";
 import { api } from "../api";
+import { useVoiceInput } from "../hooks/useVoiceInput";
+import { useComposerDraft } from "../hooks/useComposerDraft";
 import {
   promptToSlashCommand,
   renderPromptTemplate,
@@ -198,9 +200,20 @@ function InputArea({
     projectId: activeProjectId,
   });
 
+  const activeMemory = useMemo(
+    () =>
+      memoryForScope(chatMemory, {
+        sessionId: activeSessionId,
+        projectId: activeProjectId,
+      }),
+    [chatMemory, activeSessionId, activeProjectId],
+  );
+  const showContextStrip =
+    activeView === "chat" && (pinnedContext.length > 0 || activeMemory.length > 0);
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState("");
+  const [value, setValue] = useComposerDraft(activeSessionId);
   const [coaching, setCoaching] = useState(false);
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
   const [webSearch, setWebSearch] = useState(() => {
@@ -226,26 +239,6 @@ function InputArea({
       // Storage is optional; the in-memory choice still applies.
     }
   }, [askDepth]);
-  const draftKey = `palimind:draft:${activeSessionId ?? "new"}`;
-  const restoredDraftRef = useRef<string | null>(null);
-  // Drafts survive session switches and reloads.
-  useEffect(() => {
-    if (restoredDraftRef.current === draftKey) return;
-    restoredDraftRef.current = draftKey;
-    try {
-      setValue(localStorage.getItem(draftKey) ?? "");
-    } catch {
-      setValue("");
-    }
-  }, [draftKey]);
-  useEffect(() => {
-    try {
-      if (value) localStorage.setItem(draftKey, value);
-      else localStorage.removeItem(draftKey);
-    } catch {
-      // storage is optional
-    }
-  }, [draftKey, value]);
   useEffect(() => {
     try {
       localStorage.setItem("palimind:web-search", webSearch ? "1" : "0");
@@ -263,6 +256,11 @@ function InputArea({
   // When set, the next handleSend() uses this text instead of the composer
   // value. Used by the "regenerate" command to replay a previous message.
   const sendOverrideRef = useRef<string | null>(null);
+  // Regenerate turns reuse the prompt already in the transcript and append a
+  // sibling answer instead of inserting a duplicate user message.
+  const regenerateRef = useRef<{ branchFrom?: number; suppressUserEcho?: boolean } | null>(
+    null,
+  );
   // Armed fork: the next send starts a new conversation branch at this
   // message. Set by the message row's fork action.
   const [forkTarget, setForkTarget] = useState<{
@@ -301,12 +299,6 @@ function InputArea({
   const [localBusy, setLocalBusy] = useState(false);
   const [officeJob, setOfficeJob] = useState<OfficeJob | null>(null);
   const officeJobId = useRef(0);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const processorRef = useRef<ScriptProcessorNode | null>(null);
-  const pcmRef = useRef<Float32Array[]>([]);
-  const levelRef = useRef(0);
 
   useEffect(() => {
     const load = () =>
@@ -369,128 +361,22 @@ function InputArea({
     if (forkTarget && forkTarget.sessionId !== activeSessionId) setForkTarget(null);
   }, [activeSessionId, forkTarget]);
 
-  // ── voice input (speech-to-text) ──────────────────────────────────
-  // Captures raw PCM via Web Audio (portable across Chromium and WebKitGTK,
-  // unlike MediaRecorder codecs), converts to WAV and posts to /voice/transcribe.
-  const stopMediaTracks = () => {
-    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
-    mediaStreamRef.current = null;
-  };
-
-  const transcribePcm = async (samples: Float32Array, sampleRate: number) => {
-    setIsTranscribing(true);
-    try {
-      const wav = exportWAV(samples, sampleRate);
-      const res = await api.voice.transcribe(wav);
-      const text = (res.text || "").trim();
-      if (text) {
-        setValue((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
-        requestAnimationFrame(() => textareaRef.current?.focus());
-      } else if (res.error) {
-        addToast(res.error);
-      }
-    } catch (e) {
-      addToast(`Transcription failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    setIsTranscribing(false);
-  };
-
-  const startRecording = async () => {
-    if (isRecording || isTranscribing) return;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-      const ctx = new AudioContext();
-      audioCtxRef.current = ctx;
-      const source = ctx.createMediaStreamSource(stream);
-      sourceNodeRef.current = source;
-      const processor = ctx.createScriptProcessor(4096, 1, 1);
-      processorRef.current = processor;
-      pcmRef.current = [];
-      processor.onaudioprocess = (e) => {
-        const chan = e.inputBuffer.getChannelData(0);
-        pcmRef.current.push(new Float32Array(chan));
-        let sum = 0;
-        for (let i = 0; i < chan.length; i++) sum += chan[i] * chan[i];
-        const rms = Math.sqrt(sum / chan.length);
-        levelRef.current = Math.min(1, rms * 6);
-      };
-      // A muted gain node keeps the processor running without playing the mic.
-      const silent = ctx.createGain();
-      silent.gain.value = 0;
-      source.connect(processor);
-      processor.connect(silent);
-      silent.connect(ctx.destination);
-      setIsRecording(true);
-    } catch (e) {
-      stopMediaTracks();
-      levelRef.current = 0;
-      addToast(`Microphone unavailable: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  };
-
-  const stopRecording = async () => {
-    if (!isRecording) return;
-    setIsRecording(false);
-    levelRef.current = 0;
-    const ctx = audioCtxRef.current;
-    const sampleRate = ctx?.sampleRate || 44100;
-    try {
-      processorRef.current?.disconnect();
-    } catch {
-      // ignore
-    }
-    try {
-      sourceNodeRef.current?.disconnect();
-    } catch {
-      // ignore
-    }
-    stopMediaTracks();
-    const chunks = pcmRef.current;
-    pcmRef.current = [];
-    processorRef.current = null;
-    sourceNodeRef.current = null;
-    audioCtxRef.current = null;
-    if (ctx) {
-      try {
-        await ctx.close();
-      } catch {
-        // ignore
-      }
-    }
-    const total = chunks.reduce((n, c) => n + c.length, 0);
-    if (total === 0) return;
-    const merged = new Float32Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.length;
-    }
-    await transcribePcm(merged, sampleRate);
-  };
-
-  // Release the microphone if the composer unmounts mid-recording (e.g. the
-  // user switches views), otherwise the input stream stays open.
-  useEffect(() => {
-    return () => {
-      if (!mediaStreamRef.current && !audioCtxRef.current) return;
-      try {
-        processorRef.current?.disconnect();
-        sourceNodeRef.current?.disconnect();
-      } catch {
-        // ignore
-      }
-      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
-      mediaStreamRef.current = null;
-      void audioCtxRef.current?.close().catch(() => {});
-      audioCtxRef.current = null;
-      processorRef.current = null;
-      sourceNodeRef.current = null;
-      pcmRef.current = [];
-      levelRef.current = 0;
-      setIsRecording(false);
-    };
-  }, [setIsRecording]);
+  const onTranscript = useCallback((text: string) => {
+    setValue((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [setValue]);
+  const onVoiceError = useCallback(
+    (message: string) => addToast(message),
+    [addToast],
+  );
+  const { levelRef, startRecording, stopRecording } = useVoiceInput({
+    isRecording,
+    isTranscribing,
+    setIsRecording,
+    setIsTranscribing,
+    onTranscript,
+    onError: onVoiceError,
+  });
 
   const mentionPool = mentionAgents ?? allAgents;
   const mentionMatches = mention
@@ -513,7 +399,7 @@ function InputArea({
         textarea.setSelectionRange(result.cursor, result.cursor);
       });
     },
-    [mention, value],
+    [mention, value, setValue],
   );
 
   const updateMention = useCallback((text: string, cursor = text.length) => {
@@ -645,7 +531,7 @@ function InputArea({
     setValue((prev) => (prev.trim() ? `${prev.trim()}\n\n${rendered}` : rendered));
     setPromptForm(null);
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [promptForm]);
+  }, [promptForm, setValue]);
   const showStop = !onLocalSend && isGenerating;
   const sendDisabled = disabled || (onLocalSend ? localBusy : false) || isEmpty;
   const composerPlaceholder = pendingSkill
@@ -800,7 +686,7 @@ function InputArea({
     } finally {
       setCaptureBusy(null);
     }
-  }, [attachFile, addToast]);
+  }, [attachFile, addToast, setValue]);
 
   const captureScreenshot = useCallback(async () => {
     setCaptureBusy("screenshot");
@@ -862,7 +748,7 @@ function InputArea({
         setCoaching(false);
       }
     },
-    [value, selection, addToast],
+    [value, selection, addToast, setValue],
   );
 
   const updateSelection = useCallback((textarea: HTMLTextAreaElement) => {
@@ -928,9 +814,18 @@ function InputArea({
       }
       return;
     }
-    if (isGenerating || sendingRef.current || disabled) return;
+    if (isGenerating || sendingRef.current || disabled) {
+      sendOverrideRef.current = null;
+      regenerateRef.current = null;
+      if (isGenerating && isChatView) {
+        addToast("Stop the current response to send another.", { tone: "info" });
+      }
+      return;
+    }
     const override = sendOverrideRef.current;
     sendOverrideRef.current = null;
+    const regenerate = regenerateRef.current;
+    regenerateRef.current = null;
     // A replayed message (regenerate / edit-and-resend) must not consume the
     // user's in-progress draft or attachments.
     const fromComposer = override === null;
@@ -1173,7 +1068,9 @@ function InputArea({
         displayText: activeSkill ? visibleText : undefined,
         files: selectedFiles.size > 0 ? Array.from(selectedFiles) : undefined,
         attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
-        replyTo: isChatView ? replyTarget?.messageId : undefined,
+        replyTo: fromComposer && isChatView ? replyTarget?.messageId : undefined,
+        regenerateFrom: regenerate?.branchFrom,
+        suppressUserEcho: regenerate?.suppressUserEcho,
         activity: {
           mode: actMode,
           title: actTitle,
@@ -1201,6 +1098,7 @@ function InputArea({
     scope,
     llmSubMode,
     activeSessionId,
+    activeProjectId,
     selectedFiles,
     attachedFiles,
     setAttachedFiles,
@@ -1221,6 +1119,7 @@ function InputArea({
     chatMemory,
     pinnedContext,
     webSearch,
+    setValue,
   ]);
 
   const findLastMessage = useCallback(
@@ -1282,9 +1181,19 @@ function InputArea({
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const content = (e as CustomEvent).detail?.content as string | undefined;
+      const detail = (e as CustomEvent).detail as
+        | { content?: string; branchFrom?: number; suppressUserEcho?: boolean }
+        | undefined;
+      const content = detail?.content;
       if (typeof content !== 'string' || !content.trim()) return;
       sendOverrideRef.current = content;
+      regenerateRef.current =
+        detail?.branchFrom != null
+          ? {
+              branchFrom: detail.branchFrom,
+              suppressUserEcho: Boolean(detail.suppressUserEcho),
+            }
+          : null;
       void handleSendRef.current();
     };
     window.addEventListener('palimind:regenerate-message', handler);
@@ -1319,7 +1228,7 @@ function InputArea({
       window.removeEventListener('palimind:agent-prefill', handler);
       window.removeEventListener('palimind:agent-reply', agentHandler);
     };
-  }, []);
+  }, [setValue]);
 
   useEffect(() => {
     setReplyTarget(null);
@@ -1569,6 +1478,37 @@ function InputArea({
           event.target.value = "";
         }}
       />
+
+      {showContextStrip && (
+        <div className="composer-context-strip" aria-label="Chat context">
+          <span className="composer-context-strip__label">Context</span>
+          {pinnedContext.length > 0 && (
+            <button
+              type="button"
+              className="composer-context-strip__chip"
+              onClick={() => openChatTool("context")}
+            >
+              {pinnedContext.length} pinned
+            </button>
+          )}
+          {activeMemory.length > 0 && (
+            <button
+              type="button"
+              className="composer-context-strip__chip"
+              onClick={() => openChatTool("memory")}
+            >
+              {activeMemory.length} remembered
+            </button>
+          )}
+          <button
+            type="button"
+            className="composer-context-strip__manage"
+            onClick={() => openChatTool("context")}
+          >
+            Manage
+          </button>
+        </div>
+      )}
 
       <PromptInput
         className="ai-command-center"

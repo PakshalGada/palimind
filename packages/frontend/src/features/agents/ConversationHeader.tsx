@@ -82,7 +82,7 @@ export default function ConversationHeader({
     if (!agent) return;
     setSelectedAgentId(agent.id);
     window.dispatchEvent(
-      new CustomEvent('palimind:open-agent-config', { detail: { agentId: agent.id } }),
+      new CustomEvent('palimind:open-agent-profile', { detail: { agentId: agent.id } }),
     );
   };
 

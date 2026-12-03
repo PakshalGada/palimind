@@ -17,13 +17,13 @@ import {
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
 import AgentAvatar from '../../components/AgentAvatar';
-import CronEditor from '../../components/CronEditor';
 import { useConfirm } from '../../components/ConfirmDialog';
 import type {
   AgentDefinition,
   AgentListItem,
   AgentReasoningEvent,
   MemoryEntry,
+  Routine,
   RunRecord,
   SkillMeta,
   ToolMeta,
@@ -34,6 +34,7 @@ import { formatToolDuration } from '../../components/activity/model';
 import { Icon } from '../../components/activity/icons';
 import { getToolDefinition } from '../../components/activity/toolRegistry';
 import ToolPlayground from './ToolPlayground';
+import RoutineBuilder from './work/RoutineBuilder';
 import {
   Badge,
   Button,
@@ -148,12 +149,15 @@ export default function Inspector({
   onDeleted,
   onClose,
   initialSection = 'identity',
+  variant = 'modal',
 }: {
   agent: AgentListItem;
   onSaved: () => void;
   onDeleted: () => void;
   onClose: () => void;
   initialSection?: InspectorSection;
+  /** "page" renders the same editor inside the Agents surface, not a modal. */
+  variant?: 'modal' | 'page';
 }) {
   const { addToast, setSelectedAgentId, refreshSessions } = useApp();
   const confirm = useConfirm();
@@ -178,6 +182,8 @@ export default function Inspector({
   const [history, setHistory] = useState<RunRecord[]>([]);
   const [openTrace, setOpenTrace] = useState<string | null>(null);
   const [traceData, setTraceData] = useState<AgentReasoningEvent[]>([]);
+  const [routines, setRoutines] = useState<Routine[]>([]);
+  const [routineDraft, setRoutineDraft] = useState<Partial<Routine> | null>(null);
   const [traceLoading, setTraceLoading] = useState(false);
   const traceReqRef = useRef<string | null>(null);
 
@@ -219,16 +225,35 @@ export default function Inspector({
     }
   }, [agent.id]);
 
+  const loadRoutines = useCallback(async () => {
+    try {
+      const data = await api.routines.list();
+      setRoutines(
+        (data.routines || []).filter(
+          (routine) => routine.target_type === 'agent' && routine.target_id === agent.id,
+        ),
+      );
+    } catch {
+      setRoutines([]);
+    }
+  }, [agent.id]);
+
   useEffect(() => {
     void loadMemory(1);
     void loadHistory();
-  }, [loadMemory, loadHistory]);
+    void loadRoutines();
+  }, [loadMemory, loadHistory, loadRoutines]);
 
   useEffect(() => {
     if (section !== 'runs') return;
     void loadMemory(1);
     void loadHistory();
   }, [section, loadMemory, loadHistory]);
+
+  useEffect(() => {
+    if (section !== 'schedule') return;
+    void loadRoutines();
+  }, [section, loadRoutines]);
 
   useEffect(() => {
     api.agents
@@ -483,13 +508,9 @@ export default function Inspector({
   };
 
   const runNow = async () => {
-    try {
-      await api.agents.runNow(agent.id);
-      addToast('Agent run started');
-      onSaved();
-    } catch {
-      addToast('Could not start the agent run');
-    }
+    window.dispatchEvent(
+      new CustomEvent('palimind:run-agent', { detail: { agentId: agent.id } }),
+    );
   };
 
   const duplicate = async () => {
@@ -555,7 +576,6 @@ export default function Inspector({
     }
   };
 
-  const webhookUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/api/agents/hooks/${agent.webhook_token || draft.webhook_token || ''}`;
   const status = agent.running
     ? `Working · ${agent.active_runs || 1} run${(agent.active_runs || 1) === 1 ? '' : 's'}`
     : !agent.enabled
@@ -568,12 +588,11 @@ export default function Inspector({
             ? 'Webhook'
             : 'Idle';
 
-  return (
-    <div className="am-overlay" onMouseDown={() => void requestClose()}>
+  const panel = (
       <div
-        className="am-panel ax-settings"
-        role="dialog"
-        aria-modal="true"
+        className={variant === 'page' ? 'ax-settings ax-settings--page' : 'am-panel ax-settings'}
+        role={variant === 'page' ? 'region' : 'dialog'}
+        aria-modal={variant === 'page' ? undefined : true}
         aria-label={`${displayName || handle} settings`}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -1052,40 +1071,69 @@ export default function Inspector({
             {section === 'schedule' && (
               <div className="ax-form">
                 <section className="ax-form__section">
-                  <h4 className="ax-form__title">Trigger</h4>
-                  <SegmentedControl
-                    value={draft.run_mode || 'on_demand'}
-                    onChange={(v) => patch({ run_mode: v })}
-                    options={[
-                      { value: 'on_demand', label: 'On demand' },
-                      { value: 'scheduled', label: 'Scheduled' },
-                      { value: 'watcher', label: 'Watcher' },
-                      { value: 'webhook', label: 'Webhook' },
-                    ]}
-                  />
-                  {draft.run_mode === 'scheduled' && (
-                    <Field label="Cron schedule">
-                      <CronEditor value={draft.schedule || ''} onChange={(v) => patch({ schedule: v })} />
-                    </Field>
+                  <h4 className="ax-form__title">Scheduled work</h4>
+                  <p className="ax-form__hint">
+                    Routines are the single place to schedule this agent. They keep their own
+                    prompt, trigger and run history.
+                  </p>
+                  {routines.length === 0 ? (
+                    <p className="ax-form__hint">No routines yet.</p>
+                  ) : (
+                    <div className="ax-routine-list">
+                      {routines.map((routine) => (
+                        <div key={routine.id} className="ax-routine-row">
+                          <div>
+                            <strong>{routine.name}</strong>
+                            <span>
+                              {routine.run_mode}
+                              {routine.schedule ? ` · ${routine.schedule}` : ''}
+                              {routine.next_run ? ` · next ${fmtTime(routine.next_run)}` : ''}
+                              {routine.last_status ? ` · last ${routine.last_status}` : ''}
+                            </span>
+                          </div>
+                          <Toggle
+                            title={routine.enabled ? 'Pause routine' : 'Enable routine'}
+                            checked={routine.enabled}
+                            onChange={() => {
+                              void api.routines
+                                .update(routine.id, { enabled: !routine.enabled })
+                                .then(() => loadRoutines())
+                                .catch(() => undefined);
+                            }}
+                          />
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              void api.routines
+                                .run(routine.id)
+                                .then(() => loadRoutines())
+                                .catch(() => undefined);
+                            }}
+                          >
+                            Run
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                  {draft.run_mode === 'watcher' && (
-                    <Field label="Watcher pattern" hint="Glob relative to the primary knowledge base.">
-                      <TextInput
-                        value={draft.watcher_pattern || ''}
-                        placeholder="*.md"
-                        onChange={(e) => patch({ watcher_pattern: e.target.value })}
-                      />
-                    </Field>
-                  )}
-                  {draft.run_mode === 'webhook' && (
-                    <Field label="Webhook URL" hint='POST { "input": "…" } to this URL.'>
-                      <TextInput
-                        readOnly
-                        value={webhookUrl}
-                        onFocus={(e) => e.target.select()}
-                      />
-                    </Field>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setRoutineDraft({
+                        name: `${displayName || handle} routine`,
+                        target_type: 'agent',
+                        target_id: agent.id,
+                        input: draft.goal || draft.success_criteria || '',
+                        run_mode: 'scheduled',
+                        enabled: true,
+                        tool_pack: draft.tool_pack || 'auto',
+                      })
+                    }
+                  >
+                    <Clock size={13} /> New routine
+                  </Button>
                 </section>
                 <div className="ax-form__grid">
                   <Field label="Max steps per run">
@@ -1115,6 +1163,12 @@ export default function Inspector({
                   checked={!!draft.enabled}
                   onChange={(v) => patch({ enabled: v })}
                 />
+                {(draft.schedule_routine_id || draft.run_mode === 'scheduled' || draft.run_mode === 'watcher') && (
+                  <p className="ax-form__hint">
+                    This agent&apos;s old built-in schedule was moved to a routine. The legacy
+                    fields stay read-only so nothing double-fires.
+                  </p>
+                )}
               </div>
             )}
 
@@ -1423,6 +1477,29 @@ export default function Inspector({
         </footer>
         {saving && <Spinner className="ax-inspector__saving" size={14} />}
       </div>
-    </div>
+  );
+
+  return (
+    <>
+      {variant === 'page' ? (
+        panel
+      ) : (
+        <div className="am-overlay" onMouseDown={() => void requestClose()}>
+          {panel}
+        </div>
+      )}
+      <RoutineBuilder
+        draft={routineDraft}
+        agents={[agent]}
+        teams={[]}
+        onClose={() => setRoutineDraft(null)}
+        onSaved={() => {
+          setRoutineDraft(null);
+          void loadRoutines();
+          addToast('Routine saved', { tone: 'success' });
+        }}
+        onError={(text) => addToast(text, { tone: 'error' })}
+      />
+    </>
   );
 }

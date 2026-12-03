@@ -288,6 +288,8 @@ class AgentDefinition:
     browser_profile: str = "shared"
     section_id: str = ""
     hidden_at: str = ""
+    schedule_routine_id: str = ""
+    schedule_migrated_at: str = ""
     task_limit: int = 2
     busy_message_mode: str = "queue"
     allow_automation: bool = False
@@ -356,6 +358,8 @@ class AgentDefinition:
         browser_profile: str = "shared",
         section_id: str = "",
         hidden_at: str = "",
+        schedule_routine_id: str = "",
+        schedule_migrated_at: str = "",
         task_limit: int = 2,
         busy_message_mode: str = "queue",
         allow_automation: bool = False,
@@ -416,6 +420,8 @@ class AgentDefinition:
             browser_profile=browser_profile,
             section_id=section_id,
             hidden_at=hidden_at,
+            schedule_routine_id=schedule_routine_id,
+            schedule_migrated_at=schedule_migrated_at,
             task_limit=task_limit,
             busy_message_mode=busy_message_mode,
             allow_automation=allow_automation,
@@ -473,6 +479,8 @@ class AgentDefinition:
         cleaned.setdefault("browser_profile", "shared")
         cleaned.setdefault("section_id", "")
         cleaned.setdefault("hidden_at", "")
+        cleaned.setdefault("schedule_routine_id", "")
+        cleaned.setdefault("schedule_migrated_at", "")
         cleaned.setdefault("task_limit", 2)
         cleaned.setdefault("busy_message_mode", "queue")
         cleaned.setdefault("allow_automation", False)
@@ -561,6 +569,8 @@ class AgentDefinition:
         cleaned["browser_profile"] = str(cleaned.get("browser_profile") or "shared")
         cleaned["section_id"] = str(cleaned.get("section_id") or "")
         cleaned["hidden_at"] = str(cleaned.get("hidden_at") or "")
+        cleaned["schedule_routine_id"] = str(cleaned.get("schedule_routine_id") or "")
+        cleaned["schedule_migrated_at"] = str(cleaned.get("schedule_migrated_at") or "")
         try:
             cleaned["task_limit"] = max(1, min(int(cleaned.get("task_limit") or 2), 8))
         except (TypeError, ValueError):

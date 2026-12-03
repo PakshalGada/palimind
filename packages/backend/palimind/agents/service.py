@@ -112,19 +112,25 @@ async def run_agent(
     reasoning chain (agent:thought / tool_call / tool_result /
     waiting_for_human / completed).
     """
-    return await run_with_definition(
-        defn,
-        input,
-        session_id,
-        emit=emit,
-        calling_root=working_root,
-        interactive=interactive,
-        resume_state=resume_state,
-        resume_from_run_id=resume_from_run_id,
-        channel_id=channel_id,
-        task_id=task_id,
-        extra_prompt=extra_prompt,
-    )
+    from palimind.agents.events import publish_agents_changed
+
+    await publish_agents_changed("run_started", agent_id=defn.id, agent_name=defn.name)
+    try:
+        return await run_with_definition(
+            defn,
+            input,
+            session_id,
+            emit=emit,
+            calling_root=working_root,
+            interactive=interactive,
+            resume_state=resume_state,
+            resume_from_run_id=resume_from_run_id,
+            channel_id=channel_id,
+            task_id=task_id,
+            extra_prompt=extra_prompt,
+        )
+    finally:
+        await publish_agents_changed("run_finished", agent_id=defn.id, agent_name=defn.name)
 
 
 async def stream_agent(

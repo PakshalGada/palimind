@@ -191,3 +191,28 @@ def test_sources_and_collections_http_surface(vault: Path, monkeypatch) -> None:
     ).json()
     assert removed["removed"] is True
     assert client.get(f"/api/spaces/{space_id}/sources").json()["total"] == 1
+
+
+def test_upload_source_saves_file_into_space(vault: Path, monkeypatch) -> None:
+    import palimind.api_server as server
+    from palimind.spaces import sources as sources_mod
+
+    client = TestClient(server.app)
+    created = client.post(
+        "/api/spaces", json={"name": "Uploads", "parent_dir": str(vault), "index": False}
+    ).json()
+    space_id = created["space"]["id"]
+    root = Path(created["space"]["root"])
+    monkeypatch.setattr(sources_mod, "index_source", lambda *args, **kwargs: {})
+
+    response = client.post(
+        f"/api/spaces/{space_id}/sources/upload",
+        files={"file": ("brief.md", b"# Brief\n\nHybrid retrieval works.", "text/markdown")},
+    ).json()
+    assert response["status"] == "success"
+    source = response["source"]
+    assert source["kind"] == "file"
+    assert (root / source["file_path"]).read_text("utf-8").startswith("# Brief")
+
+    listed = client.get(f"/api/spaces/{space_id}/sources").json()
+    assert [item["id"] for item in listed["sources"]] == [source["id"]]

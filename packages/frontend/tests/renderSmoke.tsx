@@ -19,6 +19,8 @@ import { LiveRunFooter } from '../src/stream/StreamingMessage';
 import ScreenRegionOverlay from '../src/features/desktop/ScreenRegionOverlay';
 import { GhostCursorMark, targetFromSearch } from '../src/features/desktop/GhostCursorOverlay';
 import { ApprovalCard } from '../src/features/desktop/ComputerUsePanel';
+import MessageActions from '../src/components/MessageActions';
+import AgentIndexV2 from '../src/features/agents/v2/AgentIndexV2';
 
 const now = 1_000_000;
 
@@ -446,6 +448,31 @@ check('artifact answer block', artifactBlockHtml, [
   '1 slide',
   'Use as context',
   'Open',
+]);
+
+const messageActionsHtml = renderToStaticMarkup(
+  React.createElement(MessageActions, {
+    content: 'Answer body',
+    isUser: false,
+    bookmarked: false,
+    onDelete: noop,
+    onShare: noop,
+    onToggleBookmark: noop,
+    onRegenerate: noop,
+  }),
+);
+check('message actions', messageActionsHtml, [
+  'More message actions',
+  'Regenerate response',
+  'Copy message as Markdown',
+]);
+
+const agentsEmptyHtml = renderToStaticMarkup(React.createElement(AgentIndexV2));
+check('agents v2 empty state', agentsEmptyHtml, [
+  'Control room',
+  'Hire your first teammate',
+  'Research analyst',
+  'New agent',
 ]);
 
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures})`);

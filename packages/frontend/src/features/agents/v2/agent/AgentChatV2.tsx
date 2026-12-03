@@ -1,0 +1,184 @@
+import { useEffect, useRef, useState } from 'react';
+import { AppIcon } from '../../../../ui/AppIcon';
+import { Button, Select, TextArea } from '../../../../ui/primitives';
+import { StatusMark } from '../../../../ui/StatusMark';
+import { openThread, sendMessage, stopRun } from '../store/agentsStore';
+import type { LiveRunV2, MessageV2, ThreadV2 } from '../types';
+
+const SUGGESTIONS = [
+  'Summarize what is in my workspace.',
+  'Draft a short plan for today.',
+  'What are you working on?',
+];
+
+export default function AgentChatV2({
+  agentId,
+  agentName,
+  ready,
+  threads,
+  activeThreadId,
+  messages,
+  live,
+  onNewThread,
+}: {
+  agentId: string;
+  agentName: string;
+  ready: boolean;
+  threads: ThreadV2[];
+  activeThreadId: string;
+  messages: MessageV2[];
+  live: LiveRunV2 | undefined;
+  onNewThread: () => void;
+}) {
+  const [draft, setDraft] = useState('');
+  const endRef = useRef<HTMLDivElement>(null);
+  const working = live?.status === 'working';
+  const shownMessages = messages.filter((message) => message.role !== 'tool');
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' });
+  }, [shownMessages.length, live?.text, live?.steps.length]);
+
+  const send = (text: string) => {
+    const body = text.trim();
+    if (!body || working || !ready) return;
+    setDraft('');
+    void sendMessage(agentId, body);
+  };
+
+  return (
+    <div className="a2-chat">
+      <div className="a2-chat__bar">
+        <Select
+          aria-label="Conversation"
+          value={activeThreadId}
+          onChange={(event) => void openThread(agentId, event.target.value)}
+        >
+          {threads.length === 0 && <option value="">New conversation</option>}
+          {threads.map((thread) => (
+            <option key={thread.id} value={thread.id}>
+              {thread.title || 'Untitled conversation'}
+            </option>
+          ))}
+        </Select>
+        <span className="a2-chat__model">
+          {working ? 'working' : ready ? 'ready' : 'setup needed'}
+        </span>
+        <Button size="sm" variant="ghost" onClick={onNewThread}>
+          <AppIcon name="plus" size={13} />
+          New
+        </Button>
+      </div>
+
+      <div className="a2-chat__log" role="log" aria-live="polite" aria-label={`Chat with ${agentName}`}>
+        {shownMessages.length === 0 && !working && (
+          <div className="a2-chat__intro">
+            <p className="a2-eyebrow">New conversation</p>
+            <h2 className="a2-chat__title">Give {agentName} some work.</h2>
+            <p className="a2-subtitle">
+              Ask a question or describe the outcome you want. Work history and evidence stay in
+              PaliMind, not in a chat log.
+            </p>
+            <div className="a2-suggestions">
+              {SUGGESTIONS.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  className="a2-suggestion"
+                  disabled={!ready}
+                  onClick={() => send(suggestion)}
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {shownMessages.map((message) => (
+          <article key={message.id} className={`a2-msg a2-msg--${message.role}`}>
+            <div className="a2-msg__meta">
+              <span>{message.role === 'user' ? 'You' : agentName}</span>
+              <time dateTime={message.created_at}>
+                {new Date(message.created_at).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </time>
+            </div>
+            <div className="a2-msg__body">{message.content}</div>
+          </article>
+        ))}
+
+        {live && (working || live.status === 'failed') && (
+          <article className="a2-msg a2-msg--assistant a2-msg--live">
+            <div className="a2-msg__meta">
+              <span>{agentName}</span>
+              <span className="a2-live__state">
+                <StatusMark status={live.status === 'failed' ? 'error' : 'working'} size={12} />
+                {live.status === 'failed' ? 'Stopped' : 'Working'}
+              </span>
+            </div>
+            {live.steps.length > 0 && (
+              <ul className="a2-steps">
+                {live.steps.map((step) => (
+                  <li key={step.id} className={`a2-step a2-step--${step.status}`}>
+                    <StatusMark status={step.status === 'ok' ? 'done' : step.status} size={12} />
+                    <span className="a2-step__name">{step.tool}</span>
+                    {step.detail && <span className="a2-step__detail">{step.detail}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {live.text && <div className="a2-msg__body">{live.text}</div>}
+            {live.error && <div className="a2-msg__error">{live.error}</div>}
+          </article>
+        )}
+        <div ref={endRef} />
+      </div>
+
+      <div className="a2-composer">
+        <TextArea
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              send(draft);
+            }
+          }}
+          rows={3}
+          placeholder={
+            ready
+              ? `Message ${agentName}…  Enter to send, Shift+Enter for a new line`
+              : 'Fix the setup issue above to start working.'
+          }
+          disabled={!ready}
+          aria-label={`Message ${agentName}`}
+        />
+        <div className="a2-composer__foot">
+          <span className="a2-composer__hint">
+            {live?.runId ? `run ${live.runId.slice(0, 14)}` : 'local'}
+          </span>
+          <div className="a2-composer__actions">
+            {working && (
+              <Button variant="ghost" size="sm" onClick={() => void stopRun(agentId)}>
+                <AppIcon name="stop" size={13} />
+                Stop
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => send(draft)}
+              disabled={!draft.trim() || working || !ready}
+            >
+              <AppIcon name="send" size={13} />
+              Send
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -31,6 +31,12 @@ _ANSWER_MAX = 128
 _FINGERPRINT_TTL = 2.0
 _FINGERPRINTS: dict[str, tuple[float, str]] = {}
 
+# Bumping either version invalidates the in-process packet and answer caches.
+# Keep them in one place so a prompt or retrieval change cannot leave an old
+# packet behind.
+_CACHE_VERSION = 2
+_PROMPT_VERSION = "flashask-2026-12-02"
+
 _EMBED_POOL: ThreadPoolExecutor | None = None
 
 
@@ -55,6 +61,11 @@ _STOPWORDS = {
 }
 _WORD_RE = re.compile(r"[a-z0-9][a-z0-9._%-]*", re.IGNORECASE)
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
+_PHRASE_RE = re.compile(r'"([^"]{2,})"')
+_RECENCY_RE = re.compile(
+    r"\b(latest|recent|recently|current|currently|newest|up[- ]to[- ]date|today)\b",
+    re.IGNORECASE,
+)
 _NUMBER_RE = re.compile(
     r"(?:\b\d[\d,.]*(?:\s?(?:%|percent|billion|million|thousand|bn|m|k))?\b"
     r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{4}\b"
@@ -63,12 +74,50 @@ _NUMBER_RE = re.compile(
 )
 
 
+def _fts_query_terms(query: str) -> list[str]:
+    """FTS terms without stopwords, keeping short values and numbers.
+
+    ``_terms`` intentionally drops tokens shorter than three characters for
+    semantic coverage. Keyword search cannot afford that: ``AI``, ``Q3``,
+    ``10-K`` and ``2023`` are often the most discriminating part of a query.
+    Quoted phrases are handled separately so their words do not leak into the
+    OR lane.
+    """
+    text = _PHRASE_RE.sub(" ", query or "")
+    terms: list[str] = []
+    seen: set[str] = set()
+    for raw in _WORD_RE.findall(text):
+        token = raw.strip("._%-").lower()
+        if not token or token in _STOPWORDS:
+            continue
+        if len(token) < 2 and not token.isdigit():
+            continue
+        if token in seen:
+            continue
+        seen.add(token)
+        terms.append(token)
+    return terms
+
+
+def _fts_phrase_queries(query: str) -> list[str]:
+    """FTS5 phrase expressions for quoted spans in the question."""
+    phrases: list[str] = []
+    for raw in _PHRASE_RE.findall(query or ""):
+        tokens = [token.lower() for token in _WORD_RE.findall(raw)]
+        if len(tokens) < 2:
+            continue
+        phrase = " ".join(tokens).replace('"', '""')
+        phrases.append(f'"{phrase}"')
+    return phrases
+
+
 def _terms(text: str) -> set[str]:
-    return {
-        word.lower()
-        for word in _WORD_RE.findall(text or "")
-        if len(word) > 2 and word.lower() not in _STOPWORDS
-    }
+    terms: set[str] = set()
+    for word in _WORD_RE.findall(text or ""):
+        token = word.lower().strip("._%-")
+        if len(token) > 2 and token not in _STOPWORDS:
+            terms.add(token)
+    return terms
 
 
 def _sentences(text: str) -> list[str]:
@@ -97,6 +146,63 @@ def _sentences(text: str) -> list[str]:
             continue
         parts.extend(part.strip() for part in _SENTENCE_RE.split(line) if part.strip())
     return parts or [text]
+
+
+def _looks_like_heading(sentence: str) -> bool:
+    """Cheap signal for a title-like line that is not an answer sentence."""
+    text = (sentence or "").strip()
+    if not text or re.search(r"[.!?]\s*$", text):
+        return False
+    words = text.split()
+    if len(words) > 6:
+        return False
+    letters = [word for word in words if any(char.isalpha() for char in word)]
+    if not letters:
+        return False
+    capitalized = sum(1 for word in letters if word[0].isupper())
+    return capitalized >= max(1, (len(letters) + 1) // 2)
+
+
+def _sentence_term_weights(
+    terms: set[str], sentence_terms: list[set[str]]
+) -> dict[str, float]:
+    """Weight query terms by length and rarity within one chunk.
+
+    No corpus-wide IDF pass is needed: long terms are usually more specific,
+    and a term repeated across many sentences in the same chunk is less useful
+    for picking the one sentence that answers the question.
+    """
+    if not terms:
+        return {}
+    document_frequency = dict.fromkeys(terms, 0)
+    for sentence in sentence_terms:
+        for term in terms & sentence:
+            document_frequency[term] += 1
+    return {
+        term: (1.0 + 0.12 * max(0, len(term) - 3))
+        / (1.0 + 0.4 * max(0, document_frequency[term] - 1))
+        for term in terms
+    }
+
+
+def _matched_weight(weights: dict[str, float], sentence_terms: set[str]) -> float:
+    total = sum(weights.values())
+    if total <= 0:
+        return 0.0
+    matched = sum(weight for term, weight in weights.items() if term in sentence_terms)
+    return matched / total
+
+
+def _query_numbers(query: str) -> set[str]:
+    return {value.lower().strip() for value in _NUMBER_RE.findall(query or "") if value.strip()}
+
+
+def _count_files(conn: Any) -> int:
+    try:
+        row = conn.execute("SELECT COUNT(*) FROM files").fetchone()
+        return int(row[0] or 0)
+    except Exception:  # noqa: BLE001 - coverage is best-effort
+        return 0
 
 
 def index_fingerprint(root: Path, *, force: bool = False) -> str:
@@ -166,19 +272,38 @@ def answer_cache_set(key: tuple, payload: dict[str, Any]) -> None:
 
 
 def _fts_lane(root: Path, query: str, limit: int, conn: Any | None = None) -> list[dict]:
-    from palimind.storage.db import fts_search, get_connection
+    from palimind.storage.db import (
+        fts_phrase_search,
+        fts_search,
+        get_connection,
+    )
 
     own = conn is None
     conn = conn or get_connection(root)
     try:
-        # BM25 OR first: it is the useful lane for natural questions. The
+        results: list[dict] = []
+        seen: set[Any] = set()
+
+        def _add(items: list[dict]) -> None:
+            for item in items:
+                chunk_id = item.get("chunk_db_id")
+                if chunk_id in seen:
+                    continue
+                seen.add(chunk_id)
+                results.append(item)
+
+        # Exact quoted spans are high precision and cheap: run them first so
+        # a phrase hit outranks the noisy OR-of-prefixes lane.
+        for phrase_query in _fts_phrase_queries(query)[:2]:
+            _add(fts_phrase_search(conn, phrase_query, limit))
+
+        # BM25 OR next: it is the useful lane for natural questions. The
         # all-terms AND query is a high-precision fallback for thin results.
-        results = fts_search(conn, query, limit, mode="any")
+        # Normalized terms keep Q3/2023/AI/10-K while dropping stopwords.
+        normalized = " ".join(_fts_query_terms(query)) or query
+        _add(fts_search(conn, normalized, limit, mode="any"))
         if len(results) < 2:
-            seen = {item.get("chunk_db_id") for item in results}
-            for item in fts_search(conn, query, limit, mode="all"):
-                if item.get("chunk_db_id") not in seen:
-                    results.append(item)
+            _add(fts_search(conn, normalized, limit, mode="all"))
         for result in results:
             result["search_type"] = "keyword"
         return results
@@ -267,17 +392,24 @@ def _compress_result(query: str, result: dict[str, Any], max_sentences: int = 3)
         return result
 
     terms = _terms(query)
+    sentence_terms = [_terms(sentence) for sentence in sentences]
+    weights = _sentence_term_weights(terms, sentence_terms)
     wants_number = bool(_NUMBER_RE.search(query))
+    query_numbers = _query_numbers(query)
     scored: list[tuple[float, int, str]] = []
-    for index, sentence in enumerate(sentences):
-        sentence_terms = _terms(sentence)
-        overlap = len(terms & sentence_terms) / max(1, len(terms))
-        bonus = 0.0
+    for index, (sentence, matches) in enumerate(zip(sentences, sentence_terms, strict=False)):
+        score = _matched_weight(weights, matches)
         if wants_number and _NUMBER_RE.search(sentence):
-            bonus += 0.8
+            score += 0.8
+        if query_numbers:
+            lowered = sentence.lower()
+            if any(number in lowered for number in query_numbers):
+                score += 0.3
+        if _looks_like_heading(sentence):
+            score -= 0.6
         if index == 0:
-            bonus += 0.1
-        scored.append((overlap + bonus, index, sentence))
+            score += 0.1
+        scored.append((score, index, sentence))
 
     keep = sorted(scored, key=lambda item: -item[0])[:max_sentences]
     keep.sort(key=lambda item: item[1])
@@ -295,24 +427,29 @@ def _best_sentence(query: str, result: dict[str, Any]) -> tuple[str, float]:
     if not sentences:
         return "", 0.0
     terms = _terms(query)
+    sentence_terms = [_terms(sentence) for sentence in sentences]
+    weights = _sentence_term_weights(terms, sentence_terms)
     wants_number = bool(_NUMBER_RE.search(query))
-    quote = re.search(r'"([^"]{2,})"', query)
+    query_numbers = _query_numbers(query)
+    quote = _PHRASE_RE.search(query)
     quote_text = quote.group(1).lower() if quote else ""
 
     best = ("", 0.0)
-    for sentence in sentences:
+    for sentence, matches in zip(sentences, sentence_terms, strict=False):
         lowered = sentence.lower()
         if quote_text and quote_text not in lowered:
             continue
         if wants_number and not _NUMBER_RE.search(sentence):
             continue
-        sentence_terms = _terms(sentence)
-        overlap = len(terms & sentence_terms) / max(1, len(terms))
-        score = overlap
+        score = _matched_weight(weights, matches)
         if wants_number:
             score += 0.5
+        if query_numbers and any(number in lowered for number in query_numbers):
+            score += 0.3
         if quote_text:
             score += 0.5
+        if _looks_like_heading(sentence):
+            score -= 0.4
         if score > best[1]:
             best = (sentence, score)
     return best
@@ -357,28 +494,38 @@ def _fts_gate(
     root: Path,
     query: str,
     info: dict[str, Any],
-) -> tuple[list[dict], dict[str, Any] | None, float]:
+    *,
+    answer_query: str | None = None,
+) -> tuple[list[dict], dict[str, Any] | None, float, int]:
     """Try to answer a factual lookup from FTS before touching embeddings.
 
-    Returns ``(compressed_hits, early_packet)``. The hits are reused by the
-    full path so a miss does not pay for keyword search twice.
+    Returns ``(compressed_hits, early_packet, fts_ms, total_files)``. The hits
+    are reused by the full path so a miss does not pay for keyword search
+    twice, and the file count shares the lane's connection.
     """
     from palimind.rag.retrieve import _assemble_context
+    from palimind.storage.db import get_connection
 
     started = time.perf_counter()
-    hits = _fts_lane(root, query, max(10, int(info["limit"]) * 3))
+    conn = get_connection(root)
+    try:
+        total_files = _count_files(conn)
+        hits = _fts_lane(root, query, max(10, int(info["limit"]) * 3), conn=conn)
+    finally:
+        conn.close()
     fts_ms = round((time.perf_counter() - started) * 1000, 1)
     if not hits:
-        return [], None, fts_ms
+        return [], None, fts_ms, total_files
+    answer = answer_query or query
     compress_started = time.perf_counter()
-    compressed = [_compress_result(query, hit) for hit in hits]
+    compressed = [_compress_result(answer, hit) for hit in hits]
     compress_ms = round((time.perf_counter() - compress_started) * 1000, 1)
     if info["kind"] != "lookup":
-        return compressed, None, fts_ms
+        return compressed, None, fts_ms, total_files
 
-    best = _extractive_answer(query, compressed)
+    best = _extractive_answer(answer, compressed)
     if not best or best["score"] < 0.6 or len(str(best["sentence"])) < 15:
-        return compressed, None, fts_ms
+        return compressed, None, fts_ms, total_files
 
     parts, kept = _assemble_context(compressed, None)
     sources: list[str] = []
@@ -399,26 +546,135 @@ def _fts_gate(
         "sources": sources,
         "results": kept,
         "total_results": len(kept),
+        "consulted": len(sources),
+        "total_files": total_files,
         "errors": [],
         "timings": timings,
         "has_media": False,
     }
-    return compressed, {"context": context, "best": best, "timings": timings}, fts_ms
+    return compressed, {"context": context, "best": best, "timings": timings}, fts_ms, total_files
 
 
-def _select_fast(results: list[dict], limit: int, per_file_cap: int = 2) -> list[dict]:
-    """Per-file diversity without the fuzzy-matching cost of full MMR."""
+def _result_year(result: dict[str, Any]) -> int:
+    try:
+        return int(result.get("doc_year") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _rerank_results(query: str, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cheap deterministic rerank over already-fused candidates.
+
+    No database access and no embeddings: only metadata and the candidate text
+    are inspected. The fused score stays the base; lexical and recency signals
+    adjust it multiplicatively so the original ranking is never discarded.
+    """
+    if not results:
+        return results
+
+    terms = set(_fts_query_terms(query))
+    numbers = _query_numbers(query)
+    phrases = [match.group(1).lower() for match in _PHRASE_RE.finditer(query or "")]
+    wants_recency = bool(_RECENCY_RE.search(query or ""))
+    years = [_result_year(result) for result in results]
+    known_years = [year for year in years if year > 0]
+    min_year = min(known_years) if known_years else 0
+    max_year = max(known_years) if known_years else 0
+
+    scored: list[tuple[float, int, dict[str, Any]]] = []
+    for index, result in enumerate(results):
+        path = str(result.get("file_path") or "")
+        basename = Path(path).name.lower()
+        section = " ".join(
+            str(result.get(key) or "")
+            for key in ("section_title", "main_section", "subsection", "parent_section")
+        ).lower()
+        content = str(result.get("content") or "")
+
+        boost = 0.0
+        if terms:
+            path_hits = sum(1 for term in terms if term in basename)
+            section_hits = sum(1 for term in terms if term in section)
+            boost += 0.45 * min(path_hits, 3) + 0.3 * min(section_hits, 3)
+        if numbers:
+            content_lowered = content.lower()
+            number_hits = sum(1 for number in numbers if number in content_lowered)
+            if number_hits:
+                boost += 0.45 * number_hits / len(numbers)
+        if phrases:
+            content_lowered = content.lower()
+            if any(phrase in content_lowered for phrase in phrases):
+                boost += 0.4
+        if wants_recency and years[index] > 0 and max_year > min_year:
+            boost += 0.35 * (years[index] - min_year) / (max_year - min_year)
+
+        base = float(result.get("rrf_score") or result.get("relevance_score") or 0.0) or 0.01
+        scored.append((base * (1.0 + min(boost, 1.5)), index, result))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [result for _, _, result in scored]
+
+
+def _select_fast(
+    results: list[dict],
+    limit: int,
+    per_file_cap: int = 2,
+    per_section_cap: int = 2,
+) -> list[dict]:
+    """Per-file and per-section diversity without the cost of full MMR."""
     selected: list[dict] = []
-    counts: dict[str, int] = {}
+    file_counts: dict[str, int] = {}
+    section_counts: dict[tuple[str, str], int] = {}
     for result in results:
         path = str(result.get("file_path") or "")
-        if per_file_cap and counts.get(path, 0) >= per_file_cap:
+        if per_file_cap and file_counts.get(path, 0) >= per_file_cap:
             continue
-        counts[path] = counts.get(path, 0) + 1
+        section = str(
+            result.get("section_title") or result.get("main_section") or ""
+        ).strip().lower()
+        section_key = (path, section)
+        if per_section_cap and section_counts.get(section_key, 0) >= per_section_cap:
+            continue
+        file_counts[path] = file_counts.get(path, 0) + 1
+        section_counts[section_key] = section_counts.get(section_key, 0) + 1
         selected.append(result)
         if len(selected) >= limit:
             break
     return selected
+
+
+_ANAPHORA_RE = re.compile(
+    r"\b(it|its|they|them|their|that|this|those|these|he|she|his|her|there)\b",
+    re.IGNORECASE,
+)
+_FOLLOWUP_RE = re.compile(
+    r"^(and|also|so|then|what about|how about|what else|anything else|why)\b",
+    re.IGNORECASE,
+)
+
+
+def followup_search_query(query: str, history: list[dict] | None) -> str:
+    """Expand a short anaphoric follow-up with the previous user turn.
+
+    "What about 2024?" has almost no retrievable terms on its own. Prefixing the
+    previous question costs nothing (the same single embedding) and keeps the
+    fast path from losing the subject of the conversation.
+    """
+    text = (query or "").strip()
+    if not text or not history or len(text.split()) > 8:
+        return text
+    previous = ""
+    for item in reversed(history):
+        if str(item.get("role") or "") != "user":
+            continue
+        previous = str(item.get("content") or "").strip()
+        if previous:
+            break
+    if not previous or previous == text:
+        return text
+    if not (_ANAPHORA_RE.search(text) or _FOLLOWUP_RE.search(text)):
+        return text
+    return f"{previous[:320]} {text}"
 
 
 def fast_retrieve(
@@ -432,10 +688,13 @@ def fast_retrieve(
     limit: int = 6,
     include_summary: bool = True,
     fts_results: list[dict] | None = None,
+    total_files: int | None = None,
+    search_query: str | None = None,
 ) -> dict[str, Any]:
     """Deadline-bounded retrieval: FTS + summaries + one embedding + vectors."""
     from palimind.rag.retrieve import (
         _assemble_context,
+        _enrich_provenance,
         expand_parent_sections,
         rrf_fuse,
     )
@@ -445,9 +704,12 @@ def fast_retrieve(
     deadline_s = max(0.05, deadline_ms / 1000.0)
     errors: list[str] = []
     timings: dict[str, float] = {}
+    # Lanes search the expanded query; sentence compression and the extractive
+    # answer below still use the user's literal question.
+    lane_query = (search_query or query).strip() or query
 
     embed_future = _embed_pool().submit(
-        _embed_query, root, query, ollama_url, embed_model, deadline_ms
+        _embed_query, root, lane_query, ollama_url, embed_model, deadline_ms
     )
     conn = None
     try:
@@ -455,16 +717,18 @@ def fast_retrieve(
         # in flight. SQLite is fast here and one connection beats three lanes
         # each opening their own.
         conn = get_connection(root)
+        if total_files is None:
+            total_files = _count_files(conn)
         if fts_results is not None:
             fts = list(fts_results)
             timings["fts_ms"] = 0.0
         else:
             fts_started = time.perf_counter()
-            fts = _fts_lane(root, query, max(12, limit * 3), conn=conn)
+            fts = _fts_lane(root, lane_query, max(12, limit * 3), conn=conn)
             timings["fts_ms"] = round((time.perf_counter() - fts_started) * 1000, 1)
         summary_started = time.perf_counter()
         summaries = (
-            _summary_lane(root, query, 6, conn=conn) if include_summary else []
+            _summary_lane(root, lane_query, 6, conn=conn) if include_summary else []
         )
         timings["summary_ms"] = round((time.perf_counter() - summary_started) * 1000, 1)
 
@@ -508,6 +772,7 @@ def fast_retrieve(
                 for result in fused
                 if any(token in str(result.get("file_path") or "") for token in files_filter)
             ]
+        fused = _rerank_results(query, fused)
 
         selected = _select_fast(fused, max(1, limit), per_file_cap=2)
         if selected:
@@ -520,6 +785,10 @@ def fast_retrieve(
                 selected = head + selected[3:]
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"parent expansion failed: {exc}")
+
+        # Saved-source metadata (source_id, URL, title) lets Ask render a
+        # clickable source and improves citation labels. One lookup by path.
+        _enrich_provenance(root, selected)
 
         compress_started = time.perf_counter()
         compressed = [_compress_result(query, result) for result in selected]
@@ -536,6 +805,8 @@ def fast_retrieve(
             "sources": sources,
             "results": kept,
             "total_results": len(kept),
+            "consulted": len(sources),
+            "total_files": total_files,
             "errors": errors,
             "timings": timings,
             "has_media": any(r.get("media_start_ts") is not None for r in kept),
@@ -553,15 +824,20 @@ def fast_ask(
     ollama_url: str = "",
     embed_model: str = "",
     deadline_ms: int = 220,
+    search_query: str | None = None,
 ) -> dict[str, Any]:
     """Classify → retrieve → compress → optionally answer extractively."""
     root = Path(root)
     info = classify_query(query)
     fingerprint = index_fingerprint(root)
+    lane_query = (search_query or query).strip() or query
     key = (
+        _CACHE_VERSION,
+        _PROMPT_VERSION,
         str(root),
         fingerprint,
         normalize_query(query),
+        normalize_query(lane_query),
         tuple(sorted(files_filter or [])),
         int(info["limit"]),
         int(deadline_ms),
@@ -574,7 +850,9 @@ def fast_ask(
         packet["timings"] = {**packet.get("timings", {}), "retrieve_ms": 0.1}
         return packet
 
-    gate_hits, early, gate_ms = _fts_gate(root, query, info)
+    gate_hits, early, gate_ms, total_files = _fts_gate(
+        root, lane_query, info, answer_query=query
+    )
     if early:
         context = early["context"]
         best = early["best"]
@@ -623,6 +901,8 @@ def fast_ask(
         limit=max(6, int(info["limit"])),
         include_summary=info["kind"] != "lookup",
         fts_results=gate_hits,
+        total_files=total_files,
+        search_query=lane_query,
     )
     context["timings"]["fts_ms"] = gate_ms
     context["timings"]["retrieve_ms"] = round(

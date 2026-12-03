@@ -184,12 +184,18 @@ def overview() -> dict[str, Any]:
 
 def _routine_next(routine: dict[str, Any]) -> float | None:
     # A lightweight hint for the UI; the scheduler is the source of truth.
-    if routine.get("run_mode") == "scheduled" and routine.get("schedule"):
+    if not routine.get("enabled"):
         return None
-    return None
+    if routine.get("run_mode") != "scheduled" or not routine.get("schedule"):
+        return None
+    from palimind.jobs.cron import next_cron_time
+
+    upcoming = next_cron_time(str(routine.get("schedule") or ""))
+    return upcoming.timestamp() if upcoming is not None else None
 
 
 def _next_run_for(target_type: str, target_id: str) -> float | None:
+    candidates: list[float] = []
     for routine in routines.list_routines(limit=200):
         if (
             routine.get("enabled")
@@ -197,5 +203,7 @@ def _next_run_for(target_type: str, target_id: str) -> float | None:
             and str(routine.get("target_id")) == target_id
             and routine.get("run_mode") == "scheduled"
         ):
-            return None
-    return None
+            upcoming = _routine_next(routine)
+            if upcoming is not None:
+                candidates.append(upcoming)
+    return min(candidates) if candidates else None

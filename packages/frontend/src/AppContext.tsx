@@ -236,7 +236,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const views = ['chat', 'agents', 'knowledge', 'projects', 'artifacts'];
     return views.includes(value) ? (value as AppView) : 'chat';
   });
-  const [agentsView, setAgentsView] = useState<AgentsView>('chat');
+  const [agentsView, setAgentsView] = useState<AgentsView>('hq');
   const [agentsWorkTab, setAgentsWorkTab] = useState<AgentsWorkTab>('overview');
   const [agentsSettingsOpen, setAgentsSettingsOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(
@@ -674,6 +674,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let agentsTimer: number | undefined;
     const es = new EventSource('/api/events', { withCredentials: true });
     es.onmessage = (ev) => {
       try {
@@ -684,11 +685,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else if (data.type === 'indexing_complete' || data.type === 'indexing_error') {
           setIsIndexing(false);
           setIndexingStatus('');
+        } else if (data.type === 'agents:changed') {
+          window.dispatchEvent(new CustomEvent('palimind:agents-changed'));
+          window.clearTimeout(agentsTimer);
+          agentsTimer = window.setTimeout(() => {
+            void refreshOverview();
+            void refreshInbox();
+          }, 250);
         }
       } catch {}
     };
-    return () => es.close();
-  }, [setIsIndexing, setIndexingStatus]);
+    return () => {
+      window.clearTimeout(agentsTimer);
+      es.close();
+    };
+  }, [setIsIndexing, setIndexingStatus, refreshOverview, refreshInbox]);
 
   // Memoize the context value to prevent unnecessary re-renders of all consumers
   const contextValue = useMemo(() => ({

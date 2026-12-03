@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { api } from '../../api';
 import { useApp } from '../../AppContext';
 import { AppIcon } from '../../ui/AppIcon';
+import { useAgentRosterSnapshot } from '../../features/agents/rosterStore';
 import './CommandBar.css';
 
 /**
@@ -67,12 +69,144 @@ export default function CommandBar() {
     workbenchOpen,
     workbenchTab,
     toggleWorkbench,
+    agentsView,
+    selectedAgentId,
+    selectedTeamId,
+    selectedChannelId,
+    browserOpen,
+    setBrowserOpen,
+    addToast,
   } = useApp();
+  const roster = useAgentRosterSnapshot();
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    setPaused(false);
+  }, [selectedAgentId]);
+
+  const agent = selectedAgentId
+    ? roster.agents.find((item) => item.id === selectedAgentId) ?? null
+    : null;
+  const team = selectedTeamId ? roster.teams.find((item) => item.id === selectedTeamId) ?? null : null;
+  const channel = selectedChannelId
+    ? roster.channels.find((item) => item.id === selectedChannelId) ?? null
+    : null;
 
   const title =
     activeView === 'chat'
       ? sessions.find((s) => s.id === activeSessionId)?.name ?? null
-      : null;
+      : activeView === 'agents'
+        ? agentsView === 'hq'
+          ? 'Agent HQ'
+          : agent
+            ? `${agent.display_name || agent.name}${agentsView === 'profile' ? ' · Settings' : ''}`
+            : team
+              ? team.display_name || team.name
+              : channel
+                ? `#${channel.name}`
+                : null
+        : null;
+
+  const running = Boolean(agent && (agent.running || (agent.active_runs || 0) > 0));
+
+  useEffect(() => {
+    if (!running) setPaused(false);
+  }, [running]);
+
+  const togglePause = async () => {
+    if (!agent) return;
+    try {
+      if (paused) await api.agents.resume(agent.id);
+      else await api.agents.pause(agent.id);
+      setPaused((value) => !value);
+      window.dispatchEvent(new CustomEvent('palimind:agents-changed'));
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Could not update the run', { tone: 'error' });
+    }
+  };
+
+  const stop = async () => {
+    if (!agent) return;
+    try {
+      await api.agents.cancel(agent.id);
+      window.dispatchEvent(new CustomEvent('palimind:agents-changed'));
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Could not stop the run', { tone: 'error' });
+    }
+  };
+
+  const agentActions =
+    activeView === 'agents' && agentsView === 'chat' && agent ? (
+      <>
+        {running && (
+          <>
+            <button
+              type="button"
+              className="command-bar__icon"
+              title={paused ? 'Resume run' : 'Pause run'}
+              aria-label={paused ? 'Resume run' : 'Pause run'}
+              onClick={() => void togglePause()}
+            >
+              <AppIcon name={paused ? 'play' : 'pause'} size={16} />
+            </button>
+            <button
+              type="button"
+              className="command-bar__icon"
+              title="Stop run"
+              aria-label="Stop run"
+              onClick={() => void stop()}
+            >
+              <AppIcon name="stop" size={16} />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="command-bar__icon"
+          title="Find in conversation"
+          aria-label="Find in conversation"
+          onClick={() => window.dispatchEvent(new CustomEvent('palimind:agent-search'))}
+        >
+          <AppIcon name="search" size={16} />
+        </button>
+        <span className="command-bar__agent-model" title={`${agent.provider || 'ollama'} · ${agent.model || 'default model'}`}>
+          {agent.provider === 'opencode' ? 'OpenCode' : 'Local'}
+          <em>{agent.model || 'default'}</em>
+        </span>
+        <button
+          type="button"
+          className={`command-bar__icon${browserOpen ? ' is-on' : ''}`}
+          title={browserOpen ? 'Hide browser' : 'Open browser'}
+          aria-label={browserOpen ? 'Hide browser' : 'Open browser'}
+          aria-pressed={browserOpen}
+          onClick={() => setBrowserOpen(!browserOpen)}
+        >
+          <AppIcon name="globe" size={16} />
+        </button>
+        <button
+          type="button"
+          className="command-bar__icon"
+          title="Agent files"
+          aria-label="Agent files"
+          onClick={() => window.dispatchEvent(new CustomEvent('palimind:open-agent-files'))}
+        >
+          <AppIcon name="folder" size={16} />
+        </button>
+        <button
+          type="button"
+          className="command-bar__icon"
+          title="Agent profile"
+          aria-label="Agent profile"
+          onClick={() =>
+            window.dispatchEvent(
+              new CustomEvent('palimind:open-agent-profile', { detail: { agentId: agent.id } }),
+            )
+          }
+        >
+          <AppIcon name="settings" size={16} />
+        </button>
+      </>
+    ) : null;
 
   return (
     <header className="command-bar" role="banner">
@@ -133,6 +267,7 @@ export default function CommandBar() {
       </div>
 
       <div className="command-bar__right">
+        {agentActions}
         <button
           type="button"
           className="command-bar__icon"

@@ -86,6 +86,30 @@ the user has not supplied tags.
 - Failed/blocked sources keep their error and a retry action; the reader can
   still show the last snapshot.
 
+## Files, Sources and Insights
+
+The Knowledge view has four tabs:
+
+- **Ask** — the Ask/Do chat, now with space-specific prompt suggestions and a
+  grounding footer (`ask_meta` from FlashAsk) showing consulted files, passage
+  count, depth and latency.
+- **Files** — the indexed folder. It reads `/api/document/stats`,
+  `/api/document/files`, `/api/document/files/detail`, `/api/document/runs`,
+  `/api/document/diagnostics` and `/api/document/config`, so folder contents
+  are visible even when no web sources were captured.
+- **Sources** — saved web pages, notes, feeds, digests and uploaded files. The
+  reader renders Markdown, edits tags and collections, and can jump to the
+  indexed file.
+- **Insights** — digest preview/history, entity aliases, agreements and
+  contradictions with quotes, graph stats, storage usage and saved searches.
+
+Project-scoped knowledge binds every tab to `scope=project:<id>` and shows the
+project workspace instead of a space. Space-only actions (capture, digest,
+collections) are hidden in a project until project sources are supported.
+
+Uploads use `POST /api/spaces/{id}/sources/upload`; the file is saved under
+`sources/files` and indexed in the background through the normal pipeline.
+
 ## Cross-space search
 
 `GET /api/spaces/search?q=…` queries every registered space's own index,
@@ -216,6 +240,7 @@ Graph file nodes also carry the URL, site and fetch date.
 | `PATCH/DELETE /api/spaces/{id}` | Rename/metadata, remove (files kept by default) |
 | `POST /api/spaces/{id}/activate` | Active space for chat/retrieval |
 | `POST /api/spaces/{id}/sources` | Save `url`, `urls[]`, or `text` |
+| `POST /api/spaces/{id}/sources/upload` | Upload a local file into `sources/files` and index it |
 | `GET /api/spaces/{id}/sources` | Search/filter sources |
 | `GET /api/spaces/{id}/sources/{sid}` | Source metadata |
 | `GET .../content` | Reader content |

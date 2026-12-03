@@ -1,0 +1,533 @@
+"""The Agent OS turn loop.
+
+One run owns one provider session and one task/thread.  The engine applies
+capability filtering, executes tools through the typed registry, persists every
+meaningful step and publishes normalized events.  It never writes provider
+credentials or raw secrets into a trace.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from palimind.agent_os.domain import events as ev
+from palimind.agent_os.domain import ids
+from palimind.agent_os.domain.errors import ProviderUnavailableError, RunCancelled
+from palimind.agent_os.domain.models import (
+    Agent,
+    AgentStatus,
+    Message,
+    Run,
+    RunStatus,
+    Thread,
+    message_for_model,
+)
+from palimind.agent_os.engine.provider import (
+    ProviderClient,
+    ProviderError,
+    get_provider,
+)
+from palimind.agent_os.engine.tools import ToolExecutor, tool_schemas
+from palimind.agent_os.store import runs as run_store
+from palimind.agent_os.store import threads as thread_store
+from palimind.agent_os.store.agents import set_status as set_agent_status
+
+Emit = Callable[[str, dict[str, Any]], Awaitable[None] | None]
+
+_SECRET_KEY = re.compile(r"(secret|token|password|passwd|api[_-]?key|authorization|cookie)", re.I)
+_MAX_TOOL_PREVIEW = 4000
+
+
+@dataclass
+class RunControl:
+    """A handle the API uses to stop a run."""
+
+    run_id: str
+    thread_id: str
+    agent_id: str
+    cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
+    provider: ProviderClient | None = None
+    session_id: str = ""
+    task: asyncio.Task | None = None
+
+    @property
+    def cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+        if self.provider is not None and self.session_id:
+            try:
+                loop = asyncio.get_event_loop()
+                if loop.is_running():
+                    loop.create_task(self.provider.interrupt(self.session_id))
+            except RuntimeError:
+                pass
+        if self.task is not None and not self.task.done():
+            self.task.cancel()
+
+
+def _redact(value: Any, *, depth: int = 0) -> Any:
+    if depth > 4:
+        return "…"
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if _SECRET_KEY.search(str(key)):
+                out[str(key)] = "***"
+            else:
+                out[str(key)] = _redact(item, depth=depth + 1)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_redact(item, depth=depth + 1) for item in value[:40]]
+    if isinstance(value, str):
+        return value if len(value) <= 500 else value[:500] + "…"
+    return value
+
+
+def _preview(text: str, limit: int = _MAX_TOOL_PREVIEW) -> str:
+    text = str(text or "")
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def system_prompt(agent: Agent) -> str:
+    charter = agent.charter
+    lines = [
+        f"You are {agent.label}, {agent.role or 'a local teammate'} in PaliMind.",
+        "You work on the user's own machine with local models and explicit tools.",
+        "Reply in the first person, plainly. Keep chat replies short unless the user asks",
+        "for a document; write long deliverables to your workspace and summarize them.",
+    ]
+    if agent.description:
+        lines.append(f"Purpose: {agent.description}")
+    if charter.instructions:
+        lines.extend(["", "Instructions:", charter.instructions.strip()])
+    if charter.personality:
+        lines.append(f"Manner: {charter.personality.strip()}")
+    if charter.success_criteria:
+        lines.append(f"Success criteria: {charter.success_criteria.strip()}")
+    lines.append(
+        "Only use tools provided to you. If a tool is blocked by policy, explain what "
+        "you need permission for instead of retrying."
+    )
+    return "\n".join(lines)
+
+
+class AgentEngine:
+    """Runs one turn (and its tool steps) for one agent and thread."""
+
+    def __init__(
+        self,
+        *,
+        provider_factory: Callable[[str], ProviderClient | None] | None = None,
+        tool_executor: ToolExecutor | None = None,
+        emit: Emit | None = None,
+        max_iterations: int = 12,
+    ) -> None:
+        self._provider_factory = provider_factory or get_provider
+        self._tools = tool_executor or ToolExecutor()
+        self._emit = emit
+        self.max_iterations = max(1, int(max_iterations))
+
+    async def _publish(self, event_type: str, data: dict[str, Any]) -> None:
+        if self._emit is not None:
+            result = self._emit(event_type, data)
+            if asyncio.iscoroutine(result):
+                await result
+            return
+        await ev.publish(event_type, data, persist=not event_type.endswith("delta"))
+
+    def _trace(self, run: Run, event_type: str, data: dict[str, Any]) -> None:
+        item = {"type": event_type, "ts": data.get("ts"), **data}
+        run.trace.append(item)
+        try:
+            run_store.append_trace(run.id, item)
+        except Exception:  # noqa: BLE001 - trace is best-effort, never fatal
+            pass
+
+    async def run(
+        self,
+        agent: Agent,
+        thread: Thread,
+        run: Run,
+        *,
+        user_text: str = "",
+        history: list[Message] | None = None,
+        control: RunControl | None = None,
+    ) -> Run:
+        control = control or RunControl(run_id=run.id, thread_id=thread.id, agent_id=agent.id)
+        run.status = RunStatus.RUNNING
+        run.started_at = run.started_at or _now(run)
+        run.updated_at = run.started_at
+        provider = self._provider_factory(str(agent.model.provider or "ollama"))
+        if provider is None:
+            raise ProviderUnavailableError(
+                f"Provider '{agent.model.provider}' is not available. Install it or choose "
+                "another provider in Settings."
+            )
+        run.provider = provider.id
+        run.model = agent.model.model
+        control.provider = provider
+        run_store.update_run(run)
+        await self._publish(
+            ev.RUN_STARTED,
+            {
+                "run_id": run.id,
+                "thread_id": thread.id,
+                "agent_id": agent.id,
+                "provider": run.provider,
+                "model": run.model,
+            },
+        )
+        await self._publish(ev.AGENT_STATUS, {"agent_id": agent.id, "status": "working"})
+        agent.status = AgentStatus.WORKING
+        try:
+            set_agent_status(agent.id, AgentStatus.WORKING)
+        except Exception:  # noqa: BLE001 - status persistence is best-effort
+            pass
+
+        partial = ""
+        session_id = ""
+        try:
+            schemas = tool_schemas(agent)
+            if schemas and not getattr(provider.capabilities, "tools", False):
+                raise ProviderUnavailableError(
+                    f"Provider '{provider.id}' cannot call tools; disable tools or choose "
+                    "another provider."
+                )
+            instructions = system_prompt(agent)
+            if not str(agent.model.model or "").strip():
+                raise ProviderUnavailableError(
+                    "Choose a model for this agent before starting a run."
+                )
+            if thread.provider_session_id:
+                session_id = await provider.resume_session(
+                    thread.id,
+                    thread.provider_session_id,
+                    model=agent.model.model,
+                    system_prompt=instructions,
+                    tools=schemas,
+                )
+            else:
+                session_id = await provider.start_session(
+                    thread.id,
+                    model=agent.model.model,
+                    system_prompt=instructions,
+                    tools=schemas,
+                )
+            control.session_id = session_id or thread.id
+            if control.session_id and control.session_id != thread.provider_session_id:
+                thread.provider_session_id = control.session_id
+                thread_store.set_provider_session(thread.id, control.session_id)
+
+            messages: list[dict[str, Any]] = [{"role": "system", "content": instructions}]
+            history = history if history is not None else thread_store.list_messages(thread.id)
+            messages.extend(message_for_model(item) for item in history)
+            if user_text and not any(
+                item.role == "user" and item.content == user_text for item in history[-2:]
+            ):
+                messages.append({"role": "user", "content": user_text})
+
+            answer = ""
+            for iteration in range(1, self.max_iterations + 1):
+                self._check_cancel(control)
+                await self._publish(
+                    ev.RUN_STEP,
+                    {
+                        "run_id": run.id,
+                        "thread_id": thread.id,
+                        "label": "Thinking" if iteration == 1 else "Working",
+                        "phase": "think",
+                        "iteration": iteration,
+                    },
+                )
+                text, calls, usage = await self._consume_turn(
+                    control, provider, session_id, messages, agent, run
+                )
+                if text:
+                    answer = text
+                if usage:
+                    _merge_usage(run, usage)
+                    run_store.update_run(run)
+                    await self._publish(
+                        ev.RUN_USAGE,
+                        {"run_id": run.id, "thread_id": thread.id, **run.usage},
+                    )
+                partial = answer
+
+                if not calls:
+                    break
+
+                self._check_cancel(control)
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": text or f"[tool call: {calls[0].get('name') or 'tool'}]",
+                    }
+                )
+                for call in calls:
+                    self._check_cancel(control)
+                    name = str(call.get("name") or "")
+                    arguments = dict(call.get("arguments") or {})
+                    await self._publish(
+                        ev.RUN_TOOL,
+                        {
+                            "run_id": run.id,
+                            "thread_id": thread.id,
+                            "tool": name,
+                            "status": "running",
+                            "args": _redact(arguments),
+                        },
+                    )
+                    result = await self._tools.execute(
+                        agent, name, arguments, run_id=run.id, thread_id=thread.id
+                    )
+                    await self._publish(
+                        ev.RUN_TOOL,
+                        {
+                            "run_id": run.id,
+                            "thread_id": thread.id,
+                            "tool": name,
+                            "status": "ok" if result.ok else "error",
+                            "duration_ms": result.duration_ms,
+                            "decision": result.decision.to_dict() if result.decision else None,
+                            "output": _preview(result.output),
+                            "error": _preview(result.error),
+                        },
+                    )
+                    self._trace(
+                        run,
+                        ev.RUN_TOOL,
+                        {
+                            "tool": name,
+                            "status": "ok" if result.ok else "error",
+                            "args": _redact(arguments),
+                            "output": _preview(result.output, 1000),
+                            "error": _preview(result.error, 1000),
+                        },
+                    )
+                    body = result.output if result.ok else (result.error or result.output)
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": f"Tool '{name}' returned:\n{_preview(body, 8000)}",
+                        }
+                    )
+                continue
+
+            self._check_cancel(control)
+            message = self._save_assistant(agent, thread, run, answer)
+            run.status = RunStatus.COMPLETED
+            run.output = answer
+            run.finished_at = _now(run)
+            run_store.update_run(run)
+            if message is not None:
+                await self._publish(ev.MESSAGE_CREATED, message.to_dict())
+            await self._publish(
+                ev.RUN_COMPLETED,
+                {
+                    "run_id": run.id,
+                    "thread_id": thread.id,
+                    "agent_id": agent.id,
+                    "status": "completed",
+                    "output": _preview(answer),
+                    "message": message.to_dict() if message is not None else None,
+                },
+            )
+        except (RunCancelled, asyncio.CancelledError):
+            message = self._save_assistant(agent, thread, run, partial)
+            run.status = RunStatus.CANCELLED
+            run.output = partial
+            run.finished_at = _now(run)
+            run_store.update_run(run)
+            if message is not None:
+                await self._publish(ev.MESSAGE_CREATED, message.to_dict())
+            await self._publish(
+                ev.RUN_COMPLETED,
+                {
+                    "run_id": run.id,
+                    "thread_id": thread.id,
+                    "agent_id": agent.id,
+                    "status": "cancelled",
+                    "output": _preview(partial),
+                    "message": message.to_dict() if message is not None else None,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - every failure becomes a run event
+            run.status = RunStatus.FAILED
+            run.error = str(exc)
+            run.finished_at = _now(run)
+            run_store.update_run(run)
+            await self._publish(
+                ev.RUN_FAILED,
+                {
+                    "run_id": run.id,
+                    "thread_id": thread.id,
+                    "agent_id": agent.id,
+                    "error": str(exc),
+                },
+            )
+        finally:
+            agent.status = AgentStatus.IDLE
+            try:
+                set_agent_status(agent.id, AgentStatus.IDLE)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                # Owned adapters are cheap stateless clients. Legacy adapters
+                # (Codex/Claude/ACP) are shared registry instances; closing one
+                # here would tear down another run's process.
+                if provider.id in ("fake", "ollama", "opencode"):
+                    await provider.close()
+            except Exception:  # noqa: BLE001
+                pass
+            await self._publish(ev.AGENT_STATUS, {"agent_id": agent.id, "status": "idle"})
+        return run_store.get_run(run.id) or run
+
+    def _check_cancel(self, control: RunControl) -> None:
+        if control.cancelled:
+            raise RunCancelled("Run cancelled")
+
+    async def _consume_turn(
+        self,
+        control: RunControl,
+        provider: ProviderClient,
+        session_id: str,
+        messages: list[dict[str, Any]],
+        agent: Agent,
+        run: Run,
+    ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+        text = ""
+        calls: list[dict[str, Any]] = []
+        usage: dict[str, Any] = {}
+        try:
+            async for event in provider.send_turn(
+                session_id,
+                messages,
+                model=agent.model.model,
+                effort=agent.model.effort,
+                tools=tool_schemas(agent),
+            ):
+                self._check_cancel(control)
+                kind = event.type
+                payload = dict(event.payload or {})
+                if kind == "message_delta":
+                    chunk = str(payload.get("text") or "")
+                    if chunk:
+                        text += chunk
+                        await self._publish(
+                            ev.MESSAGE_DELTA,
+                            {
+                                "run_id": run.id,
+                                "thread_id": run.thread_id,
+                                "text": chunk,
+                                "full": text,
+                            },
+                        )
+                elif kind == "message":
+                    value = str(payload.get("text") or payload.get("content") or "")
+                    if value:
+                        text = value
+                        await self._publish(
+                            ev.MESSAGE_DELTA,
+                            {
+                                "run_id": run.id,
+                                "thread_id": run.thread_id,
+                                "text": value,
+                                "full": text,
+                            },
+                        )
+                elif kind == "thought":
+                    thought = str(payload.get("text") or "")
+                    if thought:
+                        self._trace(run, ev.RUN_STEP, {"label": thought[:500], "phase": "thought"})
+                        await self._publish(
+                            ev.RUN_STEP,
+                            {
+                                "run_id": run.id,
+                                "thread_id": run.thread_id,
+                                "label": thought[:500],
+                                "phase": "thought",
+                            },
+                        )
+                elif kind == "tool_call":
+                    calls.append(
+                        {
+                            "name": str(payload.get("name") or payload.get("tool") or ""),
+                            "arguments": dict(payload.get("arguments") or {}),
+                        }
+                    )
+                elif kind == "usage":
+                    usage.update(
+                        {key: value for key, value in payload.items() if key != "type"}
+                    )
+                elif kind == "error":
+                    raise ProviderError(str(payload.get("message") or "provider error"))
+                elif kind == "turn_completed":
+                    value = str(payload.get("text") or "")
+                    if value and not text:
+                        text = value
+        except ProviderError:
+            raise
+        return text, [call for call in calls if call.get("name")], usage
+
+    def _save_assistant(
+        self, agent: Agent, thread: Thread, run: Run, text: str
+    ) -> Message | None:
+        if not str(text or "").strip():
+            return None
+        message = Message(
+            id=ids.message_id(),
+            thread_id=thread.id,
+            author_kind="agent",
+            author_id=agent.id,
+            role="assistant",
+            content=str(text),
+        )
+        thread_store.append_message(message)
+        return message
+
+
+def _now(run: Run) -> str:
+    from palimind.agent_os.domain.models import utc_now
+
+    return utc_now()
+
+
+def _merge_usage(run: Run, usage: dict[str, Any]) -> None:
+    current = dict(run.usage or {})
+
+    def _number(value: Any) -> float:
+        try:
+            return float(value or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    current["prompt_tokens"] = int(
+        _number(current.get("prompt_tokens")) + _number(usage.get("prompt_tokens"))
+    )
+    current["completion_tokens"] = int(
+        _number(current.get("completion_tokens")) + _number(usage.get("completion_tokens"))
+    )
+    current["cost"] = round(
+        _number(current.get("cost")) + _number(usage.get("cost")), 6
+    )
+    for key, value in usage.items():
+        if key not in current and key not in ("prompt_tokens", "completion_tokens", "cost"):
+            current[key] = value
+    run.usage = current
+
+
+def json_digest(value: Any) -> str:
+    import hashlib
+
+    body = json.dumps(value, sort_keys=True, default=str).encode("utf-8")
+    return "sha256:" + hashlib.sha256(body).hexdigest()
+
+
+__all__ = ["AgentEngine", "RunControl", "system_prompt", "json_digest"]

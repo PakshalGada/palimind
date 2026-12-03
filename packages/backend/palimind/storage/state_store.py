@@ -225,6 +225,7 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             owner_agent_id TEXT NOT NULL DEFAULT '',
             status        TEXT NOT NULL DEFAULT 'open',
             priority      INTEGER NOT NULL DEFAULT 0,
+            board_task_id TEXT NOT NULL DEFAULT '',
             value         TEXT NOT NULL DEFAULT '{}',
             created_at    REAL NOT NULL,
             updated_at    REAL NOT NULL,
@@ -457,9 +458,20 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_version);
         """
     )
+    # Additive migrations for stores that predate the column. Keep these
+    # forward-only and idempotent so a running app can reopen an older DB.
+    agent_task_columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(agent_tasks)").fetchall()
+    }
+    if "board_task_id" not in agent_task_columns:
+        conn.execute("ALTER TABLE agent_tasks ADD COLUMN board_task_id TEXT NOT NULL DEFAULT ''")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_agent_tasks_board ON agent_tasks(board_task_id)"
+    )
+
     # Forward-only schema marker. All object creation above is idempotent, so
     # an older state DB gains the new tables in place without a rewrite.
-    conn.execute("UPDATE schema_version SET version=2 WHERE version < 2")
+    conn.execute("UPDATE schema_version SET version=3 WHERE version < 3")
     conn.commit()
 
 

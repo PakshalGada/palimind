@@ -220,10 +220,17 @@ Knowledge has two modes:
 **What you get:**
 
 - Spaces stored anywhere on disk; PaliMind can create the folder for you.
+- A **Files** library for everything indexed from the folder: live counts,
+  index health, type/year/entity/status filters, file summaries, section
+  outlines, entities, passages, reindex/remove, sync progress, run history,
+  diagnostics and retrieval settings.
 - A **Sources** library with status, title, site, author, publish/fetch dates,
-  tags, reading state, favourites, collections and a reader view.
-- Cross-space search, daily digests, entity-alias signals, confidence-scored
-  typed graph edges, timeline filters and agreement/contradiction hints.
+  tags, reading state, favourites, collections and a formatted Markdown reader.
+  Upload local files or drag them into the panel; failed links can be retried.
+- An **Insights** tab with daily digests, entity aliases, agreement and
+  contradiction evidence, graph stats/export, saved searches and storage usage.
+- **Ask** answers show how they were grounded (“N passages from M files”, depth
+  and timing), with a sources drawer that opens the exact saved source.
 - Authenticated capture profiles (headers/cookies per domain), per-space domain
   allow/deny lists, robots toggle, retention policy and storage quotas.
 - Save answer/link actions in chat, save-all for web sources, saved searches with
@@ -252,16 +259,18 @@ uploads, tokens, and global sessions — lives under `~/.palimind`.
 
 #### Create an agent
 
-Choose **New agent** and complete the six-step wizard:
+Choose **New agent** and complete the three-step wizard:
 
-1. **Identity** — display name, handle, avatar, and an optional template.
-2. **Instructions** — what the agent is for and how it should behave.
-3. **Capabilities** — which tools and skills it may use.
-4. **Behavior** — autonomy level, approval requirements, memory mode, and run mode.
-5. **Knowledge** — which indexed folders the agent can read.
-6. **Review** — confirm and create.
+1. **Describe** — name, handle, role, an optional template, and how it should behave.
+2. **Configure** — Local or OpenCode, a model, and an optional routine schedule.
+3. **Review** — confirm the summary, add a first task, and create.
 
-Templates are a fast way to start; a blank agent gives you full control.
+Templates are a fast way to start; a blank agent gives you full control. Every
+agent gets the full tool catalogue; risky actions still ask for approval.
+
+Open an agent's profile from the sidebar or chat header to edit instructions,
+tools, autonomy, knowledge, schedules and memory. Profiles are full pages, not
+modals, and unsaved changes are guarded.
 
 #### Built-in tools
 
@@ -287,18 +296,21 @@ There are four ways to put an agent to work:
 
 - **Agents → Chat** — talk to it directly. Each agent has its own sessions and memory.
 - **From normal chat** — mention it with `@handle`.
-- **Agents → Work** — run tasks and monitor progress from the dashboard.
+- **Agent HQ** — run tasks and monitor progress from the dashboard.
 - **Automations** — create a routine that runs on demand, on an interval, or on a cron schedule.
 
-**Work** contains five views:
+**Agent HQ** contains four views:
 
 | Tab | Purpose |
 |---|---|
-| **Overview** | Agent and team status, recent runs, and what needs attention |
+| **Overview** | What needs you, what is running, agent health, recent runs and usage |
 | **Activity** | A live, replayable timeline of runs, tools, and checkpoints |
-| **Tasks** | Queued and running work, including goals and background tasks |
-| **Board** | A kanban view of all agent tasks |
-| **Automations** | Recurring routines and their schedules |
+| **Tasks** | One task board with board, list, calendar, timeline and statistics views |
+| **Automations** | Recurring routines, their next run and their history |
+
+Each board task can run as an agent execution lane; lane status and results
+flow back to the task. Each routine is the single scheduling surface for an
+agent — there is no separate per-agent cron field to configure.
 
 #### Teams and channels
 

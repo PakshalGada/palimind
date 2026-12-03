@@ -6,6 +6,19 @@ import { initialStreamState } from '../src/stream/types.ts';
 const start = (sessionId) =>
   streamReducer(initialStreamState, { type: 'start', userText: 'hi', sessionId });
 
+test('regenerate turns suppress the duplicate user echo', () => {
+  const state = streamReducer(initialStreamState, {
+    type: 'start',
+    userText: 'q',
+    sessionId: 'abc',
+    suppressUserEcho: true,
+  });
+  assert.equal(state.suppressUserEcho, true);
+  assert.equal(start('abc').suppressUserEcho, false);
+  const next = streamReducer(state, { type: 'start', userText: 'next', sessionId: 'abc' });
+  assert.equal(next.suppressUserEcho, false);
+});
+
 test('a new-chat stream adopts the session id the server reports', () => {
   const s0 = start(null);
   assert.equal(s0.sessionId, null);
@@ -92,4 +105,43 @@ test('progress notes appear once and reset with the next turn', () => {
 
   const fresh = streamReducer(state, { type: 'start', userText: 'next', sessionId: 'abc' });
   assert.deepEqual(fresh.progress, []);
+});
+
+test('ask grounding metadata is stored and reset', () => {
+  const meta = {
+    grounded: true,
+    instant: true,
+    early_exit: true,
+    cached: false,
+    consulted: 2,
+    total_files: 9,
+    sources: [{ file: 'policy.md', title: 'Policy', section: 'Retention' }],
+    passages: 3,
+    confidence: 0.8,
+    kind: 'lookup',
+    model: 'm',
+  };
+  const timings = {
+    retrieve_ms: 4,
+    ttft_ms: 4,
+    total_ms: 5,
+    prompt_tokens: 0,
+    output_tokens: 0,
+    cached: false,
+    kind: 'lookup',
+    instant: true,
+    early_exit: true,
+    stages: {},
+    model: 'm',
+  };
+  const withMeta = streamReducer(
+    streamReducer(start('s1'), { type: 'setAskMeta', meta }),
+    { type: 'setAskTimings', timings },
+  );
+  assert.deepEqual(withMeta.askMeta, meta);
+  assert.deepEqual(withMeta.askTimings, timings);
+
+  const reset = streamReducer(withMeta, { type: 'reset' });
+  assert.equal(reset.askMeta, null);
+  assert.equal(reset.askTimings, null);
 });
