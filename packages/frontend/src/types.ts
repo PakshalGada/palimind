@@ -580,7 +580,56 @@ export interface ResearchSubTopic {
   research_question: string;
   search_queries: string[];
 }
-export type Theme = 'dark' | 'light';
+
+/** One research agent's saved output inside a research project. */
+export interface ResearchFinding {
+  id: string;
+  title: string;
+  content: string;
+  research_question?: string;
+  subtopic_id?: number;
+  created_at: number;
+}
+
+/** One saved deep-research report. */
+export interface ResearchReport {
+  id: string;
+  query: string;
+  report: string;
+  created_at: number;
+}
+
+/** A single entry in a research project's activity timeline. */
+export interface ResearchTimelineEntry {
+  at: number;
+  type: string;
+  text: string;
+}
+
+/** Summary row returned by `GET /api/research/projects`. */
+export interface ResearchProjectSummary {
+  id: string;
+  title: string;
+  query: string;
+  created_at: number;
+  updated_at: number;
+  source_count: number;
+  finding_count: number;
+  report_count: number;
+}
+
+/** Full research project (sources reuse the citation source shape). */
+export interface ResearchProject extends ResearchProjectSummary {
+  notes?: string;
+  findings: ResearchFinding[];
+  sources: CitationSource[];
+  reports: ResearchReport[];
+  timeline: ResearchTimelineEntry[];
+  plan?: ResearchSubTopic[];
+  timings?: Record<string, number>;
+  usage?: Record<string, Record<string, number>>;
+}
+
 
 export type AppView = 'chat' | 'agents' | 'knowledge' | 'projects' | 'artifacts';
 

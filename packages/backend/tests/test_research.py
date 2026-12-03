@@ -97,6 +97,55 @@ def test_project_store_crud(monkeypatch, tmp_path) -> None:
     summaries = ps.list_projects()
     assert summaries[0]["source_count"] == 1
     assert summaries[0]["finding_count"] == 1
+    assert summaries[0]["report_count"] == 0
 
     assert ps.delete_project(project["id"]) is True
     assert ps.load_project(project["id"]) is None
+
+
+def test_record_research_run_persists_report_findings_sources(monkeypatch, tmp_path) -> None:
+    import palimind.research.project_store as ps
+
+    monkeypatch.setattr(ps, "projects_dir", lambda: tmp_path)
+
+    project = ps.record_research_run(
+        "Research the state of solid-state batteries in 2026",
+        "## Report\n\nSolid-state cells are shipping.",
+        findings=[
+            {
+                "subtopic_id": 1,
+                "title": "Chemistry",
+                "research_question": "Which chemistries lead?",
+                "output": "Sulfide and oxide routes lead.",
+            },
+            {"subtopic_id": 2, "title": "Empty", "output": "   "},
+        ],
+        sources=[
+            {"url": "https://a.com/1", "title": "A"},
+            {"url": "https://a.com/1", "title": "A duplicate"},
+            {"url": "https://b.com/2", "title": "B"},
+        ],
+        plan=[{"subtopic_id": 1, "title": "Chemistry"}],
+        timings={"plan": 1.23456, "total": 9.8},
+        usage={"planner": {"prompt_tokens": 12}},
+    )
+
+    assert project["title"] == "the state of solid-state batteries in 2026"
+    assert project["query"].startswith("Research the state")
+    assert len(project["findings"]) == 1  # empty output skipped
+    assert len(project["sources"]) == 2  # deduplicated
+    assert len(project["reports"]) == 1
+    assert project["reports"][0]["report"].startswith("## Report")
+    assert project["plan"] == [{"subtopic_id": 1, "title": "Chemistry"}]
+    assert project["timings"]["plan"] == 1.235
+    assert any(e["type"] == "plan" for e in project["timeline"])
+    assert any(e["type"] == "report" for e in project["timeline"])
+
+    summaries = ps.list_projects()
+    assert summaries[0]["report_count"] == 1
+    assert summaries[0]["source_count"] == 2
+    assert summaries[0]["finding_count"] == 1
+
+    reloaded = ps.load_project(project["id"])
+    assert reloaded is not None
+    assert reloaded["title"] == project["title"]

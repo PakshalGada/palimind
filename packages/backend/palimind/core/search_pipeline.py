@@ -201,8 +201,8 @@ class SearchBundle:
                     None,
                 )
                 cite = f" [{marker}]" if marker is not None else ""
-                aspect = aspect_titles.get(item.aspect_id, "")
-                label = f"{aspect} — {item.title}" if aspect else item.title
+                aspect_title = aspect_titles.get(item.aspect_id, "")
+                label = f"{aspect_title} — {item.title}" if aspect_title else item.title
                 lines.append(f"- ({label}) {item.quote}{cite}")
             lines.append("")
 
@@ -632,10 +632,11 @@ def fuse_candidates(
 
     candidates.sort(key=lambda item: item.score, reverse=True)
 
+    selected: list[_Candidate]
     if not mmr or limit <= 1:
         selected = candidates[:limit]
     else:
-        selected: list[_Candidate] = []
+        selected = []
         token_sets = {
             id(candidate): _web._query_terms(f"{candidate.source.title} {candidate.source.snippet}")
             for candidate in candidates

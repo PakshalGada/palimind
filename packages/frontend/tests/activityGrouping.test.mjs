@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { childrenOf, depthOf, timelineOverlaps, unitsOf } from '../src/components/activity/grouping.ts';
+import { childrenOf, depthOf, timelineOverlaps, unitsOf } from '../src/app/activity/grouping.ts';
 
 const step = (overrides) => ({
   id: 't',

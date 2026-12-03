@@ -111,7 +111,7 @@ async def maintenance_loop(stop_event: asyncio.Event, interval: int = CHECK_EVER
             logger.exception("Source maintenance loop failed")
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=interval)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             continue
 
 

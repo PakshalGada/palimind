@@ -1,10 +1,9 @@
 import { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react';
 import { api } from './api';
-import type { AppView, AgentsView, AgentsWorkTab, ChatAttachment, ChatMode, CitationPayload, LlmSubMode, Overview, Approval, Theme } from './types';
+import type { AppView, AgentsView, AgentsWorkTab, ChatAttachment, ChatMode, CitationPayload, LlmSubMode, Overview, Approval } from './types';
 import type { BotAvatarConfig } from './bots/config';
 import type { ShortcutOverrides } from './utils/shortcuts';
 import { loadShortcutOverrides, saveShortcutOverrides } from './utils/shortcuts';
-import { useTheme } from './design/ThemeProvider';
 import { resolveScope } from './lib/scope';
 import { summarizePinnedContext } from './utils/chatContext';
 import {
@@ -103,7 +102,6 @@ interface AppState {
   selectedFiles: Set<string>;
   chatMode: ChatMode;
   isGenerating: boolean;
-  theme: Theme;
   currentModel: string;
   llmSubMode: LlmSubMode;
   orchestratorModel: string;
@@ -152,7 +150,6 @@ interface AppContextType extends AppState {
   clearSelectedFiles: () => void;
   setChatMode: (mode: ChatMode) => void;
   setIsGenerating: (v: boolean) => void;
-  setTheme: (theme: Theme) => void;
   setCurrentModel: (model: string) => void;
   setLlmSubMode: (mode: LlmSubMode) => void;
   setOrchestratorModel: (model: string) => void;
@@ -256,7 +253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set());
   const [chatMode, setChatMode] = useState<ChatMode>('llm');
   const [isGenerating, setIsGenerating] = useState(false);
-  const { theme, setTheme } = useTheme();
+
   const [currentModel, setCurrentModel] = useState('Loading...');
   const [llmSubMode, setLlmSubMode] = useState<LlmSubMode>('default');
   const [orchestratorModel, setOrchestratorModel] = useState('');
@@ -713,7 +710,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selectedFiles, toggleSelectedFile, clearSelectedFiles,
     chatMode, setChatMode,
     isGenerating, setIsGenerating,
-    theme, setTheme,
     currentModel, setCurrentModel,
     llmSubMode, setLlmSubMode,
     orchestratorModel, setOrchestratorModel,
@@ -749,7 +745,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     shortcutOverrides, setShortcutOverride, resetShortcut, resetAllShortcuts,
   }), [
     activeView, agentsView, activeField, activeProjectId, activeProjectName, activeSessionId, sessions, selectedFiles,
-    chatMode, isGenerating, theme, currentModel, llmSubMode,
+    chatMode, isGenerating, currentModel, llmSubMode,
     orchestratorModel, workerModel, isIndexing, indexingStatus,
     toasts, dismissToast, attachedFiles, isRecording, isTranscribing, isSpeaking,
     selectedAgentId, abortController,
@@ -764,7 +760,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pinnedContext, pinContext, unpinContext, clearPinnedContext, compactPinnedContext,
     toggleSidebar, setShortcutOverride, resetShortcut, resetAllShortcuts,
     openArtifactLibrary, openArtifact, clearArtifactTarget,
-    setActiveProjectId, setActiveProjectName, setTheme, refreshFields, addToast, clearSelectedFiles,
+    setActiveProjectId, setActiveProjectName, refreshFields, addToast, clearSelectedFiles,
     refreshFileTree, refreshSessions, toggleSelectedFile, setArtifactPanelOpen,
   ]);
 

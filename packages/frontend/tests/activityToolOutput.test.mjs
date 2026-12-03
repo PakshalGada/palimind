@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeResults, uiOf, visualOf } from '../src/components/activity/toolOutput.ts';
+import { normalizeResults, uiOf, visualOf } from '../src/app/activity/toolOutput.ts';
 
 test('normalizeResults gives duplicate URLs unique ids and keeps both', () => {
   const results = normalizeResults([

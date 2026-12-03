@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { ActivityStore } from '@/components/activity/store';
+import { ActivityStore } from '@/app/activity/store';
 import {
   ActivitySurfaceContext,
   ChatStreamActionsContext,

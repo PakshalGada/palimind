@@ -853,6 +853,7 @@ def fast_ask(
     gate_hits, early, gate_ms, total_files = _fts_gate(
         root, lane_query, info, answer_query=query
     )
+    instant: dict[str, Any] | None = None
     if early:
         context = early["context"]
         best = early["best"]

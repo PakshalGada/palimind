@@ -16,8 +16,9 @@ import json
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _PATH = Path.home() / ".palimind" / "agents" / "pending_questions.json"
 _lock = threading.Lock()

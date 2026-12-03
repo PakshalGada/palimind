@@ -17,7 +17,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 from urllib.robotparser import RobotFileParser
@@ -190,7 +190,9 @@ def _extract_html(html: str, url: str) -> dict[str, str]:
     )
 
     canonical = ""
-    link = soup.find("link", attrs={"rel": lambda value: value and "canonical" in value})
+    link = soup.find(
+        "link", attrs={"rel": lambda value: isinstance(value, str) and "canonical" in value}
+    )
     if link and link.get("href"):
         canonical = urljoin(url, str(link["href"]))
 
@@ -198,7 +200,11 @@ def _extract_html(html: str, url: str) -> dict[str, str]:
         ["script", "style", "nav", "header", "footer", "aside", "noscript", "form", "svg"]
     ):
         tag.decompose()
-    main = soup.find("article") or soup.find("main") or soup.find(attrs={"role": "main"})
+    main = (
+        soup.find("article")
+        or soup.find("main")
+        or soup.find(lambda tag: tag.get("role") == "main")
+    )
     text = (main or soup).get_text(separator="\n")
 
     # Prefer a reader extractor when it is installed; it handles boilerplate
@@ -465,7 +471,7 @@ def slug_for(title: str, url: str) -> str:
 
 
 def render_markdown(page: FetchedPage, *, source_id: str, saved_at: float | None = None) -> str:
-    saved = datetime.fromtimestamp(saved_at or time.time(), tz=timezone.utc).isoformat()
+    saved = datetime.fromtimestamp(saved_at or time.time(), tz=UTC).isoformat()
     front = {
         "source_id": source_id,
         "source_type": "web",

@@ -12,6 +12,7 @@ from palimind.memory.session_store import (
     background_update_memory,
 )
 
+
 def _user_extra(attachments: list[dict] | None, reply_to: int | None) -> dict | None:
     """Metadata stored on the user turn: attachments and reply quotes."""
     extra: dict = {}
@@ -864,6 +865,36 @@ async def deep_research_mode_stream(
                 if synthesis:
                     full_text += synthesis
                     yield f"data: {json.dumps({'type': 'token', 'text': synthesis})}\n\n"
+
+                # Save the run as a durable research project so the report,
+                # findings, sources and plan can be revisited from the
+                # Research workspace instead of scrolling back through chat.
+                try:
+                    from palimind.research.project_store import record_research_run
+
+                    saved_project = await asyncio.to_thread(
+                        record_research_run,
+                        q,
+                        synthesis,
+                        findings=outputs,
+                        sources=research_sources_to_save,
+                        plan=plan,
+                        timings=result.get("timings"),
+                        usage=result.get("usage"),
+                    )
+                    yield (
+                        "data: "
+                        + json.dumps(
+                            {
+                                "type": "research_project",
+                                "project_id": saved_project.get("id", ""),
+                                "title": saved_project.get("title", ""),
+                            }
+                        )
+                        + "\n\n"
+                    )
+                except Exception as exc:  # noqa: BLE001 - persistence must not break the answer
+                    print(f"[deep-research] saving research project failed: {exc}")
 
                 process_block = '\n\n<details class="moe-process-details">\n<summary class="moe-process-summary">View Research Process</summary>\n<div class="moe-process-content">\n'
                 if plan:

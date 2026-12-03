@@ -7,8 +7,9 @@ research session leaves durable, searchable evidence behind.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from palimind.spaces import sources as sources_mod
 

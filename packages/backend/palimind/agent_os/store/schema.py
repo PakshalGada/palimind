@@ -347,9 +347,11 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
     Passing a connection lets callers keep one transaction across a service
     operation.  Without one, a fresh ``state_connection`` is returned.
     """
-    own = conn is None
-    if own:
+    if conn is None:
+        own = True
         conn = _connect()
+    else:
+        own = False
     path = _db_key()
     if path in _ready:
         try:

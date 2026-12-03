@@ -64,6 +64,30 @@ It is **local-first, not network-isolated**. Web search, URL fetching, optional 
 | Ollama | latest | Local model inference |
 | Linux system libraries | — | `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf` |
 
+Node, Rust and the Linux system libraries are only needed to build from source.
+Packaged releases bundle the desktop shell, the Python backend and — on Linux —
+the native desktop-control sidecar. Ollama and the local models are still
+installed on the machine.
+
+### Packaged desktop app
+
+Tag-driven releases build installers for all three desktop platforms:
+
+| Platform | Artifacts |
+|---|---|
+| Linux (first-class) | AppImage, `.deb` |
+| Windows | NSIS installer, MSI |
+| macOS | `.app`, DMG |
+
+Download the latest installer from the GitHub Releases page. Linux is the
+reference target and the only platform where **Computer use** (desktop
+control) is available. Ollama and a local model are still required for
+inference; the installer detects Ollama and guides the first model download.
+The backend is bundled, so no Python installation is required for packaged
+builds. Source checkouts still use the [Quick start](#quick-start) environment.
+
+PaliMind ships a single dark palette across all platforms.
+
 ### 1. Install Ollama
 
 ```bash
@@ -113,7 +137,12 @@ If you prefer not to use the bootstrap script:
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 
-pip install -e "packages/backend[dev]"
+# Base + the common desktop feature packs. Optional packs:
+#   [ml]    local sentence-transformer embeddings/reranker (pulls PyTorch)
+#   [ocr]   image OCR (easyocr, pulls PyTorch)
+#   [voice] Whisper transcription + Kokoro speech
+#   [data]  CSV/XLSX/JSON profiling, SQL and charts
+pip install -e "packages/backend[dev,voice,data]"
 npm install
 npm install --prefix packages/frontend
 npm run build --prefix packages/frontend
@@ -125,6 +154,16 @@ pm ui
 ```
 
 On Windows, run `.\dev.ps1` after installing dependencies; it starts the backend and Tauri together. On Linux, the Tauri system libraries listed above are required.
+
+### Verification
+
+```bash
+make verify
+```
+
+Runs backend tests, ruff, mypy, frontend tests, the production build, oxlint,
+the monochrome design guard, version consistency, feature import boundaries,
+and the bundle budget.
 
 You can also run the backend without the desktop shell:
 
@@ -154,7 +193,7 @@ Pick a mode from the composer before sending a message:
 |---|---|
 | **Default** | One model answers. Live web search is available, and citations are included when pages are read. |
 | **Mixture of Experts** | An orchestrator plans the work, dispatches parallel expert agents with tools, then synthesises and verifies the answer. You can watch the plan and expert lanes as they run. |
-| **Deep Research** | PaliMind proposes research sub-topics, lets you edit and approve the plan, runs research agents in parallel, and writes a long cited report. |
+| **Deep Research** | PaliMind proposes research sub-topics, lets you edit and approve the plan, runs research agents in parallel, and writes a long cited report. Completed runs are saved in the chat's **Saved research** panel, together with their findings, sources and timeline. |
 
 #### Composer tips
 
@@ -163,6 +202,7 @@ Pick a mode from the composer before sending a message:
 - Attach local files with the attachment button. Images go to a vision-capable model; PDFs and text files are extracted as context.
 - Use the microphone button for local speech-to-text.
 - Use the model switcher to change the model for the current conversation.
+- Open saved Deep Research reports, findings and sources from the composer's **+** menu → **Saved research**.
 - Press `Ctrl/⌘+K` (or `Mod+K`) to search every action, session, agent, and file from the command palette. `Mod+/` shows all keyboard shortcuts.
 
 #### Web search

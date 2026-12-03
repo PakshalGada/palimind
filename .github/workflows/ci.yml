@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (pytest)
+    name: Backend (ruff + mypy + pytest)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -37,7 +37,9 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo apt-get install -y --no-install-recommends \
+            bubblewrap libpango-1.0-0 libpangoft2-1.0-0 libcairo2 \
+            libgdk-pixbuf-2.0-0 libffi8 shared-mime-info
 
       - name: Verify bubblewrap works
         run: |
@@ -50,10 +52,18 @@ jobs:
       - name: Install backend and dev dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e "packages/backend[dev]"
+          python -m pip install -e "packages/backend[dev,data]"
           # tests/test_openai_compat.py exercises the endpoint with the real
           # SDK; it is not part of the backend's dev extra yet.
           python -m pip install "openai>=1.0"
+
+      - name: Lint backend
+        working-directory: packages/backend
+        run: ruff check .
+
+      - name: Typecheck backend
+        working-directory: packages/backend
+        run: mypy
 
       - name: Run backend tests
         working-directory: packages/backend
@@ -64,7 +74,9 @@ jobs:
           PALIMIND_ALLOW_UNSANDBOXED_EXEC: "1"
         run: |
           set +e
-          python -m pytest -m "not integration" -q 2>&1 | tee pytest.log
+          python -m pytest -m "not integration" -q \
+            --cov=palimind --cov-report=term-missing:skip-covered \
+            --cov-report=xml:coverage.xml 2>&1 | tee pytest.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             {
@@ -78,6 +90,14 @@ jobs:
             done
           fi
           exit "$status"
+
+      - name: Upload backend coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: packages/backend/coverage.xml
+          if-no-files-found: ignore
 
   frontend:
     name: Frontend (node --test + render smoke)
@@ -100,11 +120,33 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Lint frontend
+        run: npm run lint
+
       - name: Run frontend tests
         run: npm test
 
       - name: Typecheck and build
         run: npm run build
+
+      - name: Check monochrome design contract
+        working-directory: .
+        run: node scripts/check-mono.mjs --strict
+
+      - name: Check manifest versions
+        working-directory: .
+        run: node scripts/check-versions.mjs
+
+      - name: Check feature import boundaries
+        working-directory: .
+        run: node scripts/check-import-boundaries.mjs
+
+      - name: Check bundle budget
+        working-directory: .
+        run: node scripts/check-bundle-budget.mjs
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
   desktop-native:
     name: Desktop native (cargo test)
@@ -132,5 +174,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb
 
+      - name: Check Rust formatting
+        run: cargo fmt --check
+
+      - name: Check desktop shell formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+
       - name: Run desktop native tests
         run: xvfb-run -a cargo test --workspace
+
+      - name: Clippy desktop native
+        run: |
+          cargo clippy -p agent-desktop-core -p agent-desktop-linux -p palimind-desktop \
+            --all-targets -- -D warnings

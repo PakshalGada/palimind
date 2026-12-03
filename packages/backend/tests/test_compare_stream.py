@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -40,7 +39,6 @@ def responder(monkeypatch):
         for token in stream:
             yield token
 
-    import palimind.api_server as api_server
 
     monkeypatch.setattr(
         "palimind.generative.responder.generate_response_stream", fake_generate

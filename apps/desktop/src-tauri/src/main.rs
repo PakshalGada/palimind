@@ -93,6 +93,66 @@ fn find_python(project_root: &Path) -> String {
     "python3".to_string()
 }
 
+// ── Bundled backend discovery ────────────────────────────────────────────────
+
+/// Locate the PyInstaller backend shipped in the app's resource directory.
+/// Tauri's resource layout differs slightly per platform and bundle type, so
+/// probe the known shapes instead of hard-coding one path.
+fn find_bundled_backend(exe_dir: &Path) -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("PALIMIND_BUNDLED_BACKEND") {
+        if !explicit.trim().is_empty() {
+            return Some(PathBuf::from(explicit));
+        }
+    }
+
+    let mut roots = vec![
+        exe_dir.join("resources").join("backend"),
+        exe_dir.join("backend"),
+    ];
+    if let Some(parent) = exe_dir.parent() {
+        roots.push(
+            parent
+                .join("lib")
+                .join("palimind")
+                .join("resources")
+                .join("backend"),
+        );
+        roots.push(
+            parent
+                .join("lib")
+                .join("Palimind")
+                .join("resources")
+                .join("backend"),
+        );
+        roots.push(
+            parent
+                .join("lib")
+                .join("com.palimind.app")
+                .join("resources")
+                .join("backend"),
+        );
+        roots.push(parent.join("lib").join("palimind").join("backend"));
+        roots.push(parent.join("lib").join("com.palimind.app").join("backend"));
+        roots.push(parent.join("resources").join("backend"));
+        roots.push(parent.join("Resources").join("resources").join("backend"));
+        roots.push(parent.join("Resources").join("backend"));
+    }
+
+    for root in roots {
+        for name in ["palimind-server", "palimind-server.exe"] {
+            let direct = root.join(name);
+            if direct.is_file() {
+                return Some(direct);
+            }
+            let nested = root.join("palimind-server").join(name);
+            if nested.is_file() {
+                return Some(nested);
+            }
+        }
+    }
+    None
+}
+
 // ── Backend health-check polling ─────────────────────────────────────────────
 
 fn wait_for_backend(url: &str, max_attempts: u32) -> bool {
@@ -158,7 +218,24 @@ fn main() {
     let project_root = root;
     // The Python package lives in packages/backend; running `python -m` from
     // there puts `palimind` on sys.path without requiring an install.
-    let backend_root = project_root.join("packages").join("backend");
+    // Packaged builds can point at a bundled backend with
+    // PALIMIND_BACKEND_ROOT instead of a repo checkout.
+    let mut backend_root = project_root.join("packages").join("backend");
+    if !backend_root.join("palimind").exists() {
+        if let Ok(explicit) = std::env::var("PALIMIND_BACKEND_ROOT") {
+            if !explicit.trim().is_empty() {
+                backend_root = PathBuf::from(explicit);
+            }
+        }
+    }
+    if !backend_root.join("palimind").exists() {
+        eprintln!(
+            "[Palimind] Backend package not found at {}. Set PALIMIND_BACKEND_ROOT \
+             to the packages/backend directory (or install the backend into the \
+             active Python environment).",
+            backend_root.display()
+        );
+    }
 
     // Check if FastAPI is already running (e.g. started by beforeDevCommand)
     let server_already_up = ureq::get(&format!("{api_base}/health"))
@@ -170,10 +247,6 @@ fn main() {
         eprintln!("[Palimind] Backend already running, skipping spawn.");
         Arc::new(Mutex::new(BackendProcess(None)))
     } else {
-        let python_cmd = find_python(&project_root);
-        eprintln!("[Palimind] Using Python: {}", python_cmd);
-        eprintln!("[Palimind] Project root: {}", project_root.display());
-
         // Redirect stdout/stderr to a log file so backend crashes are
         // diagnosable; stdin from /dev/null so the child never gets EIO.
         let devnull_in = File::open("/dev/null")
@@ -190,22 +263,40 @@ fn main() {
         let log_err = log_file.map(Stdio::from).unwrap_or_else(Stdio::null);
         eprintln!("[Palimind] Backend log: {}", log_path.display());
 
-        let mut backend_cmd = if python_cmd.starts_with("sh|-lc|") {
-            // Login-shell resolution marker: "sh|-lc|<python>"
-            let inner = python_cmd.trim_start_matches("sh|-lc|");
-            let mut cmd = Command::new("sh");
-            cmd.args([
-                "-lc",
-                &format!("exec {} -m palimind.api_server --port {}", inner, api_port),
-            ]);
-            cmd
+        let bundled_backend = find_bundled_backend(&exe_dir);
+        let (mut backend_cmd, backend_dir) = if let Some(binary) = bundled_backend.as_ref() {
+            eprintln!("[Palimind] Using bundled backend: {}", binary.display());
+            let dir = binary
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| project_root.clone());
+            let mut cmd = Command::new(binary);
+            cmd.args(["--port", &api_port.to_string()]);
+            cmd.env("PALIMIND_UI_DIR", dir.join("ui"));
+            (cmd, dir)
         } else {
-            let mut cmd = Command::new(&python_cmd);
-            cmd.args(["-m", "palimind.api_server", "--port", &api_port.to_string()]);
-            cmd
+            let python_cmd = find_python(&project_root);
+            eprintln!("[Palimind] Using Python: {}", python_cmd);
+            eprintln!("[Palimind] Project root: {}", project_root.display());
+            let cmd = if python_cmd.starts_with("sh|-lc|") {
+                // Login-shell resolution marker: "sh|-lc|<python>"
+                let inner = python_cmd.trim_start_matches("sh|-lc|");
+                let mut cmd = Command::new("sh");
+                cmd.args([
+                    "-lc",
+                    &format!("exec {} -m palimind.api_server --port {}", inner, api_port),
+                ]);
+                cmd
+            } else {
+                let mut cmd = Command::new(&python_cmd);
+                cmd.args(["-m", "palimind.api_server", "--port", &api_port.to_string()]);
+                cmd
+            };
+            (cmd, backend_root.clone())
         };
         let backend_child = backend_cmd
-            .current_dir(&backend_root)
+            .current_dir(&backend_dir)
+            .env("PYTHONPATH", &backend_dir)
             // Must be in place before Python's first malloc: glibc otherwise
             // creates up to 8 arenas per core (64 MB each, never returned to
             // the OS) for this server's many threads.
@@ -266,6 +357,7 @@ fn main() {
         .manage(backend_for_run)
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
             let handle: AppHandle = app.handle().clone();
@@ -337,14 +429,34 @@ fn main() {
             let tray_base = api_base_for_hotkey.clone();
             let open_item = MenuItem::with_id(app, "open", "Open Palimind", true, None::<&str>)?;
             let ask_item = MenuItem::with_id(app, "ask", "Quick ask", true, None::<&str>)?;
-            let computer_item =
-                MenuItem::with_id(app, "computer", "Computer Use", true, None::<&str>)?;
-            let stop_item =
-                MenuItem::with_id(app, "stop-desktop", "Stop desktop control", true, None::<&str>)?;
+            // Desktop control is a Linux-only product surface. Keep the tray
+            // entries visible but disabled elsewhere so the menu shape stays
+            // predictable without offering a command that cannot work.
+            let desktop_control = cfg!(target_os = "linux");
+            let computer_item = MenuItem::with_id(
+                app,
+                "computer",
+                "Computer Use",
+                desktop_control,
+                None::<&str>,
+            )?;
+            let stop_item = MenuItem::with_id(
+                app,
+                "stop-desktop",
+                "Stop desktop control",
+                desktop_control,
+                None::<&str>,
+            )?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&open_item, &ask_item, &computer_item, &stop_item, &quit_item],
+                &[
+                    &open_item,
+                    &ask_item,
+                    &computer_item,
+                    &stop_item,
+                    &quit_item,
+                ],
             )?;
 
             TrayIconBuilder::new()

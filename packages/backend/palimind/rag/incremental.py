@@ -33,6 +33,7 @@ from palimind.storage.db import get_connection, init_db
 
 RUN_NAMESPACE = "index_runs"
 ACTIVE_STATUSES = ("queued", "running")
+TERMINAL_STATUSES = ("completed", "failed", "cancelled", "interrupted")
 RESUMABLE_STATUSES = ("cancelled", "failed", "interrupted", "queued")
 
 
@@ -55,6 +56,27 @@ def list_runs(limit: int = 50) -> list[dict[str, Any]]:
     runs = state_store.list_json(RUN_NAMESPACE, limit=max(1, min(int(limit or 50), 200)))
     runs.sort(key=lambda r: float(r.get("created_at", 0) or 0), reverse=True)
     return runs
+
+
+def wait_for_run(
+    run_id: str,
+    timeout: float = 600.0,
+    *,
+    poll: float = 0.25,
+) -> dict[str, Any] | None:
+    """Block until a run reaches a terminal state (or the timeout expires).
+
+    Used by the compatibility synchronous endpoints. The durable runner still
+    owns execution; this only waits for its persisted summary.
+    """
+    deadline = time.time() + max(1.0, float(timeout))
+    while True:
+        summary = get_run(run_id)
+        if summary is None or str(summary.get("status") or "") in TERMINAL_STATUSES:
+            return summary
+        if time.time() >= deadline:
+            return summary
+        time.sleep(max(0.05, float(poll)))
 
 
 def list_run_files(root: Path, run_id: str, status: str | None = None) -> list[dict[str, Any]]:

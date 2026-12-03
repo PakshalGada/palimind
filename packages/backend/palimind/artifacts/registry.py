@@ -136,7 +136,7 @@ def save_artifact(data: dict[str, Any], artifact_id: str | None = None) -> dict[
             )
             versions = versions[-_MAX_VERSIONS:]
 
-    artifact = {
+    artifact: dict[str, Any] = {
         "id": artifact_id or str(uuid.uuid4().hex),
         "title": str(
             data.get("title") or (existing or {}).get("title") or _detect_title(str(content or ""))

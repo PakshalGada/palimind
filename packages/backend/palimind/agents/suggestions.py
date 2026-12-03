@@ -120,7 +120,6 @@ def starter_prompts(definition: Any) -> list[str]:
     Derived only from the agent's own brief, so it works offline and never
     invents capabilities the agent does not have.
     """
-    label = str(getattr(definition, "display_name", "") or getattr(definition, "name", "") or "you")
     goal = str(
         getattr(definition, "goal", "")
         or getattr(definition, "description", "")

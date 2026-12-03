@@ -305,50 +305,6 @@
     font-weight: 500;
 }
 
-/* ── theme picker ────────────────────────────────────────────────────── */
-.settings-page .settings-theme-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    max-width: none;
-}
-.settings-page .settings-theme-card {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    background: var(--surface-2);
-    color: var(--ink-secondary);
-    font-family: var(--font-sans);
-    text-align: left;
-    cursor: pointer;
-    transition:
-        background-color var(--dur-2) var(--ease-out),
-        border-color var(--dur-2) var(--ease-out);
-}
-.settings-page .settings-theme-card:hover {
-    background: var(--surface-hover);
-    color: var(--ink);
-}
-.settings-page .settings-theme-card.active {
-    border-color: var(--ink-muted);
-    background: var(--surface-hover);
-    color: var(--ink);
-}
-.settings-page .settings-theme-swatch {
-    height: 56px;
-    border-radius: var(--radius-sm);
-}
-.settings-page .settings-theme-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: var(--type-sm);
-    font-weight: 550;
-}
-
 /* ── prompt library ──────────────────────────────────────────────────── */
 .settings-prompt-row {
     display: flex;

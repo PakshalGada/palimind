@@ -11,8 +11,10 @@ description: >
 ## Where things live
 
 - App: `packages/frontend/` (React 19, TypeScript, Vite).
-- `src/components/` — shared components (ChatArea, Sidebar, SettingsModal…).
-- `src/views/` — top-level views (currently Agents.tsx).
+- `src/app/` — app shell, layout, command palette, shared activity/sources/workbench code.
+- `src/app/chat/` — chat surface used by both main chat and knowledge.
+- `src/features/<domain>/` — feature-owned views, components, hooks and styles.
+- `src/ui/` — design-system primitives and icons.
 - `src/api.ts` — backend client; SSE streams are consumed inline today.
 
 ## Conventions

@@ -10,7 +10,7 @@ import hashlib
 import hmac
 import os
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -250,7 +250,7 @@ def _in_quiet_hours(quiet_hours: dict[str, Any], now: datetime) -> bool:
     if not start or not end:
         return False
     try:
-        tz = ZoneInfo(str(quiet_hours.get("tz") or "UTC"))
+        tz: tzinfo = ZoneInfo(str(quiet_hours.get("tz") or "UTC"))
     except Exception:  # noqa: BLE001
         tz = UTC
     local = now.astimezone(tz)
@@ -404,7 +404,10 @@ def tick(now: datetime | None = None, *, engine: Any | None = None) -> list[dict
         grace = float(trigger.filter.get("grace_seconds") or 300)
         if late > grace and trigger.missed_run_policy == "skip":
             trigger_store.record_fire(
-                trigger.id, trigger.next_fire_at, status="skipped", detail="missed"
+                trigger.id,
+                trigger.next_fire_at or _iso(now),
+                status="skipped",
+                detail="missed",
             )
             trigger.next_fire_at = _next_after(trigger, now)
             trigger_store.update_trigger(trigger)
@@ -419,7 +422,10 @@ def tick(now: datetime | None = None, *, engine: Any | None = None) -> list[dict
             continue
         if late > grace and trigger.missed_run_policy == "catch_up":
             trigger_store.record_fire(
-                trigger.id, trigger.next_fire_at, status="skipped", detail="catch_up_bounded"
+                trigger.id,
+                trigger.next_fire_at or _iso(now),
+                status="skipped",
+                detail="catch_up_bounded",
             )
             scheduled_for = _iso(now)
         else:

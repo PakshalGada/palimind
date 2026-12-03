@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import { useConfirm } from '../../components/ConfirmDialog';
-import SurfaceHeader from '../../components/layout/SurfaceHeader';
+import { useConfirm } from '../../app/ConfirmDialog';
+import SurfaceHeader from '../../app/layout/SurfaceHeader';
 import { AppIcon } from '../../ui/AppIcon';
 import { Dialog, EmptyState, InlineError, ProgressBar, SkeletonList } from '../../ui/primitives';
 import type { Project, ProjectArtifact } from '../../types';

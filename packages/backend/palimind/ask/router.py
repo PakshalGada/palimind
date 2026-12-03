@@ -7,7 +7,7 @@ and generation it deserves, so the common lookup path never pays for a planner.
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
 QueryKind = Literal["lookup", "explain", "compare"]
 
@@ -32,7 +32,7 @@ _BUDGETS: dict[str, dict[str, int]] = {
 }
 
 
-def classify_query(query: str) -> dict[str, object]:
+def classify_query(query: str) -> dict[str, Any]:
     """Return ``kind``, retrieval/generation budgets and a few signals."""
     text = (query or "").strip()
     lowered = text.lower()

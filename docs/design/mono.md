@@ -18,9 +18,9 @@ The app has four rules that override taste:
    no hue — not for success, not for danger, not for charts.
 2. **Structure is a line, not a shadow.** Resting surfaces have a 1px rule and
    no shadow. Shadows belong to transient overlays only.
-3. **Emphasis is inversion.** White block on black (dark) or black block on
-   white (light) is the strongest signal available. There is exactly one
-   primary action per surface.
+3. **Emphasis is inversion.** A white block on the black canvas is the
+   strongest signal available. There is exactly one primary action per
+   surface.
 4. **One icon family.** Product UI icons and loading spinners share a single
    rounded 24px stroke language. No pixel art, no mixed stock icon sets.
 
@@ -36,7 +36,7 @@ system state only.
 
 | Question | Decision | Why |
 |---|---|---|
-| Theme model | **Dual mono** — dark default, light is first-class | Already shipped in `ThemeProvider`; paper mode is not an inverted afterthought |
+| Theme model | **Dark only** | One palette keeps the instrument-panel identity consistent across windows, macOS and Linux |
 | Icon family | **Lucide-style SVG** with a shared stroke and size scale | Consistent optical weight without a bespoke pixel grid |
 | Pixel theme | **Removed** | Icons and loading states should stay legible and product-grade |
 | Content colours | **Keep** | Respect user media |
@@ -53,17 +53,16 @@ not hard-code colour, radius, shadow or duration.
 
 ### 3.1 Colour
 
-A single mirrored ramp, declared per theme:
+A single dark ramp:
 
 ```
 --mono-0  … --mono-16
 ```
 
-`--mono-0` is the paper end, `--mono-16` the ink end, **in both themes**. Light
-mode mirrors the ramp, so one semantic layer stays theme-agnostic. Only the
-surface ladder and the paper/ink anchors are overridden per theme.
+`--mono-0` is the black end, `--mono-16` the white end. The semantic layer is
+declared once on top of it; there is no second palette.
 
-Semantic layer (theme-independent, declared once):
+Semantic layer:
 
 | Token | Meaning |
 |---|---|

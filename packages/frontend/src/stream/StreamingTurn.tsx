@@ -1,14 +1,14 @@
-import MessageContent from '../components/MessageContent';
+import MessageContent from '../app/chat/MessageContent';
 import { useApp } from '../AppContext';
 import { nextAssistantMessageIndex } from '../utils/artifacts';
 import { api } from '../api';
 import { useChatStreamActions, useChatStreamContext } from './context';
 import { streamBelongsTo } from './reducer';
 import StreamingMessage from './StreamingMessage';
-import { RunSurface } from '@/components/activity/shell/RunSurface';
-import { PersistRun } from '@/components/activity/shell/PersistRun';
-import type { GrantDecision } from '@/components/activity/shell/PermissionGrant';
-import type { ToolStep } from '@/components/activity/model';
+import { RunSurface } from '@/app/activity/shell/RunSurface';
+import { PersistRun } from '@/app/activity/shell/PersistRun';
+import type { GrantDecision } from '@/app/activity/shell/PermissionGrant';
+import type { ToolStep } from '@/app/activity/model';
 
 /**
  * The live turn: the user echo, the shared activity surface, then the answer.

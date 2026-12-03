@@ -10,9 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use tauri::{
-    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 /// The backend base URL, installed as managed state at startup.
 pub struct ApiBase(pub String);
@@ -240,7 +238,6 @@ pub fn stop_computer_use(app: AppHandle, base: State<'_, ApiBase>) -> Result<(),
     stop_desktop_control(&app, &base.0);
     Ok(())
 }
-
 
 pub fn hotkey_stop(app: &AppHandle) {
     let base = app.state::<ApiBase>().0.clone();

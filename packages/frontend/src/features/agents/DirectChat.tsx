@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, AlertTriangle, X, ChevronUp, ChevronDown } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import AgentAvatar from '../../components/AgentAvatar';
+import AgentAvatar from '../../app/AgentAvatar';
 import StreamingTurn from '../../stream/StreamingTurn';
 import { useChatStreamContext } from '../../stream/context';
 import { streamBelongsTo } from '../../stream/reducer';
 import AgentMessage from './AgentMessage';
 import AgentPresence from './AgentPresence';
-import InputArea from '../../components/InputArea';
+import InputArea from '../../app/chat/InputArea';
 import type { AgentListItem, BrowserTakeover } from '../../types';
 import './DirectChat.css';
 

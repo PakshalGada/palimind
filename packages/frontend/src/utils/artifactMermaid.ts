@@ -1,21 +1,17 @@
 /**
  * Shared Mermaid loader for the artifact preview and exports.
  *
- * `mermaid.initialize` replaces the whole site config, so every caller has to
- * go through one place or they silently undo each other's settings.
+ * Palimind ships a single dark palette, so every Mermaid render uses the dark
+ * theme. `mermaid.initialize` replaces the whole site config, so every caller
+ * has to go through one place or they silently undo each other's settings.
  */
 
 type MermaidApi = typeof import('mermaid').default;
-export type MermaidTheme = 'dark' | 'light';
 
 let mermaidPromise: Promise<MermaidApi> | null = null;
-let configuredTheme: MermaidTheme | null = null;
+let configured = false;
 
-export function currentMermaidTheme(): MermaidTheme {
-  return document.documentElement.classList.contains('light-mode') ? 'light' : 'dark';
-}
-
-async function getMermaid(theme: MermaidTheme): Promise<MermaidApi> {
+async function getMermaid(): Promise<MermaidApi> {
   if (!mermaidPromise) {
     mermaidPromise = import('mermaid')
       .then(module => module.default)
@@ -26,28 +22,24 @@ async function getMermaid(theme: MermaidTheme): Promise<MermaidApi> {
       });
   }
   const mermaid = await mermaidPromise;
-  if (configuredTheme !== theme) {
+  if (!configured) {
     mermaid.initialize({
       startOnLoad: false,
-      theme: theme === 'light' ? 'default' : 'dark',
+      theme: 'dark',
       securityLevel: 'strict',
       fontFamily: 'var(--font-sans)',
       // Without this Mermaid leaves its "Syntax error" bomb graphic appended
       // to <body> on every failed render.
       suppressErrorRendering: true,
     });
-    configuredTheme = theme;
+    configured = true;
   }
   return mermaid;
 }
 
 /** Render a diagram to SVG markup, always removing Mermaid's temp nodes. */
-export async function renderMermaid(
-  id: string,
-  code: string,
-  theme: MermaidTheme = currentMermaidTheme(),
-): Promise<string> {
-  const mermaid = await getMermaid(theme);
+export async function renderMermaid(id: string, code: string): Promise<string> {
+  const mermaid = await getMermaid();
   try {
     const { svg } = await mermaid.render(id, code);
     return svg;

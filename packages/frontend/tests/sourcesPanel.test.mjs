@@ -5,7 +5,7 @@ import {
   formatTimestamp,
   hostOf,
   localFileHref,
-} from '../src/components/sources/model.ts';
+} from '../src/app/sources/model.ts';
 
 const citations = {
   text: '',

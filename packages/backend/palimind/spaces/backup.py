@@ -66,7 +66,7 @@ def _safe_name(name: str) -> bool:
 def restore_backup(data: bytes, root: Path) -> dict:
     """Restore a backup into an existing (usually empty) space root."""
     from palimind.config import config_path, write_default_config
-    from palimind.storage.db import get_connection, init_db, upsert_source
+    from palimind.storage.db import get_connection, init_db
 
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)

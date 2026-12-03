@@ -192,6 +192,7 @@ def test_profiles_match_subdomains_and_headers() -> None:
 
 def test_advanced_http_surface(tmp_path: Path, monkeypatch) -> None:
     from fastapi.testclient import TestClient
+
     import palimind.api_server as server
     from palimind import knowledge
 
@@ -270,6 +271,7 @@ def test_advanced_http_surface(tmp_path: Path, monkeypatch) -> None:
 
 def test_agent_tool_supports_digest_and_cross_space_search(tmp_path: Path, monkeypatch) -> None:
     import importlib
+
     from palimind import knowledge
 
     tool = importlib.import_module("palimind.agents.tools.knowledge-space.tool")
@@ -409,6 +411,7 @@ def test_agreements_and_graph_confidence_timeline(tmp_path: Path) -> None:
 
 def test_capture_link_endpoint_for_extension_and_share_sheet(tmp_path: Path, monkeypatch) -> None:
     from fastapi.testclient import TestClient
+
     import palimind.api_server as server
 
     monkeypatch.setattr(
@@ -433,6 +436,7 @@ def test_capture_link_endpoint_for_extension_and_share_sheet(tmp_path: Path, mon
 
 def test_capture_note_and_sources_endpoints(tmp_path: Path, monkeypatch) -> None:
     from fastapi.testclient import TestClient
+
     import palimind.api_server as server
 
     monkeypatch.setattr(
@@ -512,14 +516,14 @@ def test_redaction_hides_reader_and_backup(tmp_path: Path) -> None:
     assert "redacted" in content["content"].lower()
 
     data = backup.create_backup(root, space)
-    import io, zipfile
+    import io
+    import zipfile
 
     archive = zipfile.ZipFile(io.BytesIO(data))
     assert record["file_path"] not in archive.namelist()
 
 
 def test_index_source_marks_indexed_or_failed(tmp_path: Path, monkeypatch) -> None:
-    from palimind.rag.indexing import generate_embeddings_batch
 
     root = Path(_space(tmp_path, "Indexing")["root"])
     record = sources_mod.create_text_source(root, "index this note", title="Index me")

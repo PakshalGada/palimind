@@ -10,6 +10,11 @@
 # The Python backend locates the same binary via PALIMIND_DESKTOP_BIN or PATH.
 set -euo pipefail
 
+if [[ "$(uname -s)" != "Linux" ]]; then
+  echo "palimind-desktop is Linux-only; skipping sidecar build on $(uname -s)."
+  exit 0
+fi
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TRIPLE="$(rustc -vV | awk '/^host:/{print $2}')"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/packages/desktop-native/target}"

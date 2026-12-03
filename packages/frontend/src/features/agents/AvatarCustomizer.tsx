@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Shuffle, Upload, X } from 'lucide-react';
-import AgentAvatar from '../../components/AgentAvatar';
+import AgentAvatar from '../../app/AgentAvatar';
 import { Button, SegmentedControl, Toggle } from '../../ui/primitives';
 import {
   BOT_COLORS,

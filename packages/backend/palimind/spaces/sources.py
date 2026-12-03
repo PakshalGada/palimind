@@ -201,6 +201,9 @@ def ingest_web_source(
         logger.exception("Unexpected fetch failure for %s", row.get("url"))
         return _fail(root, source_id, f"Unexpected error: {exc}")
 
+    if page is None:
+        return _fail(root, source_id, "No page fetched")
+
     if page.not_modified:
         conn = get_connection(root)
         try:

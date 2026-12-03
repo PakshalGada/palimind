@@ -46,7 +46,7 @@ const EXTENSIONS = new Set(['.css', '.tsx', '.ts']);
  * product chrome is policed.
  */
 const CONTENT_FILES = new Set(['utils/artifactExport.ts']);
-const CONTENT_PREFIXES = ['bots/', 'components/deck/'];
+const CONTENT_PREFIXES = ['bots/', 'features/artifacts/deck/'];
 
 /** CSS named colours that carry hue. Greys, black and white are allowed. */
 const NAMED_HUE = [
@@ -180,7 +180,7 @@ for (const file of files) {
   // 7. Glass and decorative gradients outside the two sanctioned overlays.
   if (isCss) {
     const glassAllowed =
-      rel.endsWith('CommandPalette.css') || rel.endsWith('components/layout/layout.css');
+      rel.endsWith('CommandPalette.css') || rel.endsWith('app/layout/layout.css');
     // Functional edge masks (not decoration): the chat transcript fades out
     // under the transparent top bar and above the floating composer.
     const maskGradientAllowed = rel.endsWith('components/ChatArea.css');

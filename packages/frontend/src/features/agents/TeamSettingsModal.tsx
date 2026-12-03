@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Plus, Trash2, Users } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import { useConfirm } from '../../components/ConfirmDialog';
-import AgentAvatar from '../../components/AgentAvatar';
+import { useConfirm } from '../../app/ConfirmDialog';
+import AgentAvatar from '../../app/AgentAvatar';
 import { Button, Field, Modal, Select, TextArea, TextInput } from '../../ui/primitives';
 import type { AgentListItem, Team, TeamNote } from '../../types';
 

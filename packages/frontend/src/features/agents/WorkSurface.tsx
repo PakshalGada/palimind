@@ -1,5 +1,5 @@
 import { useApp } from '../../AppContext';
-import KanbanDashboard from '../../components/KanbanDashboard';
+import KanbanDashboard from './KanbanDashboard';
 import ActivityView from './work/ActivityView';
 import AutomationsView from './work/AutomationsView';
 import OverviewView from './work/OverviewView';

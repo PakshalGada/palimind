@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Clock, RefreshCw, RotateCcw } from 'lucide-react';
 import { api } from '../../../api';
 import { useApp } from '../../../AppContext';
-import AgentAvatar from '../../../components/AgentAvatar';
+import AgentAvatar from '../../../app/AgentAvatar';
 import { StatusMark } from '../../../ui/StatusMark';
-import { stepsFromTrace } from '../../../components/activity/adaptRun';
+import { stepsFromTrace } from '../../../app/activity/adaptRun';
 import type { AgentListItem, RecentRun } from '../../../types';
 import './ActivityView.css';
 

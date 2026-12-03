@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import AgentAvatar from '../../components/AgentAvatar';
-import { useConfirm } from '../../components/ConfirmDialog';
+import AgentAvatar from '../../app/AgentAvatar';
+import { useConfirm } from '../../app/ConfirmDialog';
 import type {
   AgentDefinition,
   AgentListItem,
@@ -29,10 +29,10 @@ import type {
   ToolMeta,
 } from '../../types';
 import { formatMarkdown } from '../../utils/markdown';
-import { stepsFromTrace } from '../../components/activity/adaptRun';
-import { formatToolDuration } from '../../components/activity/model';
-import { Icon } from '../../components/activity/icons';
-import { getToolDefinition } from '../../components/activity/toolRegistry';
+import { stepsFromTrace } from '../../app/activity/adaptRun';
+import { formatToolDuration } from '../../app/activity/model';
+import { Icon } from '../../app/activity/icons';
+import { getToolDefinition } from '../../app/activity/toolRegistry';
 import ToolPlayground from './ToolPlayground';
 import RoutineBuilder from './work/RoutineBuilder';
 import {
@@ -49,7 +49,7 @@ import {
   Toggle,
 } from '../../ui/primitives';
 import AvatarCustomizer from './AvatarCustomizer';
-import ModelPicker from './ModelPicker';
+import ModelPicker from '../../app/ModelPicker';
 import { fmtTime, type InspectorSection } from './types';
 import {
   AUTONOMY_OPTIONS,

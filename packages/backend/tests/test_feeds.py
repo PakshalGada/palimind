@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from palimind import spaces
 from palimind.spaces import feeds, sources
 
-
 FEED = """<?xml version="1.0"?>
 <rss version="2.0"><channel>
   <title>Example Feed</title>

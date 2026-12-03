@@ -1,0 +1,223 @@
+/* ==========================================================================
+   ChatArea.css — chat surface: layout shell, empty-state hero and the
+   inline chain-of-thought slot.
+   ========================================================================== */
+
+.chat-interface {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    min-height: 0;
+    min-width: 0;
+}
+
+/* The transcript dissolves into the transparent top bar and the floating
+   composer instead of ending on a hard edge. */
+.messages {
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0,
+        black 24px,
+        black calc(100% - 132px),
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0,
+        black 24px,
+        black calc(100% - 132px),
+        transparent 100%
+    );
+}
+
+
+.chat-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--bg-color);
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    transition: background-color var(--duration-base) var(--ease-out);
+}
+
+/* ── empty chat state ──────────────────────────────────────────────────── */
+.chat-interface.empty-chat {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    height: 100%;
+    padding: 24px;
+}
+.chat-interface.empty-chat .messages {
+    display: none;
+}
+
+/* ── empty-state hero ─────────────────────────────────────────────────── */
+.chat-hero {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: var(--measure-reading);
+    margin: 0 auto 26px;
+    padding: 8px 0 0;
+    text-align: center;
+    animation: chat-hero-in var(--dur-3) var(--ease-out) both;
+}
+@keyframes chat-hero-in {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+}
+
+.chat-hero__mark {
+    color: var(--ink-muted);
+    margin-bottom: 18px;
+}
+
+.chat-hero-title {
+    margin: 0 auto;
+    max-width: 640px;
+    font-family: var(--font-heading);
+    font-size: var(--type-2xl);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    color: var(--color-text-primary);
+}
+
+/* ── scroll to latest ──────────────────────────────────────────────────── */
+.scroll-latest {
+    position: absolute;
+    left: 50%;
+    bottom: 148px;
+    z-index: 7;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--ink-secondary);
+    box-shadow: var(--shadow-sm);
+    font-family: var(--font-sans);
+    font-size: var(--type-xs);
+    cursor: pointer;
+    transform: translateX(-50%);
+    animation: scroll-latest-in var(--dur-2) var(--ease-out) both;
+}
+.scroll-latest:hover {
+    color: var(--ink);
+    background: var(--surface-hover);
+}
+.scroll-latest.is-new {
+    border-color: var(--ink);
+    color: var(--ink);
+}
+@keyframes scroll-latest-in {
+    from { opacity: 0; transform: translate(-50%, 4px); }
+}
+.visually-hidden {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+@media (max-width: 760px) {
+    .chat-interface.empty-chat {
+        padding: 16px;
+    }
+    .chat-hero {
+        margin-bottom: 20px;
+    }
+    .chat-hero-title {
+        font-size: var(--type-xl);
+    }
+    .scroll-latest {
+        bottom: 132px;
+    }
+}
+
+/* ── responsive ────────────────────────────────────────────────────────── */
+@media (max-width: 760px) {
+    .chat-area {
+        min-height: 0;
+        flex: 1;
+    }
+}
+
+
+/* ── knowledge Ask/Do hero ───────────────────────────────────────────────── */
+
+.chat-hero--knowledge {
+    align-items: flex-start;
+    text-align: left;
+    gap: 4px;
+}
+
+.chat-hero--knowledge .chat-hero__mark {
+    margin-bottom: 8px;
+}
+
+.chat-hero__eyebrow {
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--type-2xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.chat-hero--knowledge .chat-hero-title {
+    margin: 4px 0 0;
+    font-size: var(--type-xl);
+}
+
+.chat-hero__sub {
+    margin: 6px 0 0;
+    max-width: 58ch;
+    color: var(--ink-muted);
+    font-size: var(--type-sm);
+    line-height: 1.55;
+}
+
+.chat-hero__suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 16px;
+}
+
+.chat-hero__suggestion {
+    padding: 6px 11px;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--ink-secondary);
+    font-family: var(--font-body);
+    font-size: var(--type-xs);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+
+.chat-hero__suggestion:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+}

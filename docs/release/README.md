@@ -11,15 +11,16 @@ current hardening cycle.
 
 A release candidate must pass:
 
-1. `npm run build --prefix packages/frontend`
-2. `npm test --prefix packages/frontend`
-3. `cd packages/backend && python -m pytest -m "not integration"`
-4. `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`
-5. `npm audit --omit=dev --prefix packages/frontend`
-6. Responsive QA at 390 / 768 / 1024 / 1440 px
-7. Accessibility audit across Chat, Workbench, Chat dialogs, Skill Manager,
+1. `make verify` (backend tests + ruff + mypy + frontend tests + build +
+   oxlint + monochrome guard + version check + bundle budget)
+2. `make coverage` (backend coverage ≥ 68%)
+3. `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`
+3. `npm audit --omit=dev --prefix packages/frontend`
+4. `npm run build --prefix apps/desktop` on Linux, Windows and macOS
+5. Responsive QA at 390 / 768 / 1024 / 1440 px
+6. Accessibility audit across Chat, Workbench, Chat dialogs, Skill Manager,
    Data Mode and Quick Ask
-8. Multimodal path checks for image, audio and video tools
+7. Multimodal path checks for image, audio and video tools
 
 The release workflow itself (tagging, installers, signing) is documented in
 `skills/release/SKILL.md` and `.github/workflows/release.yml`.

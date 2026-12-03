@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from palimind import spaces
-from palimind.spaces import sources, web_source
 from palimind.core import web_search as _web_search
+from palimind.spaces import sources, web_source
 
 _ORIGINAL_SAFE_URL = _web_search._is_safe_url
 

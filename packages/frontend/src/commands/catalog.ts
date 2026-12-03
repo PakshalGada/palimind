@@ -32,7 +32,8 @@ export type CommandIcon =
   | 'sync'
   | 'model'
   | 'monitor'
-  | 'package';
+  | 'package'
+  | 'research';
 
 export interface CommandDef {
   /** Stable identifier, also used as the key for shortcut overrides. */
@@ -179,6 +180,14 @@ export const COMMANDS: CommandDef[] = [
     keywords: ['export', 'bundle', 'zip', 'share'],
   },
   {
+    id: 'chat.research',
+    title: 'Saved Research',
+    category: 'Chat',
+    icon: 'research',
+    description: 'Open deep-research reports, findings and saved sources',
+    keywords: ['deep research', 'report', 'sources', 'citations', 'findings'],
+  },
+  {
     id: 'chat.toggle-mode',
     title: 'Toggle Ask / Do Mode',
     category: 'View',
@@ -290,15 +299,6 @@ export const COMMANDS: CommandDef[] = [
     keywords: ['panel', 'artifacts', 'browser', 'files', 'sources'],
     defaultShortcut: 'Mod+J',
   },
-  {
-    id: 'view.toggle-theme',
-    title: 'Toggle Light / Dark Theme',
-    category: 'View',
-    icon: 'sun',
-    keywords: ['appearance', 'dark', 'light'],
-    defaultShortcut: 'Mod+Shift+D',
-  },
-
   // ── Agents ──────────────────────────────────────────────────────────
   {
     id: 'agents.new',

@@ -323,7 +323,6 @@ html[data-motion="reduced"] *::after {
     .runs__item-head,
     .ui-card--interactive,
     .dir-item,
-    .settings-theme-card,
     .settings-nav-item
 ):focus-visible {
     outline: 2px solid var(--focus);

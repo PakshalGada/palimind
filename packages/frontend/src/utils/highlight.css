@@ -73,16 +73,3 @@
   --hljs-tag: #d4d4d4;
   --hljs-deletion: #8c8c8c;
 }
-
-.light-mode {
-  --hljs-fg: #282828;
-  --hljs-comment: #8c8c8c;
-  --hljs-keyword: #090909;
-  --hljs-type: #272727;
-  --hljs-string: #535353;
-  --hljs-number: #181818;
-  --hljs-function: #181818;
-  --hljs-attr: #404040;
-  --hljs-tag: #272727;
-  --hljs-deletion: #727272;
-}

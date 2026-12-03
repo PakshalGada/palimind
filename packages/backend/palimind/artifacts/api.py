@@ -140,6 +140,7 @@ async def save_to_knowledge(req: Request):
     path.write_text(f"# {title}\n\n{content}\n", encoding="utf-8")
 
     try:
+        result: Any
         if project_id:
             result = await asyncio.to_thread(project_kb.sync_project_kb, project_id)
         else:

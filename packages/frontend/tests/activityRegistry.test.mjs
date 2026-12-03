@@ -5,8 +5,8 @@ import {
   modeFromActivityMode,
   modeFromSubMode,
   stepsFromTrace,
-} from '../src/components/activity/adaptRun.ts';
-import { TOOL_COUNT, TOOL_REGISTRY, getToolDefinition, normalizeToolName, previewForTool } from '../src/components/activity/toolRegistry.ts';
+} from '../src/app/activity/adaptRun.ts';
+import { TOOL_COUNT, TOOL_REGISTRY, getToolDefinition, normalizeToolName, previewForTool } from '../src/app/activity/toolRegistry.ts';
 
 test('all 50 tools are registered with complete metadata', () => {
   assert.equal(TOOL_COUNT, 50);

@@ -35,7 +35,13 @@ def _limit_threads() -> None:
 def get_reader(gpu: bool = True):
     global _reader
     if _reader is None:
-        import easyocr  # lazy import — only load when OCR is actually needed
+        try:
+            import easyocr  # lazy import — only load when OCR is actually needed
+        except ImportError as exc:
+            raise OCRError(
+                "OCR support is not installed. Install it with: "
+                'pip install -e "packages/backend[ocr]"'
+            ) from exc
 
         from palimind import setup_status
 

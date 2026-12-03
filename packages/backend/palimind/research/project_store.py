@@ -68,6 +68,7 @@ def list_projects() -> list[dict]:
                 "updated_at": data.get("updated_at", 0),
                 "source_count": len(data.get("sources", [])),
                 "finding_count": len(data.get("findings", [])),
+                "report_count": len(data.get("reports", [])),
             }
         )
     out.sort(key=lambda p: p.get("updated_at", 0), reverse=True)
@@ -198,3 +199,91 @@ def add_report(project_id: str, query: str, report: str) -> dict | None:
     project["timeline"].append({"at": _now(), "type": "report", "text": "Research report saved"})
     save_project(project)
     return project
+
+
+def _title_from_query(query: str, limit: int = 80) -> str:
+    """A readable project title from the first line of a research query."""
+    clean = re.sub(r"\s+", " ", str(query or "")).strip().strip("\"'`")
+    clean = re.sub(r"^(please\s+)?(research|investigate|explain|find out about)\s+", "", clean, flags=re.I)
+    if not clean:
+        return "Untitled Research"
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit]
+    space = cut.rfind(" ")
+    return (cut[:space] if space > 40 else cut).rstrip(" ,;:.") + "…"
+
+
+def record_research_run(
+    query: str,
+    report: str,
+    *,
+    title: str = "",
+    findings: list[dict] | None = None,
+    sources: list[dict] | None = None,
+    plan: list[dict] | None = None,
+    timings: dict | None = None,
+    usage: dict | None = None,
+) -> dict:
+    """Persist one deep-research run as a project.
+
+    The run becomes a durable research workspace: the report, one finding per
+    research agent, the deduplicated source library, the plan and the run
+    timeline all live in a single project JSON file. Returns the saved project.
+    """
+    clean_query = str(query or "").strip()
+    project = create_project(str(title or "").strip() or _title_from_query(clean_query), clean_query)
+
+    if plan:
+        project["plan"] = [dict(item) for item in plan if isinstance(item, dict)]
+        project["timeline"].append(
+            {"at": _now(), "type": "plan", "text": f"{len(project['plan'])} research sub-topic(s) planned"}
+        )
+    if timings:
+        project["timings"] = {
+            str(key): round(float(value), 3)
+            for key, value in timings.items()
+            if isinstance(value, (int, float))
+        }
+    if usage:
+        project["usage"] = usage
+
+    for index, item in enumerate(findings or []):
+        if not isinstance(item, dict):
+            continue
+        content = str(item.get("output") or item.get("content") or "").strip()
+        if not content:
+            continue
+        finding = {
+            "id": uuid.uuid4().hex,
+            "title": str(item.get("title") or f"Finding {index + 1}").strip()[:160],
+            "content": content[:20000],
+            "research_question": str(item.get("research_question") or "").strip()[:1000],
+            "subtopic_id": item.get("subtopic_id", index + 1),
+            "created_at": _now(),
+        }
+        project["findings"].append(finding)
+    if project["findings"]:
+        project["timeline"].append(
+            {"at": _now(), "type": "finding", "text": f"{len(project['findings'])} finding(s) recorded"}
+        )
+
+    if sources:
+        existing = _stored_sources(project.get("sources", []))
+        merged = dedupe_sources(existing + _stored_sources(sources))
+        project["sources"] = [source.to_dict() for source in merged]
+        if project["sources"]:
+            project["timeline"].append(
+                {"at": _now(), "type": "sources", "text": f"{len(project['sources'])} source(s) collected"}
+            )
+
+    clean_report = str(report or "").strip()
+    if clean_report:
+        project["reports"].append(
+            {"id": uuid.uuid4().hex, "query": clean_query, "report": clean_report, "created_at": _now()}
+        )
+        project["timeline"].append(
+            {"at": _now(), "type": "report", "text": "Research report saved"}
+        )
+
+    return save_project(project)

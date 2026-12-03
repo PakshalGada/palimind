@@ -189,15 +189,14 @@ def extract_chunks(file_path: Path, root: Path, config: dict) -> list[RichChunk]
         return []
 
     doc_meta = _build_doc_meta(file_path, root, text)
+    child_overlap = config.get("child_chunk_overlap")
+    if child_overlap is None:
+        child_overlap = config.get("chunk_overlap", 120)
     return rich_chunk_document(
         text,
         doc_meta,
         chunk_size=int(config.get("child_chunk_size") or config.get("chunk_size", 700)),
-        chunk_overlap=int(
-            config.get("child_chunk_overlap")
-            if config.get("child_chunk_overlap") is not None
-            else config.get("chunk_overlap", 120)
-        ),
+        chunk_overlap=int(child_overlap),
     )
 
 

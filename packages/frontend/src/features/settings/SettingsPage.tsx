@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../../AppContext';
 import { api } from '../../api';
-import type { Theme } from '../../types';
 import { Button, SegmentedControl, Select, Toggle } from '../../ui/primitives';
 import { AppIcon, type AppIconName } from '../../ui/AppIcon';
 import {
@@ -22,8 +21,9 @@ import {
   templateVariables,
   type PromptTemplate,
 } from '../../utils/prompts';
-import SettingsSelect from '../../components/SettingsSelect';
-import '../../components/SettingsModal.css';
+import SettingsSelect from './SettingsSelect';
+import UpdatePanel from './UpdatePanel';
+import './SettingsModal.css';
 import './SettingsPage.css';
 
 type SectionKey =
@@ -33,7 +33,8 @@ type SectionKey =
   | 'opencode'
   | 'models'
   | 'notifications'
-  | 'desktop';
+  | 'desktop'
+  | 'updates';
 
 type NavGroup = 'Workspace' | 'Assistant' | 'System';
 
@@ -52,7 +53,7 @@ const SECTIONS: SectionDef[] = [
     key: 'appearance',
     label: 'Appearance',
     group: 'Workspace',
-    keywords: ['theme', 'dark', 'light', 'name', 'motion', 'style'],
+    keywords: ['name', 'motion', 'style'],
     icon: 'sun',
   },
   {
@@ -97,6 +98,13 @@ const SECTIONS: SectionDef[] = [
     keywords: ['desktop', 'accessibility', 'ghost cursor', 'agent', 'control'],
     icon: 'desktop',
   },
+  {
+    key: 'updates',
+    label: 'Updates',
+    group: 'System',
+    keywords: ['update', 'upgrade', 'release', 'version', 'signing'],
+    icon: 'refresh',
+  },
 ];
 
 function SectionHeader({ title, children }: { title: string; children: ReactNode }) {
@@ -138,7 +146,7 @@ interface DesktopStatusView {
 }
 
 export default function SettingsPage() {
-  const { theme, setTheme, addToast } = useApp();
+  const { addToast } = useApp();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
@@ -429,11 +437,6 @@ export default function SettingsPage() {
     }
   };
 
-  const themeOptions: { value: Theme; label: string }[] = [
-    { value: 'light', label: 'Light' },
-    { value: 'dark', label: 'Night' },
-  ];
-
   const reloadPrompts = useCallback(async () => {
     try {
       const data = await api.prompts.list();
@@ -600,30 +603,6 @@ export default function SettingsPage() {
             <SectionHeader title="Appearance">
               Applies instantly.
             </SectionHeader>
-            <div className="settings-card">
-              <div className="settings-card-title">Theme</div>
-              <div className="settings-theme-grid">
-                {themeOptions.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    className={`settings-theme-card${theme === opt.value ? ' active' : ''}`}
-                    aria-pressed={theme === opt.value}
-                    onClick={() => setTheme(opt.value)}
-                  >
-                    <span className={`settings-theme-swatch ${opt.value}`} aria-hidden="true" />
-                    <span className="settings-theme-meta">
-                      <span>{opt.label}</span>
-                      {theme === opt.value && (
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M20 6 9 17l-5-5" />
-                        </svg>
-                      )}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
             <div className="settings-card">
               <div className="settings-card-title">Motion</div>
               <p className="settings-hint">
@@ -1287,6 +1266,20 @@ export default function SettingsPage() {
               <strong>desktop_control</strong> to act. Mutating actions still ask for
               approval and can be stopped at any time.
             </p>
+          </div>
+
+          {/* ── Updates ────────────────────────────────────────────── */}
+          <div
+            className="settings-section"
+            id="settings-panel-updates"
+            role="tabpanel"
+            aria-labelledby="settings-tab-updates"
+            hidden={section !== 'updates'}
+          >
+            <SectionHeader title="Updates">
+              Signed desktop releases, delivered from GitHub.
+            </SectionHeader>
+            <UpdatePanel />
           </div>
         </div>
       </div>

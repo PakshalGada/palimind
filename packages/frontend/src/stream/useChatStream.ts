@@ -1,9 +1,10 @@
 import { startTransition, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useApp } from '../AppContext';
 import { api } from '../api';
-import { modeFromActivityMode } from '@/components/activity/adaptRun';
-import { RunRecorder } from '@/components/activity/recorder';
-import type { ActivityStore } from '@/components/activity/store';
+import { modeFromActivityMode } from '@/app/activity/adaptRun';
+import { RunRecorder } from '@/app/activity/recorder';
+import type { ActivityStore } from '@/app/activity/store';
+import { openChatTool } from '../features/chat/chatTools';
 import type { ActivityInfo } from './activity';
 import { streamReducer } from './reducer';
 import {
@@ -95,7 +96,7 @@ export interface ChatStream {
  * rendering lives in the activity surface.
  */
 export function useChatStream(activityStore: ActivityStore): ChatStream {
-  const { setIsGenerating, refreshSessions, activeSessionId, setActiveSessionId } = useApp();
+  const { setIsGenerating, refreshSessions, activeSessionId, setActiveSessionId, addToast } = useApp();
   const activeSessionRef = useRef(activeSessionId);
   useEffect(() => {
     activeSessionRef.current = activeSessionId;
@@ -370,6 +371,30 @@ export function useChatStream(activityStore: ActivityStore): ChatStream {
             );
             break;
 
+          case 'research_project':
+            if (typeof event.project_id === 'string' && event.project_id) {
+              const projectId = event.project_id;
+              try {
+                sessionStorage.setItem('palimind:research-open-project', projectId);
+              } catch {
+                // Session storage is optional.
+              }
+              addToast('Saved to Research', {
+                title: event.title || 'Deep research complete',
+                tone: 'success',
+                action: {
+                  label: 'Open',
+                  onClick: () => openChatTool('research'),
+                },
+              });
+              window.dispatchEvent(
+                new CustomEvent('palimind:research-project', {
+                  detail: { project_id: projectId, title: event.title },
+                }),
+              );
+            }
+            break;
+
           case 'orchestrator':
             window.dispatchEvent(
               new CustomEvent('palimind:orchestrator-event', { detail: event.data }),
@@ -567,6 +592,7 @@ export function useChatStream(activityStore: ActivityStore): ChatStream {
       refreshSessions,
       setActiveSessionId,
       setIsGenerating,
+      addToast,
     ],
   );
 

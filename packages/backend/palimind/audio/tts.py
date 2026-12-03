@@ -69,7 +69,13 @@ def get_tts():
 
         setup_status.start("tts", "Preparing voice model (first run)")
         try:
-            from kokoro_onnx import Kokoro
+            try:
+                from kokoro_onnx import Kokoro
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Speech output is not installed. Install it with: "
+                    'pip install -e "packages/backend[voice]"'
+                ) from exc
 
             # Ensure model files are available
             if not MODEL_PATH.exists() or not VOICES_PATH.exists():

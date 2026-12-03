@@ -17,9 +17,9 @@ import {
 } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import AgentAvatar from '../../components/AgentAvatar';
-import ContextMenu from '../../components/ContextMenu';
-import { useConfirm } from '../../components/ConfirmDialog';
+import AgentAvatar from '../../app/AgentAvatar';
+import ContextMenu from '../../app/ContextMenu';
+import { useConfirm } from '../../app/ConfirmDialog';
 import { StatusMark } from '../../ui/StatusMark';
 import { botStateFor } from '../../bots/config';
 import type { AgentListItem } from '../../types';

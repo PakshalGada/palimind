@@ -439,7 +439,11 @@ async def run_deep_research_pipeline(
             )
             briefing = bundle.to_prompt()
             briefing_sources = [source.to_dict() for source in bundle.sources]
-            research_tools.extend(_research_tools_for(bundle.intent, bundle.aspects))
+            research_tools.extend(
+                _research_tools_for(
+                    bundle.intent, [aspect.to_dict() for aspect in bundle.aspects]
+                )
+            )
         else:
             from palimind.core.web_search import perform_web_search
 

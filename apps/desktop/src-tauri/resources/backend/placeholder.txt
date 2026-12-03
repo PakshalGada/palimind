@@ -1,0 +1,1 @@
+Placeholder so Tauri can resolve the resources glob before the backend bundle is built.

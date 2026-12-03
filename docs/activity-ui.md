@@ -1,15 +1,15 @@
 # Activity UI contract
 
 The run surface is one normalized engine rendered per mode. Everything the UI
-draws comes from `ActivityState` (`src/components/activity/model.ts`). Nothing
+draws comes from `ActivityState` (`src/app/activity/model.ts`). Nothing
 in the UI reads raw SSE payloads.
 
 ## Live path
 
 1. `src/stream/useChatStream.ts` creates a `RunRecorder` per send.
-2. `RunRecorder` (`src/components/activity/recorder.ts`) is the only file that
+2. `RunRecorder` (`src/app/activity/recorder.ts`) is the only file that
    knows backend event names. It translates them into `ActivityEvent`s.
-3. `ActivityStore` (`src/components/activity/store.ts`) batches events per
+3. `ActivityStore` (`src/app/activity/store.ts`) batches events per
    animation frame, applies the pure reducer, and notifies per-step listeners.
 4. `RunSurface` chooses a mode renderer from `ActivityState.mode`.
 
@@ -65,11 +65,11 @@ surfaces exact rather than inferred:
 
 ## Adding a tool
 
-Add one row to `TOOL_REGISTRY` in `src/components/activity/toolRegistry.ts`:
+Add one row to `TOOL_REGISTRY` in `src/app/activity/toolRegistry.ts`:
 icon name, running label (present participle), done label (past tense), family,
 preview extractor, and `approval: true` when it mutates. Unknown tools already
 fall back to the wrench family with a humanized name. Add the icon to
-`src/components/activity/icons/index.tsx` (or `icons/brands.tsx` for a brand
+`src/app/activity/icons/index.tsx` (or `icons/brands.tsx` for a brand
 mark) and run the registry test, which asserts all 48 entries are complete.
 
 ## Adding a body family

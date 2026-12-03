@@ -133,7 +133,7 @@ class BrowserCDP:
         self.port = port
         self.host = host
         self.timeout = timeout
-        self._socket = None
+        self._socket: Any | None = None
         self._next_id = 0
         self._target: dict[str, Any] | None = None
 

@@ -81,7 +81,8 @@ async def browser_state(agent_id: str = ""):
     agent_id = str(state.get("agent_id") or agent_id or "")
     pending = browser_profiles.list_takeovers(agent_id, status="pending") if agent_id else []
     active = browser_profiles.list_takeovers(agent_id, status="active") if agent_id else []
-    state["takeover"] = (active or pending or [None])[0]
+    takeovers = active or pending
+    state["takeover"] = takeovers[0] if takeovers else None
     return state
 
 
@@ -139,6 +140,8 @@ async def accept_takeover(takeover_id: str):
     if str(existing.get("status")) not in ("pending", "active"):
         return JSONResponse({"error": "Takeover is no longer available"}, status_code=409)
     takeover = browser_profiles.accept_takeover(takeover_id)
+    if takeover is None:
+        return JSONResponse({"error": "Takeover could not be accepted"}, status_code=409)
     control = claim_control(
         agent_id=str(takeover.get("agent_id") or ""),
         takeover_id=takeover_id,

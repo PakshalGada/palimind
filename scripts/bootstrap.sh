@@ -45,9 +45,11 @@ if [ "$(uname)" = "Linux" ] && have apt-get; then
   fi
 fi
 
-# ── Python backend (editable + dev tools) ───────────────────────────────────
+# ── Python backend (editable + dev tools + all optional feature packs) ──────
+# Packaged installs only ship the lean base set; a dev checkout wants every
+# feature available. Choose [dev] alone for a fast, lean environment.
 say "Installing backend (editable)…"
-"$PY" -m pip install -e "packages/backend[dev]"
+"$PY" -m pip install -e "packages/backend[dev,all]"
 
 # ── Frontend + desktop node deps ────────────────────────────────────────────
 if have npm; then

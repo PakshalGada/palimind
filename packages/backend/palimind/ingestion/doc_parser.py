@@ -64,14 +64,27 @@ def parse_pptx(file_path: Path) -> str:
 
 
 def parse_xlsx(file_path: Path) -> str:
-    import pandas as pd
+    # openpyxl is already a base dependency for the Office pipeline. Using it
+    # directly keeps spreadsheet ingestion working without the optional
+    # pandas/duckdb data pack.
+    import csv
+    import io
+
+    from openpyxl import load_workbook
 
     text_content = []
     try:
-        df_dict = pd.read_excel(file_path, sheet_name=None, engine="openpyxl")
-        for sheet_name, df in df_dict.items():
-            text_content.append(f"Sheet: {sheet_name}")
-            text_content.append(df.to_csv(index=False))
+        workbook = load_workbook(file_path, read_only=True, data_only=True)
+        try:
+            for sheet in workbook.worksheets:
+                text_content.append(f"Sheet: {sheet.title}")
+                buffer = io.StringIO()
+                writer = csv.writer(buffer)
+                for row in sheet.iter_rows(values_only=True):
+                    writer.writerow(["" if cell is None else cell for cell in row])
+                text_content.append(buffer.getvalue())
+        finally:
+            workbook.close()
     except Exception as e:
         raise ParseError(f"Error parsing XLSX {file_path}: {e}") from e
 

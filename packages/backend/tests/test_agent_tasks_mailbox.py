@@ -11,7 +11,7 @@ from palimind.agents import mailbox, queue, sections, tasks, threads
 from palimind.agents.catalog import AgentDefinition
 from palimind.agents.providers.base import ProviderEvent
 from palimind.agents.providers.fake import FakeProvider
-from palimind.agents.providers.registry import reset_provider_registry, get_provider_registry
+from palimind.agents.providers.registry import get_provider_registry, reset_provider_registry
 from palimind.agents.registry import get_registry
 from palimind.storage import state_store
 

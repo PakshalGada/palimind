@@ -4,8 +4,8 @@ import {
   emptyActivity,
   formatRunDuration,
   formatToolDuration,
-} from '../src/components/activity/model.ts';
-import { reduceActivity, reduceEvents } from '../src/components/activity/reducer.ts';
+} from '../src/app/activity/model.ts';
+import { reduceActivity, reduceEvents } from '../src/app/activity/reducer.ts';
 
 const start = () => ({
   ...emptyActivity('run-1', 'agent', 1000),

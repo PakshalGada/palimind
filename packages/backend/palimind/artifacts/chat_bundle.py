@@ -54,9 +54,12 @@ def _source_lines(sources: list[dict[str, Any]]) -> list[str]:
 def build_chat_bundle(payload: dict[str, Any]) -> bytes:
     """Return a ZIP containing transcript.md, sources, artifacts and manifest."""
     title = str(payload.get("title") or "Conversation").strip() or "Conversation"
-    messages = payload.get("messages") if isinstance(payload.get("messages"), list) else []
-    artifacts = payload.get("artifacts") if isinstance(payload.get("artifacts"), list) else []
-    sources = payload.get("sources") if isinstance(payload.get("sources"), list) else []
+    raw_messages = payload.get("messages")
+    messages: list[Any] = raw_messages if isinstance(raw_messages, list) else []
+    raw_artifacts = payload.get("artifacts")
+    artifacts: list[Any] = raw_artifacts if isinstance(raw_artifacts, list) else []
+    raw_sources = payload.get("sources")
+    sources: list[Any] = raw_sources if isinstance(raw_sources, list) else []
     generated = datetime.now(UTC).isoformat()
     files: list[str] = []
 

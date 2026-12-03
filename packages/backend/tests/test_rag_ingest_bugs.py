@@ -275,7 +275,23 @@ def test_document_stream_does_not_block_event_loop(tmp_path: Path, monkeypatch) 
             return None
 
         def retrieve_context(self, *_a, **_k):  # noqa: ANN002, ANN003, ANN201
-            return {"content": "", "sources": [], "results": [], "errors": []}
+            # Non-empty context so the streaming answer path is exercised
+            # instead of the "nothing found" short-circuit.
+            return {
+                "content": "--- Document: doc.txt → Document Summary ---\nhello",
+                "sources": ["doc.txt"],
+                "total_results": 1,
+                "errors": [],
+                "results": [
+                    {
+                        "file_path": "doc.txt",
+                        "section_title": "Document Summary",
+                        "page_number": None,
+                        "content": "hello",
+                        "chunk_db_id": 1,
+                    }
+                ],
+            }
 
         def stream_answer(self, *_a, **_k):  # noqa: ANN002, ANN003, ANN201
             time.sleep(0.4)  # slow first token (prompt processing)

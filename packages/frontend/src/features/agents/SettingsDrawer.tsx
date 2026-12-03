@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import { useConfirm } from '../../components/ConfirmDialog';
+import { useConfirm } from '../../app/ConfirmDialog';
 import { Button, Chip, Select, TextInput, Toggle } from '../../ui/primitives';
 import { getVoice, isAutoSpeakOn, autoSpeakOverride, clearAutoSpeak, setAutoSpeak, setVoice, TTS_VOICES } from '../../utils/voicePrefs';
 import type { AgentListItem, MarketplaceSkill, SkillMeta } from '../../types';

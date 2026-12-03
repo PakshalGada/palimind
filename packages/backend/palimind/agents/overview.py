@@ -48,9 +48,8 @@ def _live_step(live: list[dict[str, Any]], key: str) -> dict[str, Any] | None:
 
 
 def overview() -> dict[str, Any]:
-    from palimind.agents.registry import get_registry
-
     from palimind.agents import questions as questions_mod
+    from palimind.agents.registry import get_registry
 
     pending = approvals.list_pending()
     open_questions = questions_mod.list_pending()

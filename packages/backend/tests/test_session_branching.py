@@ -45,7 +45,7 @@ def test_linear_session_has_chained_parents_and_full_path(root: Path) -> None:
     finally:
         conn.close()
     # Every row is chained to its predecessor.
-    for (mid, parent), (prev, _) in zip(parents[1:], parents[:-1]):
+    for (mid, parent), (prev, _) in zip(parents[1:], parents[:-1], strict=True):
         assert parent == prev
 
 
@@ -81,7 +81,7 @@ def test_fork_starts_new_branch_on_next_user_message(root: Path) -> None:
     assert len(entries) == 2
     assert any(entry["active"] for entry in entries)
     assert any(not entry["active"] for entry in entries)
-    trunk_leaf = next(entry["leaf_id"] for entry in entries if not entry["active"])
+    assert next(entry["leaf_id"] for entry in entries if not entry["active"])
 
 
 def test_switch_back_to_trunk_branch(root: Path) -> None:
@@ -287,6 +287,18 @@ def test_chat_stream_regenerate_skips_user_append_and_trims_history(
     user_id = _user_msg_ids(session)[-1]
 
     monkeypatch.setattr(api_server, "_chat_root", lambda scope: root)
+    # Do not let the developer's real ~/.palimind config choose MoE/Deep
+    # Research for this unit test; force the plain-LLM branch.
+    monkeypatch.setattr(
+        api_server,
+        "_global_chat_config",
+        lambda: {
+            "moe_sub_mode": "default",
+            "ollama_base_url": "http://localhost:11434",
+            "chat_model": "test-model",
+            "embed_model": "test-embed",
+        },
+    )
     monkeypatch.setattr(
         "palimind.opencode.router.resolve_model",
         lambda model, url, fallback_model=None: (model, url, None),

@@ -38,7 +38,7 @@ def test_channel_crud_members_and_messages(agents) -> None:
     )
     assert channel["name"] == "Research"
     assert len(channels.list_members(channel["id"])) == 2
-    first = channels.append_message(channel["id"], "hello")
+    channels.append_message(channel["id"], "hello")
     second = channels.append_message(channel["id"], "world", operation_id="op-1")
     repeated = channels.append_message(channel["id"], "ignored", operation_id="op-1")
     assert repeated["id"] == second["id"]

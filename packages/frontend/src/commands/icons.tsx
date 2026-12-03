@@ -20,6 +20,7 @@ import {
   Settings,
   Square,
   Sun,
+  Telescope,
 } from 'lucide-react';
 import type { CommandIcon } from './catalog';
 
@@ -47,6 +48,7 @@ const ICONS: Record<CommandIcon, IconComponent> = {
   model: Cpu,
   monitor: Monitor,
   package: Package,
+  research: Telescope,
 };
 
 export function CommandIconView({

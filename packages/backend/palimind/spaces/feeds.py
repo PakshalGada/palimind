@@ -14,13 +14,13 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 from palimind.spaces import web_source
+from palimind.spaces.store import find_by_root
 from palimind.storage.db import (
     find_source,
     get_connection,
     get_source,
     upsert_source,
 )
-from palimind.spaces.store import find_by_root
 
 logger = logging.getLogger(__name__)
 

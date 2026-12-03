@@ -33,10 +33,7 @@ export const GLASSES = ['none', 'round', 'square', 'shades'];
 const STATE_WORDS = { default: 'idle', working: 'working', sleeping: 'sleeping', thinking: 'thinking', waiting: 'waiting' };
 
 function pageTheme() {
-  if (typeof document === 'undefined') return 'light';
-  const t = document.documentElement.dataset.theme;
-  if (t === 'dark' || t === 'light') return t;
-  return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return 'dark';
 }
 
 /** Resolve options into what the renderer needs. */

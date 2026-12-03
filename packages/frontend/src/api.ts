@@ -1,7 +1,21 @@
-import type { AgentActivitySnapshot, AgentChatMessage, AgentDefinition, AgentListItem, AgentPlan, AgentQuestion, Approval, BackgroundTask, ChatAttachment, DirItem, DocumentDiagnostics, DocumentFile, DocumentFileDetail, DocumentIndexRun, DocumentSearchResult, DocumentSettings, DocumentStats, EffortLevel, Goal, GoalNotification, GraphData, HardwareData, KnowledgeSource, KnowledgeSpace, LibraryArtifact, MarketplaceSkill, MemoryEntry, ModelItem, Overview, PlanTemplate, Project, ProjectArtifact, ProjectKbStatus, ProjectScope, QueueItem, RecentRun, Recommendation, RegistryArtifactVersion, Routine, RunRecord, SetupTask, SkillCommand, SkillMeta, SourceCollection, Team, TeamMessage, TeamNote, TeamRun, ToolMeta, TreeNode, VerificationReport, WorkspaceFile } from './types';
+import type { AgentActivitySnapshot, AgentChatMessage, AgentDefinition, AgentListItem, AgentPlan, AgentQuestion, Approval, BackgroundTask, ChatAttachment, DirItem, DocumentDiagnostics, DocumentFile, DocumentFileDetail, DocumentIndexRun, DocumentSearchResult, DocumentSettings, DocumentStats, EffortLevel, Goal, GoalNotification, GraphData, HardwareData, KnowledgeSource, KnowledgeSpace, LibraryArtifact, MarketplaceSkill, MemoryEntry, ModelItem, Overview, PlanTemplate, Project, ProjectArtifact, ProjectKbStatus, ProjectScope, QueueItem, RecentRun, Recommendation, RegistryArtifactVersion, ResearchProject, ResearchProjectSummary, ResearchSubTopic, Routine, RunRecord, SetupTask, SkillCommand, SkillMeta, SourceCollection, Team, TeamMessage, TeamNote, TeamRun, ToolMeta, TreeNode, VerificationReport, WorkspaceFile } from './types';
 import type { DeckPlan } from './utils/deckPlan';
 
 const BASE = '/api';
+// A hung local request must never leave the UI spinning forever. Indexing and
+// export endpoints can legitimately take a while, so the ceiling is generous.
+const REQUEST_TIMEOUT_MS = 120_000;
+
+function timeoutSignal(): AbortSignal | undefined {
+  if (typeof AbortSignal === 'undefined') return undefined;
+  if (typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  }
+  if (typeof AbortController === 'undefined') return undefined;
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  return controller.signal;
+}
 
 function reportConnection(ok: boolean, message?: string) {
   if (typeof window === 'undefined') return;
@@ -37,7 +51,11 @@ async function parse<T>(res: Response, label: string): Promise<T> {
 }
 
 async function get<T>(path: string, headers?: Record<string, string>): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { headers, credentials: 'include' });
+  const res = await fetch(`${BASE}${path}`, {
+    headers,
+    credentials: 'include',
+    signal: timeoutSignal(),
+  });
   return parse<T>(res, `GET ${path}`);
 }
 
@@ -50,6 +68,7 @@ async function post<T>(path: string, body?: unknown, headers?: Record<string, st
       ...headers,
     },
     body: body ? JSON.stringify(body) : undefined,
+    signal: timeoutSignal(),
   });
   return parse<T>(res, `POST ${path}`);
 }
@@ -60,13 +79,28 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: timeoutSignal(),
   });
   return parse<T>(res, `PATCH ${path}`);
 }
 
 async function del<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { method: 'DELETE', credentials: 'include' });
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    signal: timeoutSignal(),
+  });
   return parse<T>(res, `DELETE ${path}`);
+}
+
+async function put<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return parse<T>(res, `PUT ${path}`);
 }
 
 export const api = {
@@ -899,6 +933,10 @@ export const api = {
   },
   models: {
     list: () => get<{ models?: ModelItem[]; current_model?: string; status?: string }>('/models'),
+    capabilities: (model: string) =>
+      get<{ model?: { context_window?: number; supports_vision?: boolean } & Record<string, unknown> }>(
+        `/models/capabilities?model=${encodeURIComponent(model)}`,
+      ),
     pullUrl: (model: string) => `${BASE}/models/pull?model=${encodeURIComponent(model)}`,
   },
   setup: {
@@ -1565,13 +1603,34 @@ export const api = {
     },
   },
   research: {
-    approve: (planId: string, plan?: import('./types').ResearchSubTopic[]) =>
+    approve: (planId: string, plan?: ResearchSubTopic[]) =>
       post<{ status?: string; error?: string }>('/research/approve', {
         plan_id: planId,
         plan,
       }),
     cancel: (planId: string) =>
       post<{ status?: string; error?: string }>('/research/cancel', { plan_id: planId }),
+    projects: () => get<{ projects?: ResearchProjectSummary[] }>('/research/projects'),
+    project: (projectId: string) =>
+      get<ResearchProject & { error?: string }>(
+        `/research/projects/${encodeURIComponent(projectId)}`,
+      ),
+    create: (title: string, query = '') =>
+      post<ResearchProject>(`/research/projects`, { title, query }),
+    update: (projectId: string, changes: { title?: string; query?: string; notes?: string }) =>
+      put<ResearchProject & { error?: string }>(
+        `/research/projects/${encodeURIComponent(projectId)}`,
+        changes,
+      ),
+    remove: (projectId: string) =>
+      del<{ status?: string; error?: string }>(
+        `/research/projects/${encodeURIComponent(projectId)}`,
+      ),
+    addReport: (projectId: string, query: string, report: string) =>
+      post<ResearchProject & { error?: string }>(
+        `/research/projects/${encodeURIComponent(projectId)}/reports`,
+        { query, report },
+      ),
   },
   artifacts: {
     list: (q = '', projectId = '', includeContent = false) => {

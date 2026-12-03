@@ -92,7 +92,6 @@ async function artifactToHtml(artifact: ExportableArtifact, dark: boolean): Prom
       const svg = await renderMermaid(
         `export-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         artifact.content,
-        dark ? 'dark' : 'light',
       );
       return pageShell(artifact.title, svg, dark);
     } catch {
@@ -264,7 +263,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 }
 
 async function textToPng(artifact: ExportableArtifact): Promise<Blob> {
-  const dark = !document.documentElement.classList.contains('light-mode');
+  const dark = true;
   const width = 1200;
   const padding = 70;
   const lineHeight = 27;
@@ -356,7 +355,7 @@ function standaloneSvg(svg: string): string {
 }
 
 async function svgToPng(svg: string): Promise<Blob> {
-  const dark = !document.documentElement.classList.contains('light-mode');
+  const dark = true;
   const source = standaloneSvg(svg);
   const image = new Image();
   image.decoding = 'async';
@@ -406,7 +405,7 @@ export async function exportArtifactAs(
   artifact: ExportableArtifact,
   format: ExportFormat,
 ): Promise<{ blob: Blob; filename: string }> {
-  const dark = !document.documentElement.classList.contains('light-mode');
+  const dark = true;
   switch (format) {
     case 'md': {
       const blob = new Blob([artifactToMarkdown(artifact)], {

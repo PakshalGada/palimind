@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MessageCircle, Play, Square, ArrowUpRight } from 'lucide-react';
 import { api } from '../../../api';
 import { useApp } from '../../../AppContext';
-import AgentAvatar from '../../../components/AgentAvatar';
+import AgentAvatar from '../../../app/AgentAvatar';
 import { StatusMark } from '../../../ui/StatusMark';
 import { Button, Chip } from '../../../ui/primitives';
 import type { AgentListItem, AgentQuestion, OverviewTarget, RecentRun, Team } from '../../../types';

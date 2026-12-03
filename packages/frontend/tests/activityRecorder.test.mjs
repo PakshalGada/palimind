@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyActivity } from '../src/components/activity/model.ts';
-import { reduceActivity } from '../src/components/activity/reducer.ts';
-import { RunRecorder } from '../src/components/activity/recorder.ts';
-import { BufferRegistry } from '../src/components/activity/buffers.ts';
+import { emptyActivity } from '../src/app/activity/model.ts';
+import { reduceActivity } from '../src/app/activity/reducer.ts';
+import { RunRecorder } from '../src/app/activity/recorder.ts';
+import { BufferRegistry } from '../src/app/activity/buffers.ts';
 
 /** Synchronous stand-in for ActivityStore (no animation frames). */
 function fakeStore() {

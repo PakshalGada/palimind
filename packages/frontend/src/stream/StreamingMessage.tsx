@@ -1,5 +1,5 @@
-import CollapsibleMessage from '../components/CollapsibleMessage';
-import { SourcesPanel } from '@/components/sources/SourcesPanel';
+import CollapsibleMessage from '../app/chat/CollapsibleMessage';
+import { SourcesPanel } from '@/app/sources/SourcesPanel';
 import type { AskMeta, AskTimings, StreamState, VideoTarget } from './types';
 
 /**

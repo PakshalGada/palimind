@@ -12,8 +12,8 @@ import {
   Search,
   Settings,
 } from 'lucide-react';
-import ChatArea from '../../components/ChatArea';
-import SurfaceHeader from '../../components/layout/SurfaceHeader';
+import ChatArea from '../../app/chat/ChatArea';
+import SurfaceHeader from '../../app/layout/SurfaceHeader';
 import { useApp } from '../../AppContext';
 import { api } from '../../api';
 import { EmptyState, Popover, SkeletonList } from '../../ui/primitives';

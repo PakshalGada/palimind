@@ -220,8 +220,8 @@ def _fit_size(
     *,
     width: float,
     height: float,
-    base: int = 20,
-    minimum: int = 10,
+    base: float = 20,
+    minimum: float = 10,
     line_spacing: float = 1.16,
 ) -> int:
     """Largest font size at which *text* is likely to fit its box."""
@@ -229,7 +229,7 @@ def _fit_size(
         line_h = (size * line_spacing) / 72
         if _line_count(text, width, size) * line_h <= height:
             return size
-    return minimum
+    return int(minimum)
 
 
 def _fit_bullets(
@@ -237,8 +237,8 @@ def _fit_bullets(
     *,
     width: float,
     height: float,
-    base: int = 18,
-    minimum: int = 11,
+    base: float = 18,
+    minimum: float = 11,
 ) -> int:
     combined = "\n".join(f"• {bullet}" for bullet in bullets)
     return _fit_size(
@@ -414,7 +414,7 @@ def _normalise_slide_list(slides: Any) -> list[tuple[str, list[str], str]]:
                 categories = chart.get("categories") or []
                 values = chart.get("values") or []
                 parts = [f"[chart: {kind}] {title}" + (f" ({unit})" if unit else "")]
-                for category, value in zip(categories, values):
+                for category, value in zip(categories, values, strict=False):
                     parts.append(f"{category}: {value}")
                 bullets = [*bullets, " | ".join(parts)]
             out.append(
@@ -667,7 +667,7 @@ def _add_text(
     w: float,
     h: float,
     *,
-    size: int = 14,
+    size: float = 14,
     bold: bool = False,
     italic: bool = False,
     color: str = INK,

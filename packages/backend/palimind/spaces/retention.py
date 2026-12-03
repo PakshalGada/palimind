@@ -11,8 +11,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from palimind.storage.db import SOURCE_COLUMNS, get_connection
 from palimind.spaces import sources as sources_mod
+from palimind.storage.db import SOURCE_COLUMNS, get_connection
 
 
 def prune_space(root: Path, days: int, *, dry_run: bool = False) -> dict:

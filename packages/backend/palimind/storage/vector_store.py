@@ -525,8 +525,9 @@ class VectorStore:
         # silently wiping all semantic search after enough deletions.
         keep = set(keep_ids)
         ntotal = int(self._index.ntotal)
-        ext_ids = faiss.vector_to_array(self._index.id_map) if ntotal else np.array([])
-        all_vecs = self._index.index.reconstruct_n(0, ntotal) if ntotal else None
+        index_map: Any = self._index
+        ext_ids = faiss.vector_to_array(index_map.id_map) if ntotal else np.array([])
+        all_vecs = index_map.index.reconstruct_n(0, ntotal) if ntotal else None
         latest: dict[int, int] = {}
         for pos, ext in enumerate(ext_ids):
             cid = int(ext)

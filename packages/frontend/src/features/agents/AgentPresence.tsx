@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import AgentAvatar from '../../components/AgentAvatar';
-import type { ActivityStore } from '../../components/activity/store';
+import AgentAvatar from '../../app/AgentAvatar';
+import type { ActivityStore } from '../../app/activity/store';
 import { botStateForRun } from '../../bots/config';
 import type { AgentListItem } from '../../types';
 

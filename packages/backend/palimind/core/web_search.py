@@ -326,7 +326,11 @@ def _fetch_page_fallback(url: str) -> str:
             tag.decompose()
         # Prefer the main content region when the page marks one; this drops
         # menus, cookie banners and related-link blocks from the extract.
-        main = soup.find("article") or soup.find("main") or soup.find(attrs={"role": "main"})
+        main = (
+            soup.find("article")
+            or soup.find("main")
+            or soup.find(lambda tag: tag.get("role") == "main")
+        )
         text = (main or soup).get_text(separator="\n")
         return text
     except Exception as e:

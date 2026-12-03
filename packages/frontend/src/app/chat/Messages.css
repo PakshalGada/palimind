@@ -1,0 +1,604 @@
+/* ==========================================================================
+   Messages.css — extracted from App.css (Phase 0 split).
+   ========================================================================== */
+
+/* ── messages, message, avatar ── */
+.messages {
+    flex: 1;
+    padding: 24px 32px 150px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    scroll-behavior: auto;
+    min-height: 0;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+}
+
+/* The scrollbar lives at the far right and only inks itself when the pointer
+   reaches the edge, so long transcripts stay visually quiet. */
+.messages.is-scrollbar-visible {
+    scrollbar-color: var(--color-scrollbar) transparent;
+}
+.messages::-webkit-scrollbar {
+    width: 5px;
+}
+.messages::-webkit-scrollbar-track {
+    background: transparent;
+}
+.messages::-webkit-scrollbar-thumb {
+    background: transparent;
+    border: none;
+    border-radius: 999px;
+}
+.messages.is-scrollbar-visible::-webkit-scrollbar-thumb {
+    background: var(--color-scrollbar);
+}
+.messages.is-scrollbar-visible::-webkit-scrollbar-thumb:hover {
+    background: var(--color-scrollbar-hover);
+}
+.message {
+    display: flex;
+    gap: 16px;
+    width: 100%;
+    max-width: var(--measure-reading);
+    align-self: center;
+    animation: messageIn var(--dur-3) var(--ease-out) both;
+    min-width: 0;
+}
+@keyframes messageIn {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* History renders exactly as it settled: no replay animation, and offscreen
+   messages skip layout and paint work. */
+.message.history-message {
+    animation: none;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 120px;
+}
+
+/* Jumped to from global search: a short glow around the target bubble. */
+@keyframes message-flash-pulse {
+    0% { box-shadow: 0 0 0 0 var(--ink); }
+    70% { box-shadow: 0 0 0 14px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+}
+.message.message-flash {
+    border-radius: var(--radius-lg);
+    animation: message-flash-pulse 1.2s ease-out 2;
+}
+@media (prefers-reduced-motion: reduce) {
+    .message.message-flash { animation: none; }
+}
+.message.user-message {
+    justify-content: flex-end;
+    margin-top: 6px;
+}
+.avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 550;
+    font-size: var(--type-base);
+    flex-shrink: 0;
+}
+
+/* Branch switcher under a fork point. */
+.branch-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding: 2px 8px;
+    border: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--ink-secondary);
+    font-size: var(--type-xs);
+}
+.branch-switcher__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+}
+.branch-switcher__btn:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--ink); }
+.branch-switcher__btn:disabled { opacity: 0.4; cursor: default; }
+.branch-switcher__label { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+.branch-switcher__hint { color: var(--ink-muted); }
+
+/* ── message-content, code-box ── */
+.message-content {
+    background: transparent;
+    padding: 2px 0 8px;
+    border-radius: 0;
+    border: none;
+    line-height: 1.65;
+    font-size: var(--type-md);
+    color: var(--text-main);
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.user-message .message-content {
+    /* The user turn is the one inverted block in the transcript. */
+    background: var(--inverse-bg);
+    color: var(--inverse-ink);
+    border: 1px solid var(--inverse-bg);
+    padding: 10px 14px;
+    border-radius: var(--radius-bubble);
+    width: auto;
+    max-width: min(620px, 78%);
+    font-size: var(--type-md);
+    line-height: 1.6;
+    box-shadow: none;
+}
+.user-message .message-content a {
+    color: var(--inverse-ink);
+    text-decoration-color: currentColor;
+}
+.user-message .message-content code {
+    background: color-mix(in srgb, var(--inverse-ink) 12%, transparent);
+    color: var(--inverse-ink);
+}
+/* A slash command in a sent message reads as an intentional action chip,
+   matching the composer's chip instead of looking like stray punctuation. */
+.chat-command-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    margin-right: 6px;
+    border: 1px solid color-mix(in srgb, var(--inverse-ink) 28%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--inverse-ink) 14%, transparent);
+    color: var(--inverse-ink);
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    vertical-align: 1px;
+}
+.message-content code {
+    font-family: var(--font-mono);
+    background: var(--color-code-bg);
+    border: none;
+    padding: 1.5px 6px;
+    border-radius: var(--radius-xs);
+    font-size: 0.86em;
+    color: var(--text-main);
+}
+.message-content pre {
+    background: var(--color-code-bg);
+    padding: 14px 16px;
+    border-radius: var(--radius-lg);
+    overflow-x: auto;
+    margin: 14px 0;
+    border: none;
+}
+.message-content p {
+    margin-bottom: 10px;
+}
+.message-content p:last-child {
+    margin-bottom: 0;
+}
+.message-content a {
+    color: var(--text-main);
+    text-underline-offset: 3px;
+    text-decoration-color: var(--color-brand-border);
+    transition: text-decoration-color var(--transition-fast);
+}
+.message-content a:hover {
+    text-decoration-color: var(--color-brand);
+}
+.message-content blockquote {
+    margin: 14px 0;
+    padding: 2px 0 2px 12px;
+    border-left: 1px solid var(--line-strong);
+    color: var(--text-secondary);
+}
+.message-content table {
+    width: 100%;
+    border-collapse: collapse;
+    display: block;
+    overflow-x: auto;
+    margin: 14px 0;
+    font-size: var(--type-base);
+}
+.message-content th,
+.message-content td {
+    border: 1px solid var(--line);
+    padding: 8px 10px;
+}
+.message-content th {
+    background: var(--color-code-header);
+    font-weight: var(--font-weight-medium);
+    text-align: left;
+}
+.message-content tr:nth-child(even) td {
+    background: color-mix(in srgb, var(--color-surface) 55%, transparent);
+}
+.message-content h1,
+.message-content h2,
+.message-content h3 {
+    margin: 20px 0 9px 0;
+    color: var(--text-main);
+    font-weight: var(--font-weight-bold);
+    letter-spacing: -0.02em;
+}
+.message-content h1 {
+    font-size: var(--type-xl);
+}
+.message-content h2 {
+    font-size: var(--type-lg);
+}
+.message-content h3 {
+    font-size: var(--type-md);
+}
+.message-content > :first-child {
+    margin-top: 0;
+}
+/* Streaming caret — sits at the end of the paragraph currently being written. */
+.message-content.is-streaming > p:last-child::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 1.05em;
+    margin-left: 3px;
+    vertical-align: -0.15em;
+    border-radius: 4px;
+    background: var(--color-text-primary);
+    opacity: 0.7;
+    animation: stream-caret 1.05s steps(2, start) infinite;
+}
+@keyframes stream-caret {
+    0%,
+    100% {
+        opacity: 0.7;
+    }
+    50% {
+        opacity: 0.15;
+    }
+}
+.message-content ul,
+.message-content ol {
+    margin-left: 20px;
+    margin-bottom: 12px;
+}
+.message-content li {
+    margin-bottom: 5px;
+}
+.message-content li::marker {
+    color: var(--color-text-muted);
+}
+.code-box {
+    background: var(--color-code-bg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    margin: 16px 0;
+    overflow: hidden;
+    box-shadow: none;
+    text-align: left;
+}
+.code-box-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--color-code-header);
+    padding: 7px 10px 7px 12px;
+    border-bottom: 1px solid var(--line);
+}
+.code-box-lang {
+    font-family: var(--font-mono);
+    font-size: var(--type-2xs);
+    color: var(--text-muted);
+    text-transform: uppercase;
+    font-weight: var(--font-weight-medium);
+    letter-spacing: 0.08em;
+}
+.code-box-copy {
+    background: var(--surface-raised);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    padding: 5px 10px;
+    border-radius: var(--radius-xs);
+    font-size: var(--type-xs);
+    cursor: pointer;
+    transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+    min-height: 26px;
+}
+.code-box-copy:hover {
+    background: var(--bg-active);
+    color: var(--text-main);
+}
+.code-box-copy.copied {
+    background: var(--primary-color);
+    color: var(--primary-text);
+}
+
+.artifact-block {
+    --artifact-accent: var(--text-secondary);
+    box-shadow: none;
+}
+.artifact-block--html { --artifact-accent: #a2a2a2; }
+.artifact-block--svg,
+.artifact-block--mermaid { --artifact-accent: #8c8c8c; }
+.artifact-block--react,
+.artifact-block--code,
+.artifact-block--code-file,
+.artifact-block--multi-file { --artifact-accent: #c5c5c5; }
+.artifact-block--document,
+.artifact-block--markdown,
+.artifact-block--slide-outline { --artifact-accent: #d4d4d4; }
+.artifact-block--table { --artifact-accent: #b5b5b5; }
+.artifact-block-head { gap: 12px; }
+.artifact-block .code-box-lang { color: var(--artifact-accent); }
+.artifact-block-meta {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: var(--type-xs);
+    white-space: nowrap;
+}
+.artifact-block-live {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border-radius: var(--radius-full);
+    background: color-mix(in srgb, var(--artifact-accent) 14%, transparent);
+    color: var(--artifact-accent);
+    font-size: var(--type-2xs);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+.artifact-block-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-main);
+    font-family: var(--font-sans);
+    text-align: left;
+    cursor: pointer;
+}
+.artifact-block-toggle:hover { color: var(--text-main); }
+.artifact-block-chevron {
+    flex: 0 0 auto;
+    width: 0;
+    height: 0;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 5px solid currentColor;
+    transform: rotate(90deg);
+    transition: transform 0.16s ease;
+}
+.artifact-block.is-collapsed .artifact-block-chevron { transform: rotate(0deg); }
+.artifact-block-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--type-sm);
+    color: var(--text-secondary);
+}
+.artifact-block-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+.artifact-block-open {
+    min-height: 28px;
+    padding: 5px 10px;
+    border: 1px solid var(--primary-color);
+    border-radius: var(--radius-sm);
+    background: var(--primary-color);
+    color: var(--primary-text);
+    font-family: var(--font-sans);
+    font-size: var(--type-sm);
+    font-weight: 550;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease;
+}
+.artifact-block-open:hover {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+}
+.artifact-block-body {
+    display: grid;
+    grid-template-rows: 1fr;
+    min-width: 0;
+    overflow: hidden;
+    transition: grid-template-rows 0.18s ease;
+}
+.artifact-block-body > pre { min-height: 0; }
+.artifact-block.is-collapsed .artifact-block-body { grid-template-rows: 0fr; }
+.code-box pre {
+    overflow-x: auto;
+    margin: 0 !important;
+    padding: 16px !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+}
+.message-content pre code {
+    font-family: var(--font-mono);
+    font-size: var(--type-base);
+    line-height: 1.5;
+    color: var(--text-main);
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    display: block;
+}
+
+/* ── message-wrapper ── */
+.message-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    gap: 2px;
+}
+.user-message .message-wrapper {
+    align-items: flex-end;
+}
+
+/* ── quoted reply above a user turn ── */
+.message-reply-quote {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-width: min(620px, 78%);
+    margin: 0 0 4px;
+    padding: 5px 9px;
+    border-left: 2px solid var(--line-strong);
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+    background: var(--surface-2);
+    color: var(--ink-muted);
+    font-size: var(--type-xs);
+    text-align: left;
+}
+.message-reply-quote__author {
+    color: var(--ink-secondary);
+    font-weight: 600;
+}
+.message-reply-quote__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ── files attached to a user turn ── */
+.message-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin: 2px 0 4px;
+    max-width: 100%;
+}
+.message-attachment {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 260px;
+    min-width: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--ink-secondary);
+    font-family: var(--font-sans);
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background-color var(--dur-2) var(--ease-out),
+        border-color var(--dur-2) var(--ease-out);
+}
+.message-attachment:hover {
+    background: var(--surface-hover);
+    border-color: var(--line-strong, var(--line));
+    color: var(--ink);
+}
+.message-attachment__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border-radius: var(--radius-xs);
+    background: var(--surface-active);
+    color: var(--ink-muted);
+}
+.message-attachment__text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+.message-attachment__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--type-xs);
+    font-weight: 600;
+}
+.message-attachment__meta {
+    font-size: var(--type-2xs);
+    color: var(--ink-muted);
+}
+
+/* ── responsive ── */
+
+/* 1100px messages padding */
+@media (max-width: 1100px) {
+    .messages {
+        padding-left: 22px;
+        padding-right: 22px;
+    }
+}
+
+/* 760px messages/message/avatar */
+@media (max-width: 760px) {
+    .messages {
+        gap: 14px;
+        padding: 12px 14px;
+    }
+    .message {
+        gap: 10px;
+    }
+    .avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: var(--radius-sm);
+        font-size: var(--type-sm);
+    }
+    .user-message .message-content {
+        max-width: 88%;
+    }
+}
+
+/* 460px avatar + message-content */
+@media (max-width: 460px) {
+    .message.system-message .avatar {
+        display: none;
+    }
+    .message-content {
+        font-size: 0.92rem;
+    }
+    .user-message .message-content {
+        max-width: 94%;
+    }
+}
+
+@media (max-width: 700px) {
+    .artifact-block-meta { display: none; }
+    .artifact-block-open { padding-inline: 8px; }
+}

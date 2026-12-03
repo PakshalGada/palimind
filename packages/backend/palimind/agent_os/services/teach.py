@@ -60,7 +60,8 @@ def _permissions(tool: str, action: str) -> tuple[tuple[str, ...], bool]:
 
 
 def _value_for(step: dict[str, Any]) -> str:
-    args = step.get("args") if isinstance(step.get("args"), dict) else {}
+    raw_args = step.get("args")
+    args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
     for key in ("value", "text", "query", "url", "key"):
         if args.get(key) not in (None, ""):
             return str(args[key])
@@ -76,7 +77,8 @@ def build_draft(session: dict[str, Any]) -> dict[str, Any]:
             continue
         if str(action.get("action") or "").lower() in _SKIP_ACTIONS:
             continue
-        args = action.get("args") if isinstance(action.get("args"), dict) else {}
+        raw_args = action.get("args")
+        args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
         tool = str(args.get("tool") or action.get("action") or "desk")
         value = _value_for(action)
         sensitive = (

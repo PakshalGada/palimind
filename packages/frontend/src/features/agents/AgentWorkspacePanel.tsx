@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { FileText, Folder, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import { useConfirm } from '../../components/ConfirmDialog';
+import { useConfirm } from '../../app/ConfirmDialog';
 import { Button, EmptyState, Spinner } from '../../ui/primitives';
 import type { WorkspaceFile } from '../../types';
 import './AgentWorkspacePanel.css';

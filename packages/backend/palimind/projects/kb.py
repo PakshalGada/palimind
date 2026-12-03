@@ -60,7 +60,7 @@ def sync_project_kb(project_id: str) -> dict[str, Any]:
         store.record_kb_sync(project_id, status="error", error=str(exc))
         raise
 
-    stats = {
+    stats: dict[str, Any] = {
         "indexed_files": result.indexed_files,
         "deleted_files": result.deleted_files,
         "unchanged_files": result.unchanged_files,

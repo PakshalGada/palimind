@@ -35,7 +35,13 @@ def get_model():
     try:
         # Imported lazily so the package (and the API server) can be imported
         # without the optional speech dependency installed.
-        from faster_whisper import WhisperModel
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise RuntimeError(
+                "Voice transcription is not installed. Install it with: "
+                'pip install -e "packages/backend[voice]"'
+            ) from exc
 
         # CPU int8 keeps dictation responsive on low-end machines. The model is
         # cached under the user's home directory after the first download.

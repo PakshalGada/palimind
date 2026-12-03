@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ActivityStore } from '@/components/activity/store';
+import type { ActivityStore } from '@/app/activity/store';
 import type { ChatStream } from './useChatStream';
 import type { ActivityInfo } from './activity';
 import type { StreamState, VideoTarget } from './types';

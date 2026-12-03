@@ -15,6 +15,7 @@ from palimind.research.project_store import (
     delete_project,
     list_projects,
     load_project,
+    record_research_run,
     save_project,
     update_project,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "delete_project",
     "list_projects",
     "load_project",
+    "record_research_run",
     "save_project",
     "update_project",
     "dedupe_sources",

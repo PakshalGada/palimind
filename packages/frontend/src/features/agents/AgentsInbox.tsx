@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, Globe2, Inbox as InboxIcon, MessageCircle, ShieldAlert, X } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import AgentAvatar from '../../components/AgentAvatar';
+import AgentAvatar from '../../app/AgentAvatar';
 import { Button, Chip, EmptyState } from '../../ui/primitives';
 import type { AgentListItem, AgentQuestion, Approval, BrowserTakeover } from '../../types';
 import './AgentsInbox.css';

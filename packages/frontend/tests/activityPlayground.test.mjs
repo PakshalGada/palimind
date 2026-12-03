@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SCENARIOS } from '../src/components/activity/playground/scripts.ts';
-import { reduceActivity } from '../src/components/activity/reducer.ts';
-import { emptyActivity, isTerminal } from '../src/components/activity/model.ts';
-import { captionText } from '../src/components/activity/caption.ts';
+import { SCENARIOS } from '../src/app/activity/playground/scripts.ts';
+import { reduceActivity } from '../src/app/activity/reducer.ts';
+import { emptyActivity, isTerminal } from '../src/app/activity/model.ts';
+import { captionText } from '../src/app/activity/caption.ts';
 
 /**
  * Replay every scripted scenario through the real reducer, the same way the

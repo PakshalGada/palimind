@@ -1,6 +1,6 @@
-import SurfaceHeader from '../../components/layout/SurfaceHeader';
-import ArtifactLibrary from '../../components/ArtifactLibrary';
-import { queueArtifactOpen } from '../../components/artifact/pendingOpen';
+import SurfaceHeader from '../../app/layout/SurfaceHeader';
+import ArtifactLibrary from './ArtifactLibrary';
+import { queueArtifactOpen } from './artifact/pendingOpen';
 import { useApp } from '../../AppContext';
 import '../view.css';
 

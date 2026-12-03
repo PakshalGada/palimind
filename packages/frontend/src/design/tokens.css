@@ -4,10 +4,9 @@
    Every colour, type ramp, spacing step, radius, shadow and motion value in
    the app derives from this file. Components should never hard-code a colour.
 
-   Dark is the default theme. Adding `light-mode` (or `data-theme="light"`)
-   to <html> switches the palette; ThemeProvider does this automatically and
-   persists the choice. Legacy variable names are kept as aliases so older
-   component styles keep working while they migrate to the semantic tokens.
+   Palimind ships a single dark palette. Legacy variable names are kept as
+   aliases so older component styles keep working while they migrate to the
+   semantic tokens.
    ========================================================================== */
 
 /* ── font faces ─────────────────────────────────────────────────────────── */
@@ -205,11 +204,9 @@
     --z-toast: 11000;
 }
 
-/* ── monochrome ramp (dark, default) ─────────────────────────────────────── */
-/* --mono-0 is the paper end of the scale, --mono-16 the ink end, in every
-   theme. The ramp is mirrored for light mode so a single semantic layer can
-   stay theme-agnostic; only the surface ladder and the paper/ink anchors are
-   overridden per theme. */
+/* ── monochrome ramp (dark) ──────────────────────────────────────────────── */
+/* --mono-0 is the paper end of the scale, --mono-16 the ink end. Palimind has
+   one palette; the semantic layer is declared once on top of this ramp. */
 :root,
 .dark-mode {
     color-scheme: dark;
@@ -339,79 +336,6 @@
     --wa-bubble-user-text: var(--inverse-ink);
 }
 
-/* ── light palette ──────────────────────────────────────────────────────── */
-/* Paper mode is a first-class theme, not an inverted afterthought: surfaces
-   step *up* to white and the ink anchors are re-declared rather than flipped
-   mechanically. */
-.light-mode,
-[data-theme="light"] {
-    color-scheme: light;
-
-    --mono-0: #ffffff;
-    --mono-1: #fafafa;
-    --mono-2: #f6f6f6;
-    --mono-3: #f1f1f1;
-    --mono-4: #ececec;
-    --mono-5: #e6e6e6;
-    --mono-6: #dedede;
-    --mono-7: #d3d3d3;
-    --mono-8: #c6c6c6;
-    --mono-9: #a5a5a5;
-    --mono-10: #858585;
-    --mono-11: #6b6b6b;
-    --mono-12: #4f4f4f;
-    --mono-13: #363636;
-    --mono-14: #232323;
-    --mono-15: #111111;
-    --mono-16: #000000;
-
-    --bg: #f4f4f4;
-    --bg-sunken: #ededed;
-    --surface: #fafafa;
-    --surface-2: #ffffff;
-    --surface-3: #ffffff;
-    --surface-hover: #ececec;
-    --surface-active: #e2e2e2;
-
-    --line: #d7d7d7;
-    --line-subtle: #e4e4e4;
-    --line-strong: #bdbdbd;
-
-    --ink: #0b0b0b;
-    --ink-secondary: #454545;
-    --ink-muted: #6f6f6f;
-    --ink-faint: #8e8e8e;
-
-    --inverse-bg: #0b0b0b;
-    --inverse-ink: #ffffff;
-
-    --signal: #000000;
-    --quiet: #6f6f6f;
-    --alert: #000000;
-
-    --wash: rgba(9, 9, 9, 0.055);
-    --wash-strong: rgba(9, 9, 9, 0.1);
-    --scrim: rgba(0, 0, 0, 0.38);
-    --selection-bg: rgba(11, 11, 11, 0.14);
-    --selection-ink: #0b0b0b;
-    --focus: #000000;
-
-    --color-input-bg: var(--mono-2);
-    --color-input-bg-hover: var(--mono-3);
-    --color-msg-user-bg: var(--mono-4);
-    --color-msg-user-text: var(--ink);
-
-    --shadow-xs: 0 1px 2px rgba(12, 12, 12, 0.06);
-    --shadow-sm: 0 2px 8px rgba(12, 12, 12, 0.08);
-    --shadow-md: 0 10px 28px rgba(12, 12, 12, 0.10);
-    --shadow-card: var(--shadow-xs);
-    --shadow-soft: var(--shadow-sm);
-    --shadow-menu: var(--shadow-sm);
-    --shadow-lg: 0 24px 64px rgba(12, 12, 12, 0.14);
-    --shadow-xl: 0 32px 80px rgba(12, 12, 12, 0.18);
-    --shadow-overlay: var(--shadow-lg);
-}
-
 /* ── legacy variable aliases ─────────────────────────────────────────────── */
 /* Kept so existing component styles keep working while they migrate. New code
    must use the --color-* / --type-* / --space-* names above. */
@@ -455,7 +379,4 @@
 }
 html {
     color-scheme: dark;
-}
-html.light-mode {
-    color-scheme: light;
 }

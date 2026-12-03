@@ -4,16 +4,16 @@ import {
   emptyActivity,
   formatRunDuration,
   formatToolDuration,
-} from '../src/components/activity/model.ts';
-import { captionFor, captionText } from '../src/components/activity/caption.ts';
-import { reduceActivity } from '../src/components/activity/reducer.ts';
+} from '../src/app/activity/model.ts';
+import { captionFor, captionText } from '../src/app/activity/caption.ts';
+import { reduceActivity } from '../src/app/activity/reducer.ts';
 import {
   grantDecisionForKey,
   isDestructiveCommand,
   maskSecrets,
   plainAction,
   writesOutsideWorkspace,
-} from '../src/components/activity/grant.ts';
+} from '../src/app/activity/grant.ts';
 
 const base = () => ({
   ...emptyActivity('run-1', 'agent', 1000),

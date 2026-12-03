@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from palimind.agents import routines, tasks
-from palimind.agents import task_bridge, schedule_migration
+from palimind.agents import routines, schedule_migration, task_bridge, tasks
 from palimind.agents.catalog import AgentDefinition
 from palimind.agents.registry import get_registry
 from palimind.storage import state_store
@@ -84,8 +83,8 @@ def test_unlinked_lane_is_backfilled_into_a_board_task(isolated) -> None:
 def test_board_task_run_creates_a_linked_lane(isolated, monkeypatch) -> None:
     from fastapi.testclient import TestClient
 
-    import palimind.api_server as server
     import palimind.agents.tasks_api as tasks_api
+    import palimind.api_server as server
 
     agent = _agent(isolated, "board-bot")
     monkeypatch.setattr(

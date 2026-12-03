@@ -8,6 +8,7 @@ UI can show provenance rather than a verdict.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -152,15 +153,25 @@ def contradiction_candidates(root: Path, *, limit: int = 10) -> list[dict[str, A
         conn.close()
 
     by_entity: dict[str, list[dict]] = {}
+
+    def _fallback_normalize_entity_name(value: str) -> str:
+        return str(value).casefold()
+
+    _normalize_entity_name: Callable[[str], str]
     try:
-        from palimind.document.graph import normalize_entity_name
+        from palimind.document.graph import (
+            normalize_entity_name as _imported_normalize_entity_name,
+        )
     except Exception:  # noqa: BLE001
-        normalize_entity_name = lambda value: str(value).casefold()  # type: ignore[assignment]
+        _normalize_entity_name = _fallback_normalize_entity_name
+    else:
+        _normalize_entity_name = _imported_normalize_entity_name
+
     for entity, content, path, title, url, section in rows:
         name = str(entity or "").strip()
         if not name:
             continue
-        by_entity.setdefault(normalize_entity_name(name), []).append(
+        by_entity.setdefault(_normalize_entity_name(name), []).append(
             {
                 "entity": name,
                 "content": str(content or ""),

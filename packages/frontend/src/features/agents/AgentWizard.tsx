@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { api } from '../../api';
-import AgentAvatar from '../../components/AgentAvatar';
-import CronEditor from '../../components/CronEditor';
+import AgentAvatar from '../../app/AgentAvatar';
+import CronEditor from './CronEditor';
 import type { AgentDefinition, AgentListItem } from '../../types';
 import { Button, Field, Modal, SegmentedControl, TextArea, TextInput, Toggle } from '../../ui/primitives';
 import AvatarCustomizer from './AvatarCustomizer';
-import ModelPicker from './ModelPicker';
+import ModelPicker from '../../app/ModelPicker';
 import { EMPTY_DEF } from './types';
 import { AGENT_TEMPLATES, PERSONALITY_PRESETS, composeSystemPrompt, uniqueHandle } from './options';
 

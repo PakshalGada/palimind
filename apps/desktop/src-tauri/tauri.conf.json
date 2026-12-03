@@ -5,7 +5,7 @@
   "identifier": "com.palimind.app",
   "build": {
     "devUrl": "http://127.0.0.1:8000/ui",
-    "beforeBuildCommand": "cd ../../packages/frontend && npm run build && cd ../.. && ./scripts/build-desktop-native.sh",
+    "beforeBuildCommand": "node ../../scripts/prepare-desktop.mjs",
     "frontendDist": "http://127.0.0.1:8000/ui"
   },
   "app": {
@@ -42,8 +42,17 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "externalBin": [
-      "binaries/palimind-desktop"
-    ]
+    "resources": [
+      "resources/backend/**/*"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/PakshalGada/palimind/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFOERDNzlCRUVDNzc4NDUKUldSRmVNZnVtOGVOTGpKbkY0bGZSa080cjBuUXczT29FWERxMi9tL21STFkreUZaZHNTR2RPY1oK"
+    }
   }
 }

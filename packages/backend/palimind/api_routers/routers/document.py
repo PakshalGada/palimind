@@ -279,7 +279,6 @@ async def sync_document(req: Request, scope: str = "field"):
 
 @router.get("/runs")
 async def list_document_runs(scope: str = "field", limit: int = 50):
-    from palimind import knowledge
     from palimind.rag import incremental
 
     scope = _scope(scope)

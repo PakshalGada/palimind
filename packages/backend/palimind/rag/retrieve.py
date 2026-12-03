@@ -46,7 +46,7 @@ _query_emb_cache_max = 512
 _semantic_result_cache: dict[str, dict] = {}
 
 
-def clear_search_cache(root: "Path | None" = None) -> None:
+def clear_search_cache(root: Path | None = None) -> None:
     """Drop cached query rewrites/results after the index changes.
 
     ``root`` is accepted for symmetry with callers that invalidate a single

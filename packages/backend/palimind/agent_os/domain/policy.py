@@ -218,7 +218,8 @@ def _rule_matches(rule: dict[str, Any], action: PolicyAction, resource: str, too
     tool_pattern = str(rule.get("tool_pattern") or "")
     if tool_pattern and not fnmatch.fnmatch(tool_name, tool_pattern):
         return False
-    conditions = rule.get("conditions") if isinstance(rule.get("conditions"), dict) else {}
+    raw_conditions = rule.get("conditions")
+    conditions: dict[str, Any] = raw_conditions if isinstance(raw_conditions, dict) else {}
     amount = conditions.get("max_amount")
     if amount is not None:
         try:

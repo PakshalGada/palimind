@@ -3,8 +3,7 @@
 
    Tailwind v4 utilities are imported without Preflight so Palimind's own
    reset and component styles stay in charge. The shadcn tokens below are
-   aliases onto the Palimind palette, which means the elements follow the
-   existing dark/light theme automatically.
+   aliases onto the Palimind dark palette.
    ========================================================================== */
 
 @import "tailwindcss/theme.css";

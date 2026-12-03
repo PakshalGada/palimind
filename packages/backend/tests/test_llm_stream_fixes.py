@@ -274,9 +274,12 @@ def test_moe_stream_disconnect_cancels_pipeline(monkeypatch) -> None:
     assert state["cancelled"]
 
 
-def test_deep_research_stream_emits_reviewable_plan(monkeypatch) -> None:
+def test_deep_research_stream_emits_reviewable_plan(monkeypatch, tmp_path) -> None:
     import palimind.llm.deep_research as dr_pkg
+    import palimind.research.project_store as project_store
     from palimind.research.plan_registry import resolve_plan
+
+    monkeypatch.setattr(project_store, "projects_dir", lambda: tmp_path / "research")
 
     plan = [
         {
@@ -317,6 +320,10 @@ def test_deep_research_stream_emits_reviewable_plan(monkeypatch) -> None:
     events = _sse_events(asyncio.run(main()))
     tokens = "".join(e.get("text", "") for e in events if e["type"] == "token")
     assert "final report" in tokens
+
+    saved = [e for e in events if e["type"] == "research_project"]
+    assert saved and saved[0]["project_id"]
+    assert (tmp_path / "research" / f"{saved[0]['project_id']}.json").exists()
 
 
 # ── MoE orchestrator robustness ───────────────────────────────────────────

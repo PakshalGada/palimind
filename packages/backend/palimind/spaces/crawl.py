@@ -11,8 +11,8 @@ import logging
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
-from palimind.spaces import web_source
 from palimind.spaces import sources as sources_mod
+from palimind.spaces import web_source
 
 logger = logging.getLogger(__name__)
 

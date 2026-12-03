@@ -1,19 +1,19 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { useApp } from './AppContext';
 import { api } from './api';
-import Sidebar from './components/Sidebar';
-import ChatArea from './components/ChatArea';
-import CompareModal from './components/CompareModal';
-import DirectoryPicker from './components/DirectoryPicker';
-import ToastContainer from './components/ToastContainer';
-import SetupProgress from './components/SetupProgress';
-import ShortcutsModal from './components/ShortcutsModal';
-import CommandPalette from './components/CommandPalette';
-import QuickAsk from './components/QuickAsk';
-import AppLayout from './components/layout/AppLayout';
-import ConnectionBanner from './components/layout/ConnectionBanner';
-import ResponsiveSidebar from './components/layout/ResponsiveSidebar';
-import SidePanel from './components/layout/SidePanel';
+import Sidebar from './app/Sidebar';
+import ChatArea from './app/chat/ChatArea';
+import CompareModal from './features/chat/CompareModal';
+import DirectoryPicker from './app/DirectoryPicker';
+import ToastContainer from './app/ToastContainer';
+import SetupProgress from './app/SetupProgress';
+import ShortcutsModal from './app/ShortcutsModal';
+import CommandPalette from './app/CommandPalette';
+import QuickAsk from './features/chat/QuickAsk';
+import AppLayout from './app/layout/AppLayout';
+import ConnectionBanner from './app/layout/ConnectionBanner';
+import ResponsiveSidebar from './app/layout/ResponsiveSidebar';
+import SidePanel from './app/layout/SidePanel';
 import { useCommandHandlers } from './commands/useCommand';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useMotion } from './design/useMotion';
@@ -24,12 +24,12 @@ import { ChatStreamProvider } from './stream/ChatStream';
 import { AGENTS_V2_ENABLED } from './features/agents/v2/flag';
 
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
-const KnowledgeGraph = lazy(() => import('./components/KnowledgeGraph'));
-const AgentGraph = lazy(() => import('./components/AgentGraph'));
-const SkillManager = lazy(() => import('./components/SkillManager'));
-const PlanReview = lazy(() => import('./components/PlanReview'));
-const ResearchPlanModal = lazy(() => import('./components/ResearchPlanModal'));
-const TaskMonitor = lazy(() => import('./components/TaskMonitor'));
+const KnowledgeGraph = lazy(() => import('./features/knowledge/KnowledgeGraph'));
+const AgentGraph = lazy(() => import('./features/agents/AgentGraph'));
+const SkillManager = lazy(() => import('./features/agents/SkillManager'));
+const PlanReview = lazy(() => import('./features/agents/PlanReview'));
+const ResearchPlanModal = lazy(() => import('./features/agents/ResearchPlanModal'));
+const TaskMonitor = lazy(() => import('./features/agents/TaskMonitor'));
 const AgentManager = lazy(() => import('./features/agents/AgentManager'));
 const AgentsWorkspace = lazy(() => import('./features/agents/AgentsWorkspace'));
 const AgentsShellV2 = lazy(() => import('./features/agents/v2/AgentsShellV2'));
@@ -46,7 +46,7 @@ export default function App() {
     setCurrentModel, setLlmSubMode, setOrchestratorModel, setWorkerModel,
     setIsIndexing, setIndexingStatus, setIsSpeaking,
     isRecording, isTranscribing, isSpeaking,
-    setActiveView, setAgentsView, setAgentsWorkTab, setChatMode, theme, setTheme,
+    setActiveView, setAgentsView, setAgentsWorkTab, setChatMode,
     chatMode,
     setCommandPaletteOpen, setShortcutsModalOpen,
     toggleSidebar, setArtifactPanelOpen,
@@ -60,14 +60,11 @@ export default function App() {
 
   // Deep links: #chat, #agents, #knowledge, #projects, #artifacts.
   // The view is reflected in the hash so a reload keeps context. Older
-  // #research links are migrated to Projects and #home to Chat.
+  // #home links are migrated to Chat.
   useEffect(() => {
     const fromHash = () => {
       let value = window.location.hash.replace(/^#\/?/, '');
-      if (value === 'research') {
-        value = 'projects';
-        window.history.replaceState(null, '', '#projects');
-      } else if (value === 'home') {
+      if (value === 'home') {
         value = 'chat';
         window.history.replaceState(null, '', '#chat');
       }
@@ -140,7 +137,6 @@ export default function App() {
       window.dispatchEvent(new CustomEvent('palimind:open-settings'));
     },
     'view.toggle-sidebar': toggleSidebar,
-    'view.toggle-theme': () => setTheme(theme === 'dark' ? 'light' : 'dark'),
     'view.toggle-artifacts': () => {
       setArtifactPanelOpen(!artifactPanelOpen);
     },

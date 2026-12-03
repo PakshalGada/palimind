@@ -113,6 +113,7 @@ export type StreamEvent =
         search_queries?: string[];
       }[];
     }
+  | { type: 'research_project'; project_id?: string; title?: string }
   | {
       type: 'search_plan';
       intent?: string;

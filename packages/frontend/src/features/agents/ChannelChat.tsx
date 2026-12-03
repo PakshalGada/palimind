@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Hash } from 'lucide-react';
 import { api } from '../../api';
 import { useApp } from '../../AppContext';
-import AgentAvatar from '../../components/AgentAvatar';
-import CollapsibleMessage from '../../components/CollapsibleMessage';
-import MessageContent from '../../components/MessageContent';
+import AgentAvatar from '../../app/AgentAvatar';
+import CollapsibleMessage from '../../app/chat/CollapsibleMessage';
+import MessageContent from '../../app/chat/MessageContent';
 import ConversationHeader from './ConversationHeader';
-import InputArea from '../../components/InputArea';
+import InputArea from '../../app/chat/InputArea';
 import type { AgentListItem, Channel, ChannelMessage } from '../../types';
 import './ChannelChat.css';
 

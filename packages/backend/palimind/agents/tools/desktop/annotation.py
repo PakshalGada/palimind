@@ -10,7 +10,7 @@ Two rules from the plan drive this module:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -25,10 +25,10 @@ def _font() -> ImageFont.ImageFont:
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     ):
         try:
-            return ImageFont.truetype(path, 11)
+            return cast(ImageFont.ImageFont, ImageFont.truetype(path, 11))
         except OSError:
             continue
-    return ImageFont.load_default()
+    return cast(ImageFont.ImageFont, ImageFont.load_default())
 
 
 def _int_box(bounds: list[Any]) -> tuple[int, int, int, int]:

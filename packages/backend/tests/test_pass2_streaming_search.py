@@ -45,7 +45,23 @@ def _run_document_stream(monkeypatch, make_tokens) -> tuple[list[dict], int]:
             return None
 
         def retrieve_context(self, q, **kw):
-            return {"sources": [], "total_results": 0, "errors": [], "results": []}
+            # Non-empty context so the streaming answer path is exercised
+            # instead of the "nothing found" short-circuit.
+            return {
+                "content": "--- Document: doc.txt → Document Summary ---\nhello",
+                "sources": ["doc.txt"],
+                "total_results": 1,
+                "errors": [],
+                "results": [
+                    {
+                        "file_path": "doc.txt",
+                        "section_title": "Document Summary",
+                        "page_number": None,
+                        "content": "hello",
+                        "chunk_db_id": 1,
+                    }
+                ],
+            }
 
         def stream_answer(self, q, context, on_reasoning=None, **kw):
             return make_tokens(on_reasoning)
