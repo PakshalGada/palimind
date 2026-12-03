@@ -16,6 +16,8 @@ _SUBMODULES = {
     "control_room",
     "read_models",
     "reviews",
+    "run_manager",
+    "work",
 }
 
 

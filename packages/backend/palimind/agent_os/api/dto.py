@@ -107,10 +107,61 @@ class LegacyImportIn(BaseModel):
 class ReviewDecisionIn(BaseModel):
     scope: str = "once"
     decision: str = ""
+    preference: str = ""
 
 
 class ReviewAnswerIn(BaseModel):
     answer: str
+
+
+class GoalCreateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    title: str
+    intent: str = ""
+    success_criteria: str = ""
+    cadence: str = "none"
+    schedule: str = ""
+    autonomy: str = "ask"
+    budget: dict[str, Any] = Field(default_factory=dict)
+
+
+class GoalUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    title: str | None = None
+    intent: str | None = None
+    success_criteria: str | None = None
+    cadence: str | None = None
+    schedule: str | None = None
+    autonomy: str | None = None
+    budget: dict[str, Any] | None = None
+    next_review_at: str | None = None
+
+
+class TaskCreateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    title: str
+    brief: str = ""
+    goal_id: str = ""
+    origin: str = "user"
+    priority: int = 0
+    due_at: str | None = None
+    status: str = "backlog"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class TaskUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    title: str | None = None
+    brief: str | None = None
+    goal_id: str | None = None
+    priority: int | None = None
+    due_at: str | None = None
+    status: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+class ReassignIn(BaseModel):
+    agent_id: str
 
 
 def dump(model: BaseModel) -> dict[str, Any]:

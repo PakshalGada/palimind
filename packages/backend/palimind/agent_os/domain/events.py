@@ -150,7 +150,7 @@ def publish_sync(
         loop.create_task(publish(event_type, data, persist=persist))
         return envelope(event_type, data)
     if persist:
-        from palimind.events import store
+        from palimind.events.hub import hub
 
-        return store.append(STREAM, envelope(event_type, data))
+        return hub.publish_threadsafe(STREAM, envelope(event_type, data), persist=True)
     return envelope(event_type, data)

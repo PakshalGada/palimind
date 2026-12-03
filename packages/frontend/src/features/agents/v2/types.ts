@@ -155,12 +155,88 @@ export interface LiveStepV2 {
 }
 
 export interface AgentsRouteV2 {
-  view: 'index' | 'agent';
+  view: 'index' | 'agent' | 'work';
   agentId: string | null;
   tab: AgentTabV2;
 }
 
-export type AgentTabV2 = 'home' | 'chat';
+export type AgentTabV2 = 'home' | 'chat' | 'work';
+
+export interface GoalV2 {
+  id: string;
+  agent_id: string;
+  title: string;
+  intent: string;
+  success_criteria: string;
+  status: 'active' | 'paused' | 'completed' | 'failed';
+  cadence: string;
+  schedule: string;
+  trigger_id: string;
+  autonomy: string;
+  budget: Record<string, unknown>;
+  progress: number;
+  next_review_at: string | null;
+  created_at: string;
+  closed_at: string | null;
+  agent: { id: string; name: string; display_name: string };
+  counts: { total?: number; completed?: number; review?: number; [key: string]: number | undefined };
+}
+
+export interface TaskV2 {
+  id: string;
+  agent_id: string;
+  goal_id: string;
+  group_id: string;
+  thread_id: string;
+  title: string;
+  brief: string;
+  status:
+    | 'backlog'
+    | 'queued'
+    | 'running'
+    | 'waiting'
+    | 'review'
+    | 'completed'
+    | 'failed'
+    | 'cancelled';
+  priority: number;
+  origin: 'user' | 'trigger' | 'agent' | 'channel' | 'routine';
+  parent_task_id: string;
+  due_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  agent: { id: string; name: string; display_name: string };
+  goal: null | { id: string; title: string; status: string; progress: number };
+  latest_run: RunV2 | null;
+  latest_run_id: string;
+  latest_run_status: string;
+  pending_review: ReviewV2 | null;
+  runs: RunV2[];
+  open: boolean;
+  due_epoch: number | null;
+}
+
+export interface WorkResponseV2 {
+  tasks: TaskV2[];
+  next_cursor: string;
+}
+
+export interface GoalsResponseV2 {
+  goals: GoalV2[];
+  next_cursor: string;
+}
+
+export type ComposerModeV2 = 'message' | 'task' | 'goal';
+
+export interface AgentsRouteV2 {
+  view: 'index' | 'agent' | 'work';
+  agentId: string | null;
+  tab: AgentTabV2;
+}
 
 export type ReviewKindV2 = 'approval' | 'outcome' | 'question' | 'takeover';
 export type ReviewStatusV2 = 'pending' | 'approved' | 'changes' | 'blocked';

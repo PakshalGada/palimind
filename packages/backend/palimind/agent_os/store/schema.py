@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _ready: set[str] = set()
 
@@ -121,6 +121,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_runs_thread
     ON agent_os_runs(thread_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_os_runs_status
     ON agent_os_runs(status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_agent_os_runs_task
+    ON agent_os_runs(task_id, created_at);
 
 CREATE TABLE IF NOT EXISTS agent_os_reviews (
     id         TEXT PRIMARY KEY,
@@ -261,6 +263,12 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_memory_agent
 """
 
 
+_V2 = """
+CREATE INDEX IF NOT EXISTS idx_agent_os_runs_task
+    ON agent_os_runs(task_id, created_at);
+"""
+
+
 def _connect() -> sqlite3.Connection:
     from palimind.storage import state_store
 
@@ -290,9 +298,13 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         current = _current_version(conn)
         if current < 1:
             conn.executescript(_V1)
-            conn.execute("DELETE FROM agent_os_schema_version")
-            conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (1,))
-            conn.commit()
+            current = 1
+        if current < 2:
+            conn.executescript(_V2)
+            current = 2
+        conn.execute("DELETE FROM agent_os_schema_version")
+        conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
+        conn.commit()
         _ready.add(path)
     except Exception:
         if own:

@@ -213,6 +213,7 @@ def list_runs(
     agent_id: str = "",
     *,
     thread_id: str = "",
+    task_id: str = "",
     status: str = "",
     limit: int = 50,
 ) -> list[Run]:
@@ -226,9 +227,13 @@ def list_runs(
         if thread_id:
             clauses.append("thread_id = ?")
             params.append(str(thread_id))
+        if task_id:
+            clauses.append("task_id = ?")
+            params.append(str(task_id))
         if status:
-            clauses.append("status = ?")
-            params.append(str(status))
+            statuses = [item.strip() for item in str(status).split(",") if item.strip()]
+            clauses.append("status IN (" + ",".join("?" for _ in statuses) + ")")
+            params.extend(statuses)
         sql = "SELECT * FROM agent_os_runs"
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)

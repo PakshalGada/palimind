@@ -22,6 +22,7 @@ import { ApprovalCard } from '../src/features/desktop/ComputerUsePanel';
 import MessageActions from '../src/components/MessageActions';
 import AgentIndexV2 from '../src/features/agents/v2/AgentIndexV2';
 import ReviewCard from '../src/features/agents/v2/components/ReviewCard';
+import WorkSurfaceV2 from '../src/features/agents/v2/work/WorkSurfaceV2';
 
 const now = 1_000_000;
 
@@ -540,6 +541,47 @@ check('agents v2 question card', questionHtml, [
   'papers',
   'notes',
   'Answer',
+]);
+
+const outcomeReview = {
+  ...approvalReview,
+  id: 'rev_3',
+  kind: 'outcome' as const,
+  title: 'Review: Weekly brief',
+  summary: 'A concise summary of the week.',
+  evidence: {
+    task_title: 'Weekly brief',
+    artifacts: [{ id: 'a1', title: 'brief.md' }],
+    summary: 'A concise summary of the week.',
+  },
+};
+const outcomeHtml = renderToStaticMarkup(
+  React.createElement(ReviewCard, {
+    review: outcomeReview,
+    onApprove: noop,
+    onBlock: noop,
+    onAnswer: noop,
+    onChanges: noop,
+  }),
+);
+check('agents v2 outcome card', outcomeHtml, [
+  'Review: Weekly brief',
+  'A concise summary of the week.',
+  'Approve',
+  'Request changes',
+  'Always do this',
+  '1 artifact(s)',
+]);
+
+const workHtml = renderToStaticMarkup(React.createElement(WorkSurfaceV2));
+check('agents v2 work surface', workHtml, [
+  'Goals, tasks and runs',
+  'No work yet',
+  'Board',
+  'List',
+  'Calendar',
+  'Timeline',
+  'New work',
 ]);
 
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures})`);

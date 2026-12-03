@@ -24,6 +24,7 @@ from palimind.agent_os.services import chat as chat_service
 from palimind.agent_os.services import control_room as control_room_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.services import work as work_service
 from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import schema as schema_store
@@ -69,6 +70,204 @@ def inbox() -> dict[str, Any]:
     return control_room_service.inbox()
 
 
+# ── work graph ───────────────────────────────────────────────────────────
+
+
+@router.get("/work")
+def all_work(
+    agent_id: str = "",
+    goal_id: str = "",
+    status: str = "",
+    origin: str = "",
+    limit: int = 100,
+    cursor: str = "",
+) -> dict[str, Any]:
+    return work_service.list_tasks(
+        agent_id=agent_id,
+        goal_id=goal_id,
+        status=status,
+        origin=origin,
+        limit=limit,
+        cursor=cursor,
+    )
+
+
+@router.get("/agents/{agent_id}/goals")
+def list_agent_goals(
+    agent_id: str,
+    status: str = "",
+    limit: int = 100,
+    cursor: str = "",
+) -> dict[str, Any]:
+    return work_service.list_goals(agent_id=agent_id, status=status, limit=limit, cursor=cursor)
+
+
+@router.post("/agents/{agent_id}/goals", status_code=201)
+def create_agent_goal(agent_id: str, payload: dto.GoalCreateIn) -> dict[str, Any]:
+    try:
+        goal = work_service.create_goal(agent_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"goal": goal}
+
+
+@router.get("/goals")
+def list_all_goals(
+    agent_id: str = "",
+    status: str = "",
+    limit: int = 100,
+    cursor: str = "",
+) -> dict[str, Any]:
+    return work_service.list_goals(agent_id=agent_id, status=status, limit=limit, cursor=cursor)
+
+
+@router.get("/goals/{goal_id}")
+def get_goal(goal_id: str) -> dict[str, Any]:
+    try:
+        return {"goal": work_service.get_goal(goal_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/goals/{goal_id}")
+def update_goal(goal_id: str, payload: dto.GoalUpdateIn) -> dict[str, Any]:
+    try:
+        goal = work_service.update_goal(goal_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"goal": goal}
+
+
+@router.post("/goals/{goal_id}/pause")
+def pause_goal(goal_id: str) -> dict[str, Any]:
+    try:
+        return {"goal": work_service.pause_goal(goal_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/goals/{goal_id}/resume")
+def resume_goal(goal_id: str) -> dict[str, Any]:
+    try:
+        return {"goal": work_service.resume_goal(goal_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/goals/{goal_id}/complete")
+def complete_goal(goal_id: str) -> dict[str, Any]:
+    try:
+        return {"goal": work_service.complete_goal(goal_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/goals/{goal_id}")
+def delete_goal(goal_id: str) -> dict[str, Any]:
+    try:
+        return work_service.delete_goal(goal_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/agents/{agent_id}/tasks")
+def list_agent_tasks(
+    agent_id: str,
+    status: str = "",
+    goal_id: str = "",
+    origin: str = "",
+    limit: int = 100,
+    cursor: str = "",
+) -> dict[str, Any]:
+    return work_service.list_tasks(
+        agent_id=agent_id,
+        goal_id=goal_id,
+        status=status,
+        origin=origin,
+        limit=limit,
+        cursor=cursor,
+    )
+
+
+@router.post("/agents/{agent_id}/tasks", status_code=201)
+def create_agent_task(agent_id: str, payload: dto.TaskCreateIn) -> dict[str, Any]:
+    try:
+        task = work_service.create_task(agent_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"task": task}
+
+
+@router.get("/tasks/{task_id}")
+def get_task(task_id: str) -> dict[str, Any]:
+    try:
+        return {"task": work_service.get_task(task_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/tasks/{task_id}")
+def update_task(task_id: str, payload: dto.TaskUpdateIn) -> dict[str, Any]:
+    try:
+        task = work_service.update_task(task_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"task": task}
+
+
+@router.post("/tasks/{task_id}/run", status_code=202)
+async def run_task(task_id: str, wait: bool = False) -> dict[str, Any]:
+    try:
+        if wait:
+            return await work_service.run_task_and_wait(task_id)
+        return work_service.run_task(task_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/tasks/{task_id}/stop")
+def stop_task(task_id: str) -> dict[str, Any]:
+    try:
+        return {"task": work_service.stop_task(task_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/tasks/{task_id}/close")
+def close_task(task_id: str) -> dict[str, Any]:
+    try:
+        return {"task": work_service.close_task(task_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/tasks/{task_id}/reopen")
+def reopen_task(task_id: str) -> dict[str, Any]:
+    try:
+        return {"task": work_service.reopen_task(task_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/tasks/{task_id}/reassign")
+def reassign_task(task_id: str, payload: dto.ReassignIn) -> dict[str, Any]:
+    try:
+        return {"task": work_service.reassign_task(task_id, payload.agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
 @router.get("/reviews")
 def list_reviews(
     status: str = "",
@@ -96,7 +295,10 @@ def approve_review(review_id: str, payload: dto.ReviewDecisionIn | None = None) 
     request = payload or dto.ReviewDecisionIn()
     try:
         review = review_service.approve(
-            review_id, scope=request.scope, decision=request.decision
+            review_id,
+            scope=request.scope,
+            decision=request.decision,
+            preference=request.preference,
         )
     except Exception as exc:  # noqa: BLE001
         _raise(exc)

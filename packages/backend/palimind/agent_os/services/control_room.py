@@ -12,6 +12,7 @@ from palimind.agent_os.store import agents as agent_store
 from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import triggers as trigger_store
+from palimind.agent_os.store import work as work_store
 
 
 def _epoch(iso_value: str | None) -> float | None:
@@ -68,6 +69,13 @@ def control_room() -> dict[str, Any]:
         read_models.outcome_view(run)
         for run in run_store.list_runs(status="completed", limit=20)
     ]
+    seen = {item["run_id"] for item in outcomes}
+    for task in work_store.list_tasks(status="review", limit=20)[0]:
+        task_runs = run_store.list_runs(agent_id=task.agent_id, task_id=task.id, limit=1)
+        if task_runs and task_runs[0].id not in seen:
+            seen.add(task_runs[0].id)
+            outcomes.append(read_models.outcome_view(task_runs[0]))
+    outcomes.sort(key=lambda item: str(item.get("finished_at") or ""), reverse=True)
     upcoming = [_upcoming_view(trigger) for trigger in trigger_store.list_upcoming(limit=20)]
     return {
         "counts": {

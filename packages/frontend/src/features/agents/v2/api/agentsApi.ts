@@ -3,12 +3,16 @@ import type {
   AgentSummaryV2,
   AgentV2,
   ControlRoomV2,
+  GoalV2,
+  GoalsResponseV2,
   MessageV2,
   NewAgentPayloadV2,
   ReadinessV2,
   ReviewV2,
   RunV2,
+  TaskV2,
   ThreadV2,
+  WorkResponseV2,
 } from '../types';
 
 const BASE = '/api/v2';
@@ -67,14 +71,79 @@ export const agentsV2Api = {
     request<{ reviews: ReviewV2[] }>(
       `/reviews?status=${encodeURIComponent(status)}&agent_id=${encodeURIComponent(agentId)}&kind=${encodeURIComponent(kind)}`,
     ),
-  approveReview: (reviewId: string, scope = 'once') =>
-    post<{ review: ReviewV2 }>(`/reviews/${reviewId}/approve`, { scope }),
+  approveReview: (reviewId: string, scope = 'once', preference = '') =>
+    post<{ review: ReviewV2 }>(`/reviews/${reviewId}/approve`, { scope, preference }),
   blockReview: (reviewId: string, decision = '') =>
     post<{ review: ReviewV2 }>(`/reviews/${reviewId}/block`, { decision }),
   answerReview: (reviewId: string, answer: string) =>
     post<{ review: ReviewV2 }>(`/reviews/${reviewId}/answer`, { answer }),
   changesReview: (reviewId: string, decision = '') =>
     post<{ review: ReviewV2 }>(`/reviews/${reviewId}/changes`, { decision }),
+
+  // ── work graph ───────────────────────────────────────────────────────
+  work: (params: { agentId?: string; goalId?: string; status?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.agentId) search.set('agent_id', params.agentId);
+    if (params.goalId) search.set('goal_id', params.goalId);
+    if (params.status) search.set('status', params.status);
+    if (params.limit) search.set('limit', String(params.limit));
+    return request<WorkResponseV2>(`/work?${search.toString()}`);
+  },
+  listGoals: (agentId = '', status = '') =>
+    request<GoalsResponseV2>(
+      `/goals?agent_id=${encodeURIComponent(agentId)}&status=${encodeURIComponent(status)}`,
+    ),
+  createGoal: (
+    agentId: string,
+    payload: { title: string; intent?: string; success_criteria?: string; cadence?: string },
+  ) => post<{ goal: GoalV2 }>(`/agents/${agentId}/goals`, payload),
+  updateGoal: (goalId: string, changes: Record<string, unknown>) =>
+    request<{ goal: GoalV2 }>(`/goals/${goalId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    }),
+  pauseGoal: (goalId: string) => post<{ goal: GoalV2 }>(`/goals/${goalId}/pause`),
+  resumeGoal: (goalId: string) => post<{ goal: GoalV2 }>(`/goals/${goalId}/resume`),
+  completeGoal: (goalId: string) => post<{ goal: GoalV2 }>(`/goals/${goalId}/complete`),
+  deleteGoal: (goalId: string) =>
+    request<{ deleted: boolean }>(`/goals/${goalId}`, { method: 'DELETE' }),
+  listTasks: (
+    agentId: string,
+    params: { status?: string; goalId?: string; limit?: number } = {},
+  ) => {
+    const search = new URLSearchParams();
+    if (params.status) search.set('status', params.status);
+    if (params.goalId) search.set('goal_id', params.goalId);
+    if (params.limit) search.set('limit', String(params.limit));
+    return request<WorkResponseV2>(`/agents/${agentId}/tasks?${search.toString()}`);
+  },
+  createTask: (
+    agentId: string,
+    payload: {
+      title: string;
+      brief?: string;
+      goal_id?: string;
+      origin?: string;
+      priority?: number;
+      due_at?: string;
+      metadata?: Record<string, unknown>;
+    },
+  ) => post<{ task: TaskV2 }>(`/agents/${agentId}/tasks`, payload),
+  getTask: (taskId: string) => request<{ task: TaskV2 }>(`/tasks/${taskId}`),
+  updateTask: (taskId: string, changes: Record<string, unknown>) =>
+    request<{ task: TaskV2 }>(`/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    }),
+  runTask: (taskId: string, wait = false) =>
+    post<{ task: TaskV2; run_id?: string; run?: RunV2 }>(
+      `/tasks/${taskId}/run?wait=${wait ? 'true' : 'false'}`,
+    ),
+  stopTask: (taskId: string) => post<{ task: TaskV2 }>(`/tasks/${taskId}/stop`),
+  closeTask: (taskId: string) => post<{ task: TaskV2 }>(`/tasks/${taskId}/close`),
+  reopenTask: (taskId: string) => post<{ task: TaskV2 }>(`/tasks/${taskId}/reopen`),
+  reassignTask: (taskId: string, agentId: string) =>
+    post<{ task: TaskV2 }>(`/tasks/${taskId}/reassign`, { agent_id: agentId }),
   listThreads: (agentId: string) =>
     request<{ threads: ThreadV2[] }>(`/agents/${agentId}/threads`),
   createThread: (agentId: string, title = '') =>

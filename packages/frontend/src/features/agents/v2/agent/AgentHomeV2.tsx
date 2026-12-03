@@ -5,6 +5,7 @@ import { StatusMark } from '../../../../ui/StatusMark';
 import ReviewCard from '../components/ReviewCard';
 import {
   decideReview,
+  openIndex,
   setAgentTab,
   stopRun,
   useAgentsV2,
@@ -102,9 +103,10 @@ export default function AgentHomeV2({ agentId, home, loading }: {
                   compact
                   review={review}
                   busy={Boolean(state.reviewBusy[review.id])}
-                  onApprove={(scope) => void decideReview(review.id, 'approve', { scope })}
+                  onApprove={(scope, preference) => void decideReview(review.id, 'approve', { scope, preference })}
                   onBlock={() => void decideReview(review.id, 'block')}
                   onAnswer={(answer) => void decideReview(review.id, 'answer', { answer })}
+                  onChanges={(decision) => void decideReview(review.id, 'changes', { decision })}
                   onOpen={() => setAgentTab(agentId, 'chat')}
                 />
               </div>
@@ -126,13 +128,20 @@ export default function AgentHomeV2({ agentId, home, loading }: {
       </section>
 
       <div className="a2-panels">
-        <Panel title="Goals" count={home.goals.length}>
+        <Panel title="Goals" count={home.goals.length} action={
+          <button type="button" className="a2-link" onClick={() => setAgentTab(agentId, 'work')}>
+            Work
+          </button>
+        }>
           {home.goals.length === 0 ? (
             <p className="a2-section__empty">No standing goals yet. Goals and recurring work arrive next.</p>
           ) : (
             <ul className="a2-list">
               {home.goals.map((goal, index) => (
-                <li key={String(goal.id || index)}>{String(goal.title || 'Goal')}</li>
+                <li key={String(goal.id || index)} className="a2-list__item">
+                  <span>{String(goal.title || 'Goal')}</span>
+                  <span className="a2-mono">{String(goal.progress || 0)}%</span>
+                </li>
               ))}
             </ul>
           )}
@@ -147,6 +156,11 @@ export default function AgentHomeV2({ agentId, home, loading }: {
                 <li key={outcome.run_id} className="a2-list__item">
                   <span>{outcome.title}</span>
                   <span className="a2-mono">{outcome.summary}</span>
+                  {outcome.needs_review && (
+                    <button type="button" className="a2-link" onClick={openIndex}>
+                      Review
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -4,6 +4,7 @@ import { Avatar, Button, Chip, IconButton } from '../../../../ui/primitives';
 import { StatusPill } from '../components/StatusPill';
 import AgentChatV2 from './AgentChatV2';
 import AgentHomeV2 from './AgentHomeV2';
+import WorkSurfaceV2 from '../work/WorkSurfaceV2';
 import {
   decideReview,
   loadThreads,
@@ -97,6 +98,13 @@ export default function AgentViewV2() {
         >
           Chat
         </button>
+        <button
+          type="button"
+          className={`a2-tab${tab === 'work' ? ' is-active' : ''}`}
+          onClick={() => setAgentTab(agent.id, 'work')}
+        >
+          Work
+        </button>
       </nav>
 
       {!agent.readiness.ready && (
@@ -116,15 +124,20 @@ export default function AgentViewV2() {
           live={activeThreadId ? state.live[activeThreadId] : undefined}
           review={pendingReview}
           reviewBusy={pendingReview ? Boolean(state.reviewBusy[pendingReview.id]) : false}
-          onApprove={(scope) =>
-            pendingReview && void decideReview(pendingReview.id, 'approve', { scope })
+          onApprove={(scope, preference) =>
+            pendingReview && void decideReview(pendingReview.id, 'approve', { scope, preference })
           }
           onBlock={() => pendingReview && void decideReview(pendingReview.id, 'block')}
           onAnswer={(answer) =>
             pendingReview && void decideReview(pendingReview.id, 'answer', { answer })
           }
+          onChanges={(decision) =>
+            pendingReview && void decideReview(pendingReview.id, 'changes', { decision })
+          }
           onNewThread={() => void newThread(agent.id)}
         />
+      ) : tab === 'work' ? (
+        <WorkSurfaceV2 agentId={agent.id} />
       ) : (
         <AgentHomeV2
           agentId={agent.id}

@@ -203,6 +203,89 @@ def test_question_answer_route(client) -> None:
     assert review_store.get_review(review.id).decision == "papers"
 
 
+def test_work_graph_routes_run_and_review(client) -> None:
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+
+    goal = client.post(
+        f"/api/v2/agents/{agent_id}/goals",
+        json={"title": "Weekly brief", "intent": "Stay current"},
+    )
+    assert goal.status_code == 201
+    goal_id = goal.json()["goal"]["id"]
+    assert client.get(f"/api/v2/agents/{agent_id}/goals").json()["goals"][0]["id"] == goal_id
+
+    task = client.post(
+        f"/api/v2/agents/{agent_id}/tasks",
+        json={"title": "Draft brief", "brief": "Write it", "goal_id": goal_id},
+    )
+    assert task.status_code == 201
+    task_id = task.json()["task"]["id"]
+    assert client.get(f"/api/v2/tasks/{task_id}").json()["task"]["status"] == "backlog"
+    assert client.get("/api/v2/work").json()["tasks"][0]["id"] == task_id
+
+    queued = client.patch(f"/api/v2/tasks/{task_id}", json={"status": "queued"})
+    assert queued.json()["task"]["status"] == "queued"
+
+    ran = client.post(f"/api/v2/tasks/{task_id}/run?wait=true")
+    assert ran.status_code == 202
+    body = ran.json()
+    assert body["task"]["status"] == "review"
+    assert body["run"]["status"] == "completed"
+    assert body["messages"][-1]["content"] == "fake answer"
+    assert client.get(f"/api/v2/goals/{goal_id}").json()["goal"]["progress"] == 80
+
+    room = client.get("/api/v2/control-room").json()
+    review = next(item for item in room["needs_you"] if item["kind"] == "outcome")
+    assert review["evidence"]["task_id"] == task_id
+
+    approved = client.post(
+        f"/api/v2/reviews/{review['id']}/approve",
+        json={"scope": "once", "preference": "Always use APA citations."},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["review"]["status"] == "approved"
+    assert client.get(f"/api/v2/goals/{goal_id}").json()["goal"]["progress"] == 100
+
+    home = client.get(f"/api/v2/agents/{agent_id}/home").json()
+    assert home["goals"][0]["id"] == goal_id
+    assert home["memory"][0]["content"] == "Always use APA citations."
+    assert home["outcomes"][0]["run_id"] == body["run"]["id"]
+
+
+def test_task_changes_creates_a_revision_task(client) -> None:
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+    task = client.post(
+        f"/api/v2/agents/{agent_id}/tasks", json={"title": "Draft", "brief": "Write"}
+    ).json()["task"]
+    ran = client.post(f"/api/v2/tasks/{task['id']}/run?wait=true").json()
+    review = next(
+        item
+        for item in client.get("/api/v2/control-room").json()["needs_you"]
+        if item["kind"] == "outcome"
+    )
+    changed = client.post(
+        f"/api/v2/reviews/{review['id']}/changes",
+        json={"decision": "Make it shorter."},
+    )
+    assert changed.status_code == 200
+    tasks = client.get(f"/api/v2/agents/{agent_id}/tasks").json()["tasks"]
+    revision = next(item for item in tasks if item["metadata"].get("redo_of") == task["id"])
+    assert revision["title"].startswith("Revise:")
+    assert ran["task"]["id"] == task["id"]
+
+
+def test_goal_lifecycle_routes(client) -> None:
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+    goal_id = client.post(
+        f"/api/v2/agents/{agent_id}/goals", json={"title": "Lifecycle"}
+    ).json()["goal"]["id"]
+
+    assert client.post(f"/api/v2/goals/{goal_id}/pause").json()["goal"]["status"] == "paused"
+    assert client.post(f"/api/v2/goals/{goal_id}/resume").json()["goal"]["status"] == "active"
+    assert client.post(f"/api/v2/goals/{goal_id}/complete").json()["goal"]["status"] == "completed"
+    assert client.delete(f"/api/v2/goals/{goal_id}").json()["deleted"] is True
+
+
 def test_sse_feed_replays_after_last_event_id(client) -> None:
     first = events.publish_sync("agent.created", {"agent_id": "one"})
     second = events.publish_sync("agent.updated", {"agent_id": "two"})

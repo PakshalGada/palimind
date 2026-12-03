@@ -9,11 +9,13 @@ import type {
   AgentTabV2,
   AgentsRouteV2,
   ControlRoomV2,
+  GoalV2,
   LiveRunV2,
   LiveStepV2,
   MessageV2,
   NewAgentPayloadV2,
   ReviewV2,
+  TaskV2,
   ThreadV2,
 } from '../types';
 
@@ -39,17 +41,26 @@ export interface AgentsV2Snapshot {
   homes: Record<string, AgentHomeV2>;
   homeLoading: Record<string, boolean>;
   reviewBusy: Record<string, boolean>;
+  workTasks: TaskV2[];
+  workGoals: GoalV2[];
+  workLoading: boolean;
+  workCursor: string;
+  selectedTaskId: string | null;
+  taskBusy: Record<string, boolean>;
 }
 
 function currentRoute(): AgentsRouteV2 {
   if (typeof window === 'undefined') return { view: 'index', agentId: null, tab: 'home' };
   const value = window.location.hash.replace(/^#\/?/, '');
   const parts = value.split('/');
+  if (parts[0] === 'agents' && parts[1] === 'work') {
+    return { view: 'work', agentId: null, tab: 'home' };
+  }
   if (parts[0] === 'agents' && parts[1] === 'agent' && parts[2]) {
     return {
       view: 'agent',
       agentId: parts[2],
-      tab: parts[3] === 'chat' ? 'chat' : 'home',
+      tab: parts[3] === 'chat' ? 'chat' : parts[3] === 'work' ? 'work' : 'home',
     };
   }
   return { view: 'index', agentId: null, tab: 'home' };
@@ -77,6 +88,12 @@ const INITIAL: AgentsV2Snapshot = {
   homes: {},
   homeLoading: {},
   reviewBusy: {},
+  workTasks: [],
+  workGoals: [],
+  workLoading: false,
+  workCursor: '',
+  selectedTaskId: null,
+  taskBusy: {},
 };
 
 let snapshot: AgentsV2Snapshot = INITIAL;
@@ -184,32 +201,224 @@ export async function refreshAgentHome(agentId: string): Promise<void> {
 
 export async function decideReview(
   reviewId: string,
-  action: 'approve' | 'block' | 'answer',
-  options: { scope?: string; answer?: string; decision?: string } = {},
+  action: 'approve' | 'block' | 'answer' | 'changes',
+  options: { scope?: string; answer?: string; decision?: string; preference?: string } = {},
 ): Promise<void> {
   if (snapshot.reviewBusy[reviewId]) return;
   emit({ reviewBusy: { ...snapshot.reviewBusy, [reviewId]: true } });
   try {
     if (action === 'approve') {
-      await agentsV2Api.approveReview(reviewId, options.scope || 'once');
+      await agentsV2Api.approveReview(
+        reviewId,
+        options.scope || 'once',
+        options.preference || '',
+      );
     } else if (action === 'block') {
       await agentsV2Api.blockReview(reviewId, options.decision || '');
+    } else if (action === 'changes') {
+      await agentsV2Api.changesReview(reviewId, options.decision || '');
     } else {
       await agentsV2Api.answerReview(reviewId, options.answer || '');
     }
     const review = snapshot.reviews.find((item) => item.id === reviewId);
     await refreshControlRoom();
+    void refreshWork(review?.agent_id || '');
     if (review?.agent_id) {
       await refreshAgentHome(review.agent_id);
       window.setTimeout(() => {
         if (review.thread_id) void loadMessages(review.thread_id);
         void refreshAgentHome(review.agent_id);
+        void refreshWork(review.agent_id);
       }, 700);
     }
   } catch (reason) {
     emit({ error: errorText(reason) });
   } finally {
     emit({ reviewBusy: { ...snapshot.reviewBusy, [reviewId]: false } });
+  }
+}
+
+// ── work graph ───────────────────────────────────────────────────────────
+
+export async function refreshGoals(agentId = ''): Promise<void> {
+  try {
+    const data = await agentsV2Api.listGoals(agentId);
+    emit({ workGoals: data.goals || [] });
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function refreshWork(agentId = '', status = ''): Promise<void> {
+  emit({ workLoading: true });
+  try {
+    const [tasks, goals] = await Promise.all([
+      agentsV2Api.work({ agentId, status, limit: 200 }),
+      agentsV2Api.listGoals(agentId),
+    ]);
+    emit({
+      workTasks: tasks.tasks || [],
+      workCursor: tasks.next_cursor || '',
+      workGoals: goals.goals || [],
+      workLoading: false,
+    });
+  } catch (reason) {
+    emit({ workLoading: false, error: errorText(reason) });
+  }
+}
+
+export async function refreshTask(taskId: string): Promise<TaskV2 | null> {
+  try {
+    const data = await agentsV2Api.getTask(taskId);
+    const task = data.task;
+    emit({
+      workTasks: snapshot.workTasks.map((item) => (item.id === task.id ? task : item)),
+      selectedTaskId: task.id,
+    });
+    return task;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export function selectTask(taskId: string | null): void {
+  emit({ selectedTaskId: taskId });
+}
+
+export async function createTask(
+  agentId: string,
+  payload: {
+    title: string;
+    brief?: string;
+    goalId?: string;
+    origin?: string;
+    priority?: number;
+    metadata?: Record<string, unknown>;
+  },
+  run = false,
+): Promise<TaskV2 | null> {
+  try {
+    const data = await agentsV2Api.createTask(agentId, {
+      title: payload.title,
+      brief: payload.brief || "",
+      goal_id: payload.goalId || "",
+      origin: payload.origin || 'user',
+      priority: payload.priority || 0,
+      metadata: payload.metadata || {},
+    });
+    const task = data.task;
+    emit({
+      workTasks: [task, ...snapshot.workTasks.filter((item) => item.id !== task.id)],
+      selectedTaskId: task.id,
+    });
+    await refreshControlRoom();
+    if (run) await runTask(task.id);
+    return task;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function createGoal(
+  agentId: string,
+  payload: { title: string; intent?: string; success_criteria?: string; cadence?: string },
+): Promise<GoalV2 | null> {
+  try {
+    const data = await agentsV2Api.createGoal(agentId, payload);
+    emit({ workGoals: [data.goal, ...snapshot.workGoals] });
+    await refreshControlRoom();
+    if (snapshot.selectedAgentId) void refreshAgentHome(snapshot.selectedAgentId);
+    return data.goal;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function runTask(taskId: string): Promise<void> {
+  if (snapshot.taskBusy[taskId]) return;
+  emit({ taskBusy: { ...snapshot.taskBusy, [taskId]: true } });
+  try {
+    await agentsV2Api.runTask(taskId);
+    await refreshTask(taskId);
+    await refreshControlRoom();
+    if (snapshot.selectedAgentId) void refreshAgentHome(snapshot.selectedAgentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  } finally {
+    emit({ taskBusy: { ...snapshot.taskBusy, [taskId]: false } });
+  }
+}
+
+export async function stopTask(taskId: string): Promise<void> {
+  try {
+    await agentsV2Api.stopTask(taskId);
+    await refreshTask(taskId);
+    await refreshControlRoom();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function closeTask(taskId: string): Promise<void> {
+  try {
+    await agentsV2Api.closeTask(taskId);
+    await refreshTask(taskId);
+    await refreshWork();
+    await refreshControlRoom();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function reopenTask(taskId: string): Promise<void> {
+  try {
+    await agentsV2Api.reopenTask(taskId);
+    await refreshTask(taskId);
+    await refreshWork();
+    await refreshControlRoom();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function moveTask(taskId: string, status: string): Promise<void> {
+  try {
+    await agentsV2Api.updateTask(taskId, { status });
+    await refreshTask(taskId);
+    await refreshWork();
+    await refreshControlRoom();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function reassignTask(taskId: string, agentId: string): Promise<void> {
+  try {
+    await agentsV2Api.reassignTask(taskId, agentId);
+    await refreshTask(taskId);
+    await refreshWork();
+    await refreshControlRoom();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function setGoalState(
+  goalId: string,
+  action: 'pause' | 'resume' | 'complete' | 'delete',
+): Promise<void> {
+  try {
+    if (action === 'pause') await agentsV2Api.pauseGoal(goalId);
+    else if (action === 'resume') await agentsV2Api.resumeGoal(goalId);
+    else if (action === 'complete') await agentsV2Api.completeGoal(goalId);
+    else await agentsV2Api.deleteGoal(goalId);
+    await refreshWork();
+    await refreshControlRoom();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
   }
 }
 
@@ -257,24 +466,40 @@ function applyRoute(route: AgentsRouteV2): void {
 export function navigate(route: AgentsRouteV2): void {
   applyRoute(route);
   if (typeof window !== 'undefined') {
-    const base =
-      route.view === 'agent' && route.agentId
-        ? `#agents/agent/${route.agentId}`
-        : '#agents';
-    const hash = route.tab === 'chat' && route.view === 'agent' ? `${base}/chat` : base;
+    let hash = '#agents';
+    if (route.view === 'work') {
+      hash = '#agents/work';
+    } else if (route.view === 'agent' && route.agentId) {
+      hash = `#agents/agent/${route.agentId}`;
+      if (route.tab === 'chat') hash += '/chat';
+      else if (route.tab === 'work') hash += '/work';
+    }
     if (window.location.hash !== hash) window.location.hash = hash;
   }
 }
 
 export async function selectAgent(agentId: string, tab: AgentTabV2 = 'home'): Promise<void> {
   navigate({ view: 'agent', agentId, tab });
-  if (tab === 'chat' && !snapshot.threads[agentId]) await loadThreads(agentId);
+  if ((tab === 'chat' || tab === 'work') && !snapshot.threads[agentId]) {
+    await loadThreads(agentId);
+  }
   if (tab === 'home') void refreshAgentHome(agentId);
+  if (tab === 'work') void refreshWork(agentId);
 }
 
 export function setAgentTab(agentId: string, tab: AgentTabV2): void {
   navigate({ view: 'agent', agentId, tab });
   if (tab === 'home') void refreshAgentHome(agentId);
+  if (tab === 'work') void refreshWork(agentId);
+}
+
+export function openWork(agentId = ''): void {
+  if (agentId) {
+    selectAgent(agentId, 'work');
+    return;
+  }
+  navigate({ view: 'work', agentId: null, tab: 'home' });
+  void refreshWork();
 }
 
 export function openIndex(): void {
@@ -478,12 +703,21 @@ export async function stopRunById(runId: string): Promise<void> {
 
 let refreshTimer: number | undefined;
 let dashboardTimer: number | undefined;
+let workTimer: number | undefined;
 
 function scheduleRefresh(): void {
   if (typeof window === 'undefined') return;
   window.clearTimeout(refreshTimer);
   refreshTimer = window.setTimeout(() => {
     void refreshAgents();
+  }, 250);
+}
+
+function scheduleWork(agentId = ''): void {
+  if (typeof window === 'undefined') return;
+  window.clearTimeout(workTimer);
+  workTimer = window.setTimeout(() => {
+    void refreshWork(agentId);
   }, 250);
 }
 
@@ -602,6 +836,18 @@ function handleEvent(event: AgentEventV2): void {
     case 'question.asked':
     case 'question.answered':
       scheduleDashboard(String(data.agent_id || ''));
+      scheduleWork(String(data.agent_id || ''));
+      break;
+    case 'goal.created':
+    case 'goal.updated':
+    case 'goal.completed':
+    case 'task.created':
+    case 'task.updated':
+    case 'task.assigned':
+    case 'work.changed':
+      scheduleWork(String(data.agent_id || ''));
+      scheduleDashboard(String(data.agent_id || ''));
+      scheduleRefresh();
       break;
     default:
       break;

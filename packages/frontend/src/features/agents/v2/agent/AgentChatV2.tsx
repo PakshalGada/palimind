@@ -25,6 +25,7 @@ export default function AgentChatV2({
   onApprove,
   onBlock,
   onAnswer,
+  onChanges,
   onNewThread,
 }: {
   agentId: string;
@@ -36,9 +37,10 @@ export default function AgentChatV2({
   live: LiveRunV2 | undefined;
   review?: ReviewV2;
   reviewBusy?: boolean;
-  onApprove: (scope: string) => void;
+  onApprove: (scope: string, preference?: string) => void;
   onBlock: () => void;
   onAnswer: (answer: string) => void;
+  onChanges: (decision: string) => void;
   onNewThread: () => void;
 }) {
   const [draft, setDraft] = useState('');
@@ -158,6 +160,7 @@ export default function AgentChatV2({
               onApprove={onApprove}
               onBlock={onBlock}
               onAnswer={onAnswer}
+              onChanges={onChanges}
             />
           </div>
         )}

@@ -11,6 +11,7 @@ from palimind.agent_os.store import agents as agent_store
 from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import threads as thread_store
+from palimind.agent_os.store import work as work_store
 
 
 def _epoch(value: str | None) -> float | None:
@@ -80,12 +81,23 @@ def run_step(run: Run) -> str:
 def working_view(run: Run) -> dict[str, Any]:
     agent = agent_store.get_agent(run.agent_id)
     thread = thread_store.get_thread(run.thread_id) if run.thread_id else None
+    task = work_store.get_task(run.task_id) if run.task_id else None
+    title = (
+        task.title
+        if task is not None
+        else (run.input or (thread.title if thread is not None else "")) or "Working"
+    )
     return {
         "run_id": run.id,
         "agent": agent_ref(agent),
         "thread_id": run.thread_id,
         "task_id": run.task_id,
-        "title": (run.input or (thread.title if thread is not None else "")) or "Working",
+        "task": (
+            {"id": task.id, "title": task.title, "status": task.status.value}
+            if task is not None
+            else None
+        ),
+        "title": title,
         "step": run_step(run),
         "started_at": run.started_at,
         "started_epoch": _epoch(run.started_at),
@@ -101,13 +113,21 @@ def working_view(run: Run) -> dict[str, Any]:
 def outcome_view(run: Run) -> dict[str, Any]:
     agent = agent_store.get_agent(run.agent_id)
     thread = thread_store.get_thread(run.thread_id) if run.thread_id else None
+    task = work_store.get_task(run.task_id) if run.task_id else None
     pending = review_store.pending_for_run(run.id)
     summary = (run.output or "").strip().splitlines()[0][:180] if run.output else "Completed"
     return {
         "run_id": run.id,
         "agent": agent_ref(agent),
         "thread_id": run.thread_id,
-        "title": (thread.title if thread is not None else "") or (run.input or "Completed")[:120],
+        "task_id": run.task_id,
+        "task": (
+            {"id": task.id, "title": task.title, "status": task.status.value}
+            if task is not None
+            else None
+        ),
+        "title": (task.title if task is not None else (thread.title if thread is not None else ""))
+        or (run.input or "Completed")[:120],
         "summary": summary,
         "output": run.output,
         "finished_at": run.finished_at,

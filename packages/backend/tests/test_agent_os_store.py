@@ -48,8 +48,8 @@ def test_schema_is_idempotent_and_keeps_legacy_tables() -> None:
     finally:
         conn.close()
 
-    assert schema_store.schema_version() == 1
-    assert schema_store.schema_version() == 1
+    assert schema_store.schema_version() >= 2
+    assert schema_store.schema_version() >= 2
     description = schema_store.describe()
     assert "agent_os_agents" in description["tables"]
     assert "agent_os_runs" in description["tables"]

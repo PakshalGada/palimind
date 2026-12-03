@@ -9,6 +9,13 @@ function age(seconds: number): string {
   return `${Math.round(seconds / 3600)}h ago`;
 }
 
+const KIND_LABEL: Record<string, string> = {
+  approval: 'Approval',
+  outcome: 'Outcome',
+  question: 'Question',
+  takeover: 'Takeover',
+};
+
 export default function ReviewCard({
   review,
   busy,
@@ -16,17 +23,22 @@ export default function ReviewCard({
   onApprove,
   onBlock,
   onAnswer,
+  onChanges,
   onOpen,
 }: {
   review: ReviewV2;
   busy?: boolean;
   compact?: boolean;
-  onApprove: (scope: string) => void;
+  onApprove: (scope: string, preference?: string) => void;
   onBlock: () => void;
   onAnswer: (answer: string) => void;
+  onChanges?: (decision: string) => void;
   onOpen?: () => void;
 }) {
   const [answer, setAnswer] = useState('');
+  const [preference, setPreference] = useState('');
+  const [changes, setChanges] = useState('');
+  const [showChanges, setShowChanges] = useState(false);
   const summary = String(review.evidence.summary || review.summary || '');
   const options = Array.isArray(review.evidence.options)
     ? review.evidence.options.map(String)
@@ -36,7 +48,7 @@ export default function ReviewCard({
     <article className={`a2-review${compact ? ' a2-review--compact' : ''}`}>
       <header className="a2-review__head">
         <span className={`a2-review__kind a2-review__kind--${review.kind}`}>
-          {review.kind === 'question' ? 'Question' : review.kind === 'takeover' ? 'Takeover' : 'Approval'}
+          {KIND_LABEL[review.kind] || review.kind}
         </span>
         <span className="a2-review__agent">{review.agent_name || 'Agent'}</span>
         <span className="a2-review__age">{age(review.age_seconds)}</span>
@@ -84,6 +96,69 @@ export default function ReviewCard({
               Answer
             </Button>
           </div>
+        </div>
+      ) : review.kind === 'outcome' ? (
+        <div className="a2-review__outcome">
+          <div className="a2-review__action">
+            <code>{String(review.evidence.task_title || review.title)}</code>
+            {Array.isArray(review.evidence.artifacts) && review.evidence.artifacts.length > 0 && (
+              <span>{review.evidence.artifacts.length} artifact(s)</span>
+            )}
+          </div>
+          <input
+            className="a2-nav__search"
+            value={preference}
+            onChange={(event) => setPreference(event.target.value)}
+            placeholder="Always do this (optional preference)"
+            disabled={busy}
+            aria-label="Preference to learn"
+          />
+          {showChanges ? (
+            <div className="a2-review__changes">
+              <textarea
+                className="ui-textarea"
+                value={changes}
+                onChange={(event) => setChanges(event.target.value)}
+                rows={3}
+                placeholder="What should change?"
+                disabled={busy}
+              />
+              <div className="a2-review__actions">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busy || !changes.trim()}
+                  onClick={() => onChanges?.(changes.trim())}
+                >
+                  Send changes
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setShowChanges(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="a2-review__actions">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                onClick={() => onApprove('once', preference.trim())}
+              >
+                Approve
+              </Button>
+              <Button
+                size="sm"
+                disabled={busy || !onChanges}
+                onClick={() => setShowChanges(true)}
+              >
+                Request changes
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={onBlock}>
+                Block
+              </Button>
+            </div>
+          )}
         </div>
       ) : review.kind === 'takeover' ? (
         <div className="a2-review__actions">

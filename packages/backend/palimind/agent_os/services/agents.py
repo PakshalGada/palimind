@@ -21,9 +21,11 @@ from palimind.agent_os.domain.models import (
 from palimind.agent_os.engine.provider import get_provider
 from palimind.agent_os.engine.tools import tool_inventory
 from palimind.agent_os.store import agents as agent_store
+from palimind.agent_os.store import memory as memory_store
 from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import threads as thread_store
+from palimind.agent_os.store import work as work_store
 
 _NAME_RE = re.compile(r"^[\w-]{1,64}$")
 _SLUG_RE = re.compile(r"[^\w-]+", re.UNICODE)
@@ -338,19 +340,42 @@ def agent_summary(agent: Agent) -> dict[str, Any]:
             active = run
             break
     threads = thread_store.list_threads(agent.id, limit=1)
+    goals = work_store.list_goals(agent_id=agent.id, status="active", limit=1)[0]
+    active_task = work_store.active_task_for_agent(agent.id)
+    if active_task is None:
+        backlog = work_store.list_tasks(
+            agent_id=agent.id, status="backlog,queued,review", limit=1
+        )[0]
+        active_task = backlog[0] if backlog else None
     data = agent.to_dict()
     data.update(
         {
             "autonomy": agent.policy.autonomy,
-            "active_goal": None,
+            "active_goal": (
+                {
+                    "id": goals[0].id,
+                    "title": goals[0].title,
+                    "progress": work_store.goal_progress(goals[0].id),
+                }
+                if goals
+                else None
+            ),
             "current_task": (
                 {
-                    "id": active.id,
-                    "title": (active.input or "Working")[:80],
-                    "run_id": active.id,
+                    "id": active_task.id,
+                    "title": active_task.title,
+                    "run_id": active.id if active is not None else "",
                 }
-                if active is not None
-                else None
+                if active_task is not None
+                else (
+                    {
+                        "id": active.id,
+                        "title": (active.input or "Working")[:80],
+                        "run_id": active.id,
+                    }
+                    if active is not None
+                    else None
+                )
             ),
             "last_run_at": _epoch(latest.finished_at or latest.started_at) if latest else None,
             "next_run_at": None,
@@ -430,7 +455,40 @@ def home(agent_id: str) -> dict[str, Any]:
                 }
             ]
         activity.extend(items)
+    for task in work_store.list_tasks(agent_id=agent.id, limit=10)[0]:
+        activity.append(
+            {
+                "at": task.updated_at,
+                "kind": "task",
+                "label": f"{task.title} · {task.status.value}",
+                "status": task.status.value,
+                "run_id": "",
+            }
+        )
     activity.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
+
+    goals = [
+        {
+            **goal.to_dict(),
+            "progress": work_store.goal_progress(goal.id),
+            "counts": work_store.goal_counts(goal.id),
+        }
+        for goal in work_store.list_goals_for_agent(agent.id, limit=50)
+    ]
+
+    outcomes: list[dict[str, Any]] = []
+    seen_runs: set[str] = set()
+    for task in work_store.list_tasks(agent_id=agent.id, status="review", limit=10)[0]:
+        task_runs = run_store.list_runs(agent_id=agent.id, task_id=task.id, limit=1)
+        if task_runs and task_runs[0].id not in seen_runs:
+            seen_runs.add(task_runs[0].id)
+            outcomes.append(read_models.outcome_view(task_runs[0]))
+    for run in completed:
+        if run.id not in seen_runs:
+            outcomes.append(read_models.outcome_view(run))
+    outcomes.sort(key=lambda item: str(item.get("finished_at") or ""), reverse=True)
+
+    memory_items = [item.to_dict() for item in memory_store.list_memory(agent.id, limit=30)]
 
     schedule = [
         {
@@ -448,11 +506,11 @@ def home(agent_id: str) -> dict[str, Any]:
         "agent": agent.to_dict(),
         "readiness": readiness(agent),
         "now": now,
-        "goals": [],
-        "outcomes": [read_models.outcome_view(run) for run in completed],
+        "goals": goals,
+        "outcomes": outcomes[:12],
         "activity": activity[:30],
         "schedule": schedule,
-        "memory": [],
+        "memory": memory_items,
         "workspace": read_models.workspace_view(agent),
         "capabilities": {
             "tools": tool_inventory(agent),

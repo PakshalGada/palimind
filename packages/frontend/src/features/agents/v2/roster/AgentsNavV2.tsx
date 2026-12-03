@@ -6,6 +6,7 @@ import {
   ensureAgentsLoaded,
   openNewAgent,
   openIndex,
+  openWork,
   selectAgent,
   useAgentsV2,
 } from '../store/agentsStore';
@@ -101,6 +102,12 @@ export default function AgentsNavV2() {
           openIndex();
         }}>
           Control room
+        </button>
+        <button type="button" className="a2-nav__link" onClick={() => {
+          setActiveView('agents');
+          openWork();
+        }}>
+          All work
         </button>
         <button type="button" className="a2-nav__link" onClick={() => openNewAgent()}>
           New agent

@@ -16,6 +16,7 @@ from palimind.agent_os.domain import events as ev
 from palimind.agent_os.domain.errors import RunCancelled, ValidationError
 from palimind.agent_os.domain.models import (
     Agent,
+    MemoryType,
     Review,
     ReviewKind,
     ReviewStatus,
@@ -25,6 +26,7 @@ from palimind.agent_os.domain.models import (
 from palimind.agent_os.engine.tools import ToolDecision
 from palimind.agent_os.services import read_models
 from palimind.agent_os.store import agents as agent_store
+from palimind.agent_os.store import memory as memory_store
 from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 
@@ -176,6 +178,43 @@ def create_question(
     return review
 
 
+def create_outcome(
+    agent: Agent,
+    run: Run,
+    thread: Thread,
+    *,
+    task: Any = None,
+) -> Review:
+    task_title = str(getattr(task, "title", "") or (run.input or "Completed work"))
+    output = str(run.output or "")
+    summary = output.strip().splitlines()[0][:180] if output.strip() else "Completed"
+    review = review_store.new_review(
+        run.id,
+        kind=ReviewKind.OUTCOME,
+        title=f"Review: {task_title[:120]}",
+        summary=summary,
+        evidence={
+            "task_id": str(getattr(task, "id", "") or run.task_id),
+            "goal_id": str(getattr(task, "goal_id", "") or ""),
+            "task_title": task_title,
+            "output": output[:4000],
+            "artifacts": list(run.artifacts),
+            "summary": summary,
+            "agent_id": agent.id,
+            "thread_id": thread.id,
+            "needs_review": True,
+        },
+    )
+    review_store.create_review(review)
+    view = read_models.review_view(review)
+    _publish(ev.REVIEW_CREATED, view)
+    _publish(
+        ev.WORK_CHANGED,
+        {"scope": "review", "id": review.id, "kind": ReviewKind.OUTCOME.value},
+    )
+    return review
+
+
 def create_takeover(
     agent: Agent,
     run: Run,
@@ -282,7 +321,35 @@ def _record_rule(agent: Agent, action_class: str, decision: str, scope: str) -> 
     agent_store.update_agent(agent)
 
 
-def approve(review_id: str, *, scope: str = "once", decision: str = "") -> Review:
+def _task_id_from_review(review: Review) -> str:
+    return str(review.evidence.get("task_id") or "")
+
+
+def _after_outcome_approve(review: Review, preference: str) -> None:
+    run = run_store.get_run(review.run_id)
+    agent = agent_store.get_agent(run.agent_id) if run is not None else None
+    if preference.strip() and agent is not None:
+        memory_store.create_memory(
+            agent.id,
+            preference.strip(),
+            type=MemoryType.PREFERENCE,
+            source=review.id,
+            confidence=0.9,
+        )
+    task_id = _task_id_from_review(review)
+    if task_id:
+        from palimind.agent_os.services import work as work_service
+
+        work_service.complete_task_from_review(task_id)
+
+
+def approve(
+    review_id: str,
+    *,
+    scope: str = "once",
+    decision: str = "",
+    preference: str = "",
+) -> Review:
     review = review_store.require_review(review_id)
     if review.status != ReviewStatus.PENDING:
         return review
@@ -301,6 +368,8 @@ def approve(review_id: str, *, scope: str = "once", decision: str = "") -> Revie
         decision=decision or ("allow" if review.kind == ReviewKind.APPROVAL else "approved"),
         decided_by="user",
     )
+    if resolved.kind == ReviewKind.OUTCOME:
+        _after_outcome_approve(resolved, preference)
     view = read_models.review_view(resolved)
     _publish(ev.REVIEW_RESOLVED, view)
     _publish(
@@ -324,6 +393,12 @@ def block(review_id: str, *, reason: str = "") -> Review:
         decision=reason or "blocked",
         decided_by="user",
     )
+    if resolved.kind == ReviewKind.OUTCOME:
+        task_id = _task_id_from_review(resolved)
+        if task_id:
+            from palimind.agent_os.services import work as work_service
+
+            work_service.fail_task_from_review(task_id, error=reason or "Outcome blocked")
     view = read_models.review_view(resolved)
     _publish(ev.REVIEW_RESOLVED, view)
     _publish(
@@ -375,8 +450,27 @@ def changes(review_id: str, *, decision: str = "") -> Review:
         decision=decision or "changes requested",
         decided_by="user",
     )
+    if resolved.kind == ReviewKind.OUTCOME:
+        task_id = _task_id_from_review(resolved)
+        if task_id:
+            from palimind.agent_os.services import work as work_service
+
+            original = work_service.get_task(task_id)
+            work_service.create_task(
+                original["agent_id"],
+                {
+                    "title": f"Revise: {original['title'][:60]}",
+                    "brief": decision or "Revise the outcome.",
+                    "goal_id": original.get("goal_id") or "",
+                    "origin": "user",
+                    "priority": original.get("priority") or 0,
+                    "metadata": {"redo_of": task_id, "review_id": resolved.id},
+                },
+            )
+            work_service.complete_task_from_review(task_id)
     view = read_models.review_view(resolved)
     _publish(ev.REVIEW_RESOLVED, view)
+    _publish(ev.WORK_CHANGED, {"scope": "review", "id": resolved.id})
     _notify(review_id)
     return resolved
 
@@ -418,6 +512,7 @@ __all__ = [
     "block",
     "changes",
     "create_approval",
+    "create_outcome",
     "create_question",
     "create_takeover",
     "list_reviews",

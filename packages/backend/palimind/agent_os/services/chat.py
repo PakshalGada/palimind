@@ -17,17 +17,18 @@ from palimind.agent_os.domain.models import (
     AgentStatus,
     Message,
     Run,
-    RunStatus,
     Thread,
     ThreadKind,
 )
 from palimind.agent_os.engine.loop import AgentEngine, RunControl
 from palimind.agent_os.services import agents as agent_service
+from palimind.agent_os.services import run_manager
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import threads as thread_store
 
-_controls: dict[str, RunControl] = {}
-_tasks: set[asyncio.Task] = set()
+
+def _control(run: Run, thread: Thread, agent_id: str):
+    return RunControl(run_id=run.id, thread_id=thread.id, agent_id=agent_id)
 
 
 def list_threads(agent_id: str, *, limit: int = 50) -> list[Thread]:
@@ -99,22 +100,12 @@ def send_message(
         provider=agent.model.provider,
         model=agent.model.model,
     )
-    control = RunControl(run_id=run.id, thread_id=thread.id, agent_id=agent.id)
-    _controls[run.id] = control
+    control = _control(run, thread, agent.id)
     engine = engine or AgentEngine()
     task = asyncio.create_task(_run(engine, agent, thread, run, body, control))
-    control.task = task
-    _tasks.add(task)
+    run_manager.register(control, task)
 
     ev.publish_sync(ev.MESSAGE_CREATED, user_message.to_dict())
-
-    def _cleanup(done: asyncio.Task) -> None:
-        _tasks.discard(done)
-        current = _controls.get(run.id)
-        if current is not None and current.task is done:
-            _controls.pop(run.id, None)
-
-    task.add_done_callback(_cleanup)
 
     if wait:
         # ``send_message`` is async; callers that need the finished run await
@@ -165,43 +156,20 @@ async def send_and_wait(
 
 
 def stop_run(run_id: str) -> Run:
-    run = run_store.get_run(run_id)
-    if run is None:
-        raise NotFoundError(f"Run not found: {run_id}")
-    control = _controls.get(run_id)
-    if control is not None:
-        control.cancel()
-    elif run.status in (RunStatus.RUNNING, RunStatus.QUEUED, RunStatus.WAITING):
-        run.status = RunStatus.CANCELLED
-        run_store.update_run(run)
-    return run_store.get_run(run_id) or run
+    return run_manager.stop(run_id)
 
 
 async def wait_for_run(run_id: str, timeout: float = 60.0) -> Run:
     """Await the background task for a run (tests, CLI)."""
-    control = _controls.get(run_id)
-    if control is not None and control.task is not None:
-        try:
-            await asyncio.wait_for(asyncio.shield(control.task), timeout=timeout)
-        except asyncio.CancelledError:
-            pass
-        except TimeoutError:
-            pass
-    run = run_store.get_run(run_id)
-    if run is None:
-        raise NotFoundError(f"Run not found: {run_id}")
-    return run
+    return await run_manager.wait(run_id, timeout=timeout)
 
 
 def active_runs() -> int:
-    return sum(1 for control in _controls.values() if not control.task or not control.task.done())
+    return run_manager.active_runs()
 
 
 def reset_for_tests() -> None:
-    for task in list(_tasks):
-        task.cancel()
-    _tasks.clear()
-    _controls.clear()
+    run_manager.reset_for_tests()
 
 
 __all__ = [
