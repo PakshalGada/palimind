@@ -18,6 +18,7 @@ _SUBMODULES = {
     "read_models",
     "reviews",
     "run_manager",
+    "triggers",
     "usage",
     "work",
 }

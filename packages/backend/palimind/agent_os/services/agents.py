@@ -390,9 +390,8 @@ def agent_summary(agent: Agent) -> dict[str, Any]:
 
 
 def home(agent_id: str) -> dict[str, Any]:
-    from palimind.agent_os.domain.models import RunStatus, TriggerTarget
+    from palimind.agent_os.domain.models import RunStatus
     from palimind.agent_os.services import read_models
-    from palimind.agent_os.store import triggers as trigger_store
 
     agent = get_agent(agent_id)
     runs = run_store.list_runs(agent_id, limit=50)
@@ -490,17 +489,23 @@ def home(agent_id: str) -> dict[str, Any]:
 
     memory_items = [item.to_dict() for item in memory_store.list_memory(agent.id, limit=30)]
 
-    schedule = [
-        {
-            "trigger_id": trigger.id,
-            "label": (trigger.template or trigger.schedule or trigger.kind.value)[:120],
-            "schedule": trigger.schedule,
-            "next_fire_at": trigger.next_fire_at,
-            "kind": trigger.kind.value,
-        }
-        for trigger in trigger_store.list_upcoming(limit=50)
-        if trigger.target_type == TriggerTarget.AGENT and trigger.target_id == agent.id
-    ]
+    try:
+        from palimind.agent_os.services import triggers as trigger_service
+
+        schedule = [
+            {
+                "trigger_id": item["id"],
+                "label": item.get("label") or item.get("template") or item.get("schedule") or "",
+                "schedule": item.get("schedule") or "",
+                "schedule_label": item.get("schedule_label") or "",
+                "next_fire_at": item.get("next_fire_at"),
+                "kind": item.get("kind") or "schedule",
+                "enabled": bool(item.get("enabled")),
+            }
+            for item in trigger_service.list_triggers(agent.id)
+        ]
+    except Exception:  # noqa: BLE001
+        schedule = []
 
     return {
         "agent": agent.to_dict(),

@@ -14,6 +14,7 @@ import type {
   RunV2,
   TaskV2,
   ThreadV2,
+  TriggerV2,
   UsageSummaryV2,
   WorkResponseV2,
 } from '../types';
@@ -170,6 +171,27 @@ export const agentsV2Api = {
   audit: (agentId: string, limit = 50) =>
     request<{ audit: Record<string, unknown>[] }>(`/agents/${agentId}/audit?limit=${limit}`),
   usage: (agentId: string) => request<UsageSummaryV2>(`/agents/${agentId}/usage`),
+
+  // ── triggers ─────────────────────────────────────────────────────────
+  listTriggers: (agentId: string) =>
+    request<{ triggers: TriggerV2[] }>(`/agents/${agentId}/triggers`),
+  createTrigger: (agentId: string, payload: Record<string, unknown>) =>
+    post<{ trigger: TriggerV2 }>(`/agents/${agentId}/triggers`, payload),
+  updateTrigger: (triggerId: string, changes: Record<string, unknown>) =>
+    request<{ trigger: TriggerV2 }>(`/triggers/${triggerId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    }),
+  deleteTrigger: (triggerId: string) =>
+    request<{ deleted: boolean }>(`/triggers/${triggerId}`, { method: 'DELETE' }),
+  runTrigger: (triggerId: string) =>
+    post<{ task: TaskV2 | null }>(`/triggers/${triggerId}/run`),
+  setTriggerEnabled: (triggerId: string, enabled: boolean) =>
+    post<{ trigger: TriggerV2 }>(
+      `/triggers/${triggerId}/${enabled ? 'enable' : 'disable'}`,
+    ),
+  triggerHistory: (triggerId: string) =>
+    request<{ fires: Record<string, unknown>[] }>(`/triggers/${triggerId}/history`),
   listThreads: (agentId: string) =>
     request<{ threads: ThreadV2[] }>(`/agents/${agentId}/threads`),
   createThread: (agentId: string, title = '') =>

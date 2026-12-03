@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _ready: set[str] = set()
 
@@ -268,6 +268,20 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_runs_task
     ON agent_os_runs(task_id, created_at);
 """
 
+_V3 = """
+CREATE TABLE IF NOT EXISTS agent_os_trigger_fires (
+    trigger_id    TEXT NOT NULL,
+    scheduled_for TEXT NOT NULL,
+    fired_at      TEXT NOT NULL,
+    task_id       TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'fired',
+    detail        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(trigger_id, scheduled_for)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_os_trigger_fires_time
+    ON agent_os_trigger_fires(trigger_id, fired_at);
+"""
+
 
 def _connect() -> sqlite3.Connection:
     from palimind.storage import state_store
@@ -302,6 +316,9 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 2:
             conn.executescript(_V2)
             current = 2
+        if current < 3:
+            conn.executescript(_V3)
+            current = 3
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

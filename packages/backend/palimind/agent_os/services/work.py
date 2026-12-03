@@ -168,6 +168,19 @@ def create_goal(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     )
     goal.budget = _dict(payload.get("budget"))
     work_store.create_goal(goal)
+    if goal.cadence in ("cron", "interval", "once") and goal.schedule:
+        from palimind.agent_os.services import triggers as trigger_service
+
+        goal_payload = {
+            "target_type": "goal",
+            "target_id": goal.id,
+            "kind": "schedule",
+            "schedule": goal.schedule,
+            "template": f"{goal.title}\n\n{goal.intent}" if goal.intent else goal.title,
+            "filter": {"auto_run": True},
+        }
+        trigger_service.create_trigger(agent_id, goal_payload)
+        goal = work_store.require_goal(goal.id)
     view = goal_view(goal)
     _publish(ev.GOAL_CREATED, view)
     _publish(ev.WORK_CHANGED, {"scope": "goal", "id": goal.id})
@@ -213,9 +226,53 @@ def update_goal(goal_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     if "next_review_at" in payload:
         goal.next_review_at = _string(payload.get("next_review_at")) or None
     work_store.update_goal(goal)
+    _sync_goal_trigger(goal)
     view = goal_view(goal)
     _publish(ev.GOAL_UPDATED, view)
     return view
+
+
+def _sync_goal_trigger(goal: Goal) -> None:
+    """Keep a standing goal's schedule and its trigger in sync."""
+    from palimind.agent_os.services import triggers as trigger_service
+
+    scheduled = goal.cadence in ("cron", "interval", "once") and bool(goal.schedule)
+    if goal.trigger_id and not scheduled:
+        try:
+            trigger_service.set_enabled(goal.trigger_id, False)
+        except Exception:  # noqa: BLE001
+            pass
+        goal.trigger_id = ""
+        goal.next_review_at = None
+        work_store.update_goal(goal)
+        return
+    if goal.trigger_id and scheduled:
+        try:
+            trigger_service.update_trigger(
+                goal.trigger_id,
+                {
+                    "schedule": goal.schedule,
+                    "template": f"{goal.title}\n\n{goal.intent}" if goal.intent else goal.title,
+                },
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        refreshed = work_store.get_goal(goal.id)
+        if refreshed is not None:
+            goal.next_review_at = refreshed.next_review_at
+        return
+    if scheduled and not goal.trigger_id:
+        trigger_service.create_trigger(
+            goal.agent_id,
+            {
+                "target_type": "goal",
+                "target_id": goal.id,
+                "kind": "schedule",
+                "schedule": goal.schedule,
+                "template": f"{goal.title}\n\n{goal.intent}" if goal.intent else goal.title,
+                "filter": {"auto_run": True},
+            },
+        )
 
 
 def _set_goal_status(goal_id: str, status: GoalStatus) -> dict[str, Any]:
@@ -231,6 +288,13 @@ def _set_goal_status(goal_id: str, status: GoalStatus) -> dict[str, Any]:
         goal.closed_at = None
     goal.status = status
     work_store.update_goal(goal)
+    if goal.trigger_id:
+        from palimind.agent_os.services import triggers as trigger_service
+
+        try:
+            trigger_service.set_enabled(goal.trigger_id, status is GoalStatus.ACTIVE)
+        except Exception:  # noqa: BLE001
+            pass
     view = goal_view(goal)
     _publish(
         ev.GOAL_COMPLETED if status is GoalStatus.COMPLETED else ev.GOAL_UPDATED,

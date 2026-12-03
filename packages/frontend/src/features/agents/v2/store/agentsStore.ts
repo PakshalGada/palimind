@@ -19,6 +19,7 @@ import type {
   ReviewV2,
   TaskV2,
   ThreadV2,
+  TriggerV2,
 } from '../types';
 
 export interface AgentsV2Snapshot {
@@ -52,6 +53,8 @@ export interface AgentsV2Snapshot {
   settings: Record<string, AgentSettingsV2>;
   settingsLoading: Record<string, boolean>;
   savingSettings: boolean;
+  triggers: Record<string, TriggerV2[]>;
+  triggerLoading: Record<string, boolean>;
 }
 
 function currentRoute(): AgentsRouteV2 {
@@ -109,6 +112,8 @@ const INITIAL: AgentsV2Snapshot = {
   settings: {},
   settingsLoading: {},
   savingSettings: false,
+  triggers: {},
+  triggerLoading: {},
 };
 
 let snapshot: AgentsV2Snapshot = INITIAL;
@@ -253,6 +258,129 @@ export async function saveAgentSettings(
   } catch (reason) {
     emit({ savingSettings: false, error: errorText(reason) });
     return false;
+  }
+}
+
+// ── triggers ─────────────────────────────────────────────────────────────
+
+export async function refreshTriggers(agentId: string): Promise<void> {
+  if (snapshot.triggerLoading[agentId]) return;
+  emit({ triggerLoading: { ...snapshot.triggerLoading, [agentId]: true } });
+  try {
+    const data = await agentsV2Api.listTriggers(agentId);
+    emit({
+      triggers: { ...snapshot.triggers, [agentId]: data.triggers || [] },
+      triggerLoading: { ...snapshot.triggerLoading, [agentId]: false },
+    });
+  } catch (reason) {
+    emit({
+      triggerLoading: { ...snapshot.triggerLoading, [agentId]: false },
+      error: errorText(reason),
+    });
+  }
+}
+
+export async function createTrigger(
+  agentId: string,
+  payload: Record<string, unknown>,
+): Promise<TriggerV2 | null> {
+  try {
+    const data = await agentsV2Api.createTrigger(agentId, payload);
+    emit({
+      triggers: {
+        ...snapshot.triggers,
+        [agentId]: [data.trigger, ...(snapshot.triggers[agentId] || [])],
+      },
+    });
+    await refreshControlRoom();
+    await refreshAgentHome(agentId);
+    return data.trigger;
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return null;
+  }
+}
+
+export async function updateTrigger(
+  agentId: string,
+  triggerId: string,
+  changes: Record<string, unknown>,
+): Promise<void> {
+  try {
+    const data = await agentsV2Api.updateTrigger(triggerId, changes);
+    emit({
+      triggers: {
+        ...snapshot.triggers,
+        [agentId]: (snapshot.triggers[agentId] || []).map((item) =>
+          item.id === triggerId ? data.trigger : item,
+        ),
+      },
+    });
+    await refreshControlRoom();
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function setTriggerEnabled(
+  agentId: string,
+  triggerId: string,
+  enabled: boolean,
+): Promise<void> {
+  try {
+    const data = await agentsV2Api.setTriggerEnabled(triggerId, enabled);
+    emit({
+      triggers: {
+        ...snapshot.triggers,
+        [agentId]: (snapshot.triggers[agentId] || []).map((item) =>
+          item.id === triggerId ? data.trigger : item,
+        ),
+      },
+    });
+    await refreshControlRoom();
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function runTrigger(agentId: string, triggerId: string): Promise<void> {
+  try {
+    await agentsV2Api.runTrigger(triggerId);
+    await refreshWork(agentId);
+    await refreshControlRoom();
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
+export async function getTriggerHistory(
+  triggerId: string,
+): Promise<Record<string, unknown>[]> {
+  try {
+    const data = await agentsV2Api.triggerHistory(triggerId);
+    return data.fires || [];
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+    return [];
+  }
+}
+
+export async function deleteTrigger(agentId: string, triggerId: string): Promise<void> {
+  try {
+    await agentsV2Api.deleteTrigger(triggerId);
+    emit({
+      triggers: {
+        ...snapshot.triggers,
+        [agentId]: (snapshot.triggers[agentId] || []).filter((item) => item.id !== triggerId),
+      },
+    });
+    await refreshControlRoom();
+    await refreshAgentHome(agentId);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
   }
 }
 
@@ -771,6 +899,7 @@ export async function stopRunById(runId: string): Promise<void> {
 let refreshTimer: number | undefined;
 let dashboardTimer: number | undefined;
 let workTimer: number | undefined;
+let triggerTimer: number | undefined;
 
 function scheduleRefresh(): void {
   if (typeof window === 'undefined') return;
@@ -785,6 +914,14 @@ function scheduleWork(agentId = ''): void {
   window.clearTimeout(workTimer);
   workTimer = window.setTimeout(() => {
     void refreshWork(agentId);
+  }, 250);
+}
+
+function scheduleTriggers(agentId = ''): void {
+  if (typeof window === 'undefined' || !agentId) return;
+  window.clearTimeout(triggerTimer);
+  triggerTimer = window.setTimeout(() => {
+    void refreshTriggers(agentId);
   }, 250);
 }
 
@@ -916,6 +1053,16 @@ function handleEvent(event: AgentEventV2): void {
       scheduleDashboard(String(data.agent_id || ''));
       scheduleRefresh();
       break;
+    case 'trigger.created':
+    case 'trigger.fired':
+    case 'trigger.failed':
+    case 'trigger.skipped': {
+      const agentId = String(data.agent_id || (data.agent as { id?: string } | undefined)?.id || '');
+      scheduleTriggers(agentId);
+      scheduleWork(agentId);
+      scheduleDashboard(agentId);
+      break;
+    }
     default:
       break;
   }

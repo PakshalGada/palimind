@@ -264,6 +264,26 @@ export interface AuditEntryV2 {
   created_at: string;
 }
 
+export interface TriggerV2 {
+  id: string;
+  target_type: string;
+  target_id: string;
+  kind: string;
+  schedule: string;
+  filter: Record<string, unknown>;
+  template: string;
+  enabled: boolean;
+  quiet_hours: Record<string, unknown>;
+  missed_run_policy: string;
+  next_fire_at: string | null;
+  last_fire_at: string | null;
+  created_at: string;
+  agent: { id: string; name: string; display_name: string };
+  goal: null | { id: string; title: string; status: string };
+  label: string;
+  schedule_label: string;
+}
+
 export interface AgentSettingsV2 {
   agent: AgentV2;
   readiness: ReadinessV2;

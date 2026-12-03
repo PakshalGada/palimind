@@ -1,16 +1,23 @@
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppIcon } from '../../../../ui/AppIcon';
-import { Button, SkeletonList } from '../../../../ui/primitives';
+import { Button, Dialog, SkeletonList } from '../../../../ui/primitives';
 import { StatusMark } from '../../../../ui/StatusMark';
 import ReviewCard from '../components/ReviewCard';
+import TriggerDialog from '../work/TriggerDialog';
 import {
   decideReview,
+  deleteTrigger,
+  getTriggerHistory,
   openIndex,
+  refreshTriggers,
+  runTrigger,
   setAgentTab,
+  setTriggerEnabled,
   stopRun,
   useAgentsV2,
 } from '../store/agentsStore';
-import type { AgentHomeV2, ReviewV2 } from '../types';
+import type { AgentHomeV2, ReviewV2, TriggerV2 } from '../types';
 
 function Panel({
   title,
@@ -41,6 +48,14 @@ export default function AgentHomeV2({ agentId, home, loading }: {
   loading: boolean;
 }) {
   const state = useAgentsV2();
+  const [triggerOpen, setTriggerOpen] = useState(false);
+  const [editingTrigger, setEditingTrigger] = useState<TriggerV2 | null>(null);
+  const [history, setHistory] = useState<{ label: string; fires: Record<string, unknown>[] } | null>(null);
+  const triggers = state.triggers[agentId] || [];
+
+  useEffect(() => {
+    void refreshTriggers(agentId);
+  }, [agentId]);
 
   if (!home) {
     return (
@@ -183,13 +198,63 @@ export default function AgentHomeV2({ agentId, home, loading }: {
           )}
         </Panel>
 
-        <Panel title="Schedule" count={home.schedule.length}>
-          {home.schedule.length === 0 ? (
-            <p className="a2-section__empty">No triggers yet. Schedule work in a later phase.</p>
+        <Panel title="Schedule" count={triggers.length} action={
+          <button type="button" className="a2-link" onClick={() => {
+            setEditingTrigger(null);
+            setTriggerOpen(true);
+          }}>
+            New trigger
+          </button>
+        }>
+          {triggers.length === 0 ? (
+            <p className="a2-section__empty">No triggers yet. Schedule recurring work or watch a folder.</p>
           ) : (
-            <ul className="a2-list">
-              {home.schedule.map((item) => (
-                <li key={item.trigger_id}>{item.label}</li>
+            <ul className="a2-triggers">
+              {triggers.map((trigger) => (
+                <li key={trigger.id} className="a2-trigger-row">
+                  <div className="a2-trigger-row__main">
+                    <span className="a2-trigger-row__label">{trigger.label || trigger.schedule_label}</span>
+                    <span className="a2-mono">
+                      {trigger.schedule_label}
+                      {trigger.next_fire_at ? ` · next ${trigger.next_fire_at.slice(5, 16).replace('T', ' ')}` : ''}
+                    </span>
+                  </div>
+                  <div className="a2-trigger-row__actions">
+                    <button type="button" className="a2-link" onClick={() => void runTrigger(agentId, trigger.id)}>
+                      Run now
+                    </button>
+                    <button
+                      type="button"
+                      className="a2-link"
+                      onClick={async () => {
+                        const fires = await getTriggerHistory(trigger.id);
+                        setHistory({ label: trigger.label || trigger.schedule_label, fires });
+                      }}
+                    >
+                      History
+                    </button>
+                    <button
+                      type="button"
+                      className="a2-link"
+                      onClick={() => {
+                        setEditingTrigger(trigger);
+                        setTriggerOpen(true);
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="a2-link"
+                      onClick={() => void setTriggerEnabled(agentId, trigger.id, !trigger.enabled)}
+                    >
+                      {trigger.enabled ? 'Pause' : 'Enable'}
+                    </button>
+                    <button type="button" className="a2-link" onClick={() => void deleteTrigger(agentId, trigger.id)}>
+                      Delete
+                    </button>
+                  </div>
+                </li>
               ))}
             </ul>
           )}
@@ -222,6 +287,37 @@ export default function AgentHomeV2({ agentId, home, loading }: {
           )}
         </Panel>
       </div>
+
+      <TriggerDialog
+        open={triggerOpen}
+        agentId={agentId}
+        goals={(state.workGoals || []).filter((goal) => goal.agent_id === agentId)}
+        trigger={editingTrigger}
+        onClose={() => {
+          setTriggerOpen(false);
+          setEditingTrigger(null);
+        }}
+      />
+      <Dialog
+        open={Boolean(history)}
+        onClose={() => setHistory(null)}
+        title={history ? `History: ${history.label}` : 'Trigger history'}
+        width={560}
+      >
+        {history && history.fires.length > 0 ? (
+          <ul className="a2-list">
+            {history.fires.map((fire, index) => (
+              <li key={String(fire.scheduled_for || index)} className="a2-list__item">
+                <span>{String(fire.fired_at || '').replace('T', ' ').slice(0, 16)}</span>
+                <span className="a2-mono">{String(fire.status || '')}</span>
+                <span className="a2-mono">{String(fire.detail || '')}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="a2-section__empty">No fires recorded yet.</p>
+        )}
+      </Dialog>
     </div>
   );
 }

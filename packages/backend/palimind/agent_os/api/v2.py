@@ -10,11 +10,12 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from palimind.agent_os.api import dto
 from palimind.agent_os.compat import legacy_import
+from palimind.agent_os.daemon import daemon
 from palimind.agent_os.domain import events as ev
 from palimind.agent_os.domain import ids
 from palimind.agent_os.domain.errors import AgentOSError
@@ -26,11 +27,14 @@ from palimind.agent_os.services import control_room as control_room_service
 from palimind.agent_os.services import policy as policy_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.services import triggers as trigger_service
 from palimind.agent_os.services import usage as usage_service
 from palimind.agent_os.services import work as work_service
 from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import schema as schema_store
+from palimind.agent_os.store import triggers as trigger_store
+from palimind.agent_os.triggers import engine as trigger_engine
 
 router = APIRouter(prefix="/api/v2", tags=["agent-os"])
 
@@ -269,6 +273,128 @@ def reassign_task(task_id: str, payload: dto.ReassignIn) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     return {}
+
+
+# ── triggers ─────────────────────────────────────────────────────────────
+
+
+@router.get("/agents/{agent_id}/triggers")
+def list_agent_triggers(agent_id: str, enabled: bool | None = None) -> dict[str, Any]:
+    try:
+        agent_service.get_agent(agent_id)
+        triggers = trigger_service.list_triggers(agent_id, enabled=enabled)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"triggers": triggers}
+
+
+@router.post("/agents/{agent_id}/triggers", status_code=201)
+def create_agent_trigger(agent_id: str, payload: dto.TriggerCreateIn) -> dict[str, Any]:
+    try:
+        trigger = trigger_service.create_trigger(agent_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"trigger": trigger}
+
+
+@router.get("/triggers/upcoming")
+def upcoming_triggers(limit: int = 20) -> dict[str, Any]:
+    return {"triggers": trigger_service.list_triggers(enabled=True)[:limit]}
+
+
+@router.get("/triggers/{trigger_id}")
+def get_trigger(trigger_id: str) -> dict[str, Any]:
+    try:
+        return {"trigger": trigger_service.trigger_view(trigger_store.require_trigger(trigger_id))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/triggers/{trigger_id}")
+def update_trigger(trigger_id: str, payload: dto.TriggerUpdateIn) -> dict[str, Any]:
+    try:
+        return {"trigger": trigger_service.update_trigger(trigger_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/triggers/{trigger_id}")
+def delete_trigger(trigger_id: str) -> dict[str, Any]:
+    try:
+        return trigger_service.delete_trigger(trigger_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/triggers/{trigger_id}/run", status_code=202)
+async def run_trigger(trigger_id: str) -> dict[str, Any]:
+    try:
+        task = trigger_service.run_now(trigger_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"task": task}
+
+
+@router.post("/triggers/{trigger_id}/disable")
+def disable_trigger(trigger_id: str) -> dict[str, Any]:
+    try:
+        return {"trigger": trigger_service.set_enabled(trigger_id, False)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/triggers/{trigger_id}/enable")
+def enable_trigger(trigger_id: str) -> dict[str, Any]:
+    try:
+        return {"trigger": trigger_service.set_enabled(trigger_id, True)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/triggers/{trigger_id}/history")
+def trigger_history(trigger_id: str, limit: int = 50) -> dict[str, Any]:
+    try:
+        return trigger_service.history(trigger_id, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/triggers/{trigger_id}/webhook")
+async def trigger_webhook(
+    trigger_id: str,
+    request: Request,
+    x_palimind_signature: str = Header(default=""),
+    x_palimind_delivery: str = Header(default=""),
+) -> dict[str, Any]:
+    body = await request.body()
+    status, payload = trigger_service.handle_webhook(
+        trigger_id,
+        body,
+        signature=x_palimind_signature,
+        delivery_id=x_palimind_delivery,
+    )
+    if status >= 400:
+        raise HTTPException(status_code=status, detail=payload.get("error", "webhook rejected"))
+    return payload
+
+
+@router.post("/events/emit")
+async def emit_event(payload: dto.EventEmitIn) -> dict[str, Any]:
+    tasks = trigger_service.fire_event(
+        payload.event_type, payload.payload, event_id=payload.event_id
+    )
+    return {"tasks": tasks}
+
+
+@router.get("/daemon/status")
+def daemon_status() -> dict[str, Any]:
+    return {"daemon": daemon.status().as_dict(), "engine": trigger_engine.status()}
 
 
 @router.get("/reviews")

@@ -916,6 +916,12 @@ async def startup_event():
     start_scheduler(state.loop)
     start_runner()
     try:
+        from palimind.agent_os.daemon import daemon as agent_os_daemon
+
+        await agent_os_daemon.start()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[startup] agent_os daemon failed: {exc}")
+    try:
         from palimind.jobs import start_runner as start_job_runner
 
         await start_job_runner()
@@ -1027,6 +1033,12 @@ async def shutdown_event():
         from palimind.agents import automation
 
         automation.stop_server()
+    except Exception:
+        pass
+    try:
+        from palimind.agent_os.daemon import daemon as agent_os_daemon
+
+        await agent_os_daemon.stop()
     except Exception:
         pass
     if state.watcher:

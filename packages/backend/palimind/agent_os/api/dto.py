@@ -182,5 +182,35 @@ class PolicyRuleIn(BaseModel):
     conditions: dict[str, Any] = Field(default_factory=dict)
 
 
+class TriggerCreateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    target_type: str = "agent"
+    target_id: str = ""
+    kind: str = "schedule"
+    schedule: str = ""
+    template: str = ""
+    filter: dict[str, Any] = Field(default_factory=dict)
+    enabled: bool = True
+    quiet_hours: dict[str, Any] = Field(default_factory=dict)
+    missed_run_policy: str = "skip"
+
+
+class TriggerUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    kind: str | None = None
+    schedule: str | None = None
+    template: str | None = None
+    filter: dict[str, Any] | None = None
+    enabled: bool | None = None
+    quiet_hours: dict[str, Any] | None = None
+    missed_run_policy: str | None = None
+
+
+class EventEmitIn(BaseModel):
+    event_type: str
+    event_id: str = ""
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
 def dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(exclude_none=True, exclude_unset=True)

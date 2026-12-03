@@ -26,8 +26,14 @@ def _epoch(iso_value: str | None) -> float | None:
 
 def _upcoming_view(trigger: Any) -> dict[str, Any]:
     agent = None
+    goal = None
     if trigger.target_type == TriggerTarget.AGENT:
         agent = agent_store.get_agent(trigger.target_id)
+    elif trigger.target_type == TriggerTarget.GOAL:
+        goal = work_store.get_goal(trigger.target_id)
+        if goal is not None:
+            agent = agent_store.get_agent(goal.agent_id)
+    label = trigger.template or (goal.title if goal is not None else "") or trigger.schedule
     return {
         "trigger_id": trigger.id,
         "target_type": trigger.target_type.value,
@@ -38,7 +44,7 @@ def _upcoming_view(trigger: Any) -> dict[str, Any]:
         "template": trigger.template,
         "next_fire_at": trigger.next_fire_at,
         "next_fire_epoch": _epoch(trigger.next_fire_at),
-        "label": (trigger.template or trigger.schedule or trigger.kind.value)[:120],
+        "label": label[:120],
     }
 
 

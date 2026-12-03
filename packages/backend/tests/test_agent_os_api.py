@@ -387,6 +387,68 @@ def test_review_approval_accepts_edited_args(client) -> None:
     assert body["evidence"]["edited_args"]["command"] == "echo new"
 
 
+def test_trigger_routes_and_daemon_status(client) -> None:
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+    trigger = client.post(
+        f"/api/v2/agents/{agent_id}/triggers",
+        json={
+            "kind": "schedule",
+            "schedule": "0 9 * * 1",
+            "template": "Weekly brief",
+            "filter": {"auto_run": False},
+        },
+    )
+    assert trigger.status_code == 201
+    body = trigger.json()["trigger"]
+    trigger_id = body["id"]
+    assert body["next_fire_at"]
+    assert body["schedule_label"].startswith("cron")
+
+    listed = client.get(f"/api/v2/agents/{agent_id}/triggers").json()
+    assert listed["triggers"][0]["id"] == trigger_id
+    assert client.get("/api/v2/triggers/upcoming").json()["triggers"]
+
+    patched = client.patch(
+        f"/api/v2/triggers/{trigger_id}", json={"template": "Updated brief"}
+    )
+    assert patched.json()["trigger"]["template"] == "Updated brief"
+
+    assert client.post(f"/api/v2/triggers/{trigger_id}/disable").json()["trigger"]["enabled"] is False
+    assert client.post(f"/api/v2/triggers/{trigger_id}/enable").json()["trigger"]["enabled"] is True
+
+    ran = client.post(f"/api/v2/triggers/{trigger_id}/run")
+    assert ran.status_code == 202
+    assert ran.json()["task"]["metadata"]["trigger_id"] == trigger_id
+
+    history = client.get(f"/api/v2/triggers/{trigger_id}/history")
+    assert history.status_code == 200
+    assert history.json()["fires"]
+
+    daemon = client.get("/api/v2/daemon/status")
+    assert daemon.status_code == 200
+    assert "daemon" in daemon.json() and "engine" in daemon.json()
+
+    assert client.delete(f"/api/v2/triggers/{trigger_id}").json()["deleted"] is True
+
+
+def test_event_emit_route_fires_event_triggers(client) -> None:
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+    client.post(
+        f"/api/v2/agents/{agent_id}/triggers",
+        json={
+            "kind": "event",
+            "template": "Event work",
+            "filter": {"auto_run": False, "event_type": "custom.ping"},
+        },
+    )
+    fired = client.post(
+        "/api/v2/events/emit",
+        json={"event_type": "custom.ping", "event_id": "evt-api-1", "payload": {"x": 1}},
+    )
+    assert fired.status_code == 200
+    assert fired.json()["tasks"][0]["metadata"]["trigger_origin"] == "event"
+
+
 def test_sse_feed_replays_after_last_event_id(client) -> None:
     first = events.publish_sync("agent.created", {"agent_id": "one"})
     second = events.publish_sync("agent.updated", {"agent_id": "two"})
