@@ -21,6 +21,10 @@ from palimind.agent_os.domain.errors import AgentOSError
 from palimind.agent_os.engine.provider import provider_status
 from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import chat as chat_service
+from palimind.agent_os.services import control_room as control_room_service
+from palimind.agent_os.services import read_models
+from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import schema as schema_store
 
@@ -50,6 +54,82 @@ def health() -> dict[str, Any]:
 @router.get("/providers")
 def providers() -> dict[str, Any]:
     return {"providers": provider_status()}
+
+
+# ── control room and inbox ───────────────────────────────────────────────
+
+
+@router.get("/control-room")
+def control_room() -> dict[str, Any]:
+    return control_room_service.control_room()
+
+
+@router.get("/inbox")
+def inbox() -> dict[str, Any]:
+    return control_room_service.inbox()
+
+
+@router.get("/reviews")
+def list_reviews(
+    status: str = "",
+    kind: str = "",
+    agent_id: str = "",
+    limit: int = 100,
+) -> dict[str, Any]:
+    return {
+        "reviews": review_service.list_reviews(
+            status=status, kind=kind, agent_id=agent_id, limit=limit
+        )
+    }
+
+
+@router.get("/reviews/{review_id}")
+def get_review(review_id: str) -> dict[str, Any]:
+    review = review_store.get_review(review_id)
+    if review is None:
+        raise HTTPException(status_code=404, detail=f"Review not found: {review_id}")
+    return {"review": read_models.review_view(review)}
+
+
+@router.post("/reviews/{review_id}/approve")
+def approve_review(review_id: str, payload: dto.ReviewDecisionIn | None = None) -> dict[str, Any]:
+    request = payload or dto.ReviewDecisionIn()
+    try:
+        review = review_service.approve(
+            review_id, scope=request.scope, decision=request.decision
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"review": read_models.review_view(review)}
+
+
+@router.post("/reviews/{review_id}/block")
+def block_review(review_id: str, payload: dto.ReviewDecisionIn | None = None) -> dict[str, Any]:
+    request = payload or dto.ReviewDecisionIn()
+    try:
+        review = review_service.block(review_id, reason=request.decision)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"review": read_models.review_view(review)}
+
+
+@router.post("/reviews/{review_id}/answer")
+def answer_review(review_id: str, payload: dto.ReviewAnswerIn) -> dict[str, Any]:
+    try:
+        review = review_service.answer(review_id, payload.answer)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"review": read_models.review_view(review)}
+
+
+@router.post("/reviews/{review_id}/changes")
+def changes_review(review_id: str, payload: dto.ReviewDecisionIn | None = None) -> dict[str, Any]:
+    request = payload or dto.ReviewDecisionIn()
+    try:
+        review = review_service.changes(review_id, decision=request.decision)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"review": read_models.review_view(review)}
 
 
 # ── agents ───────────────────────────────────────────────────────────────

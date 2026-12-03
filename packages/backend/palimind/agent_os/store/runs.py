@@ -132,12 +132,17 @@ def update_run(run: Run) -> Run:
             cursor = conn.execute(
                 """
                 UPDATE agent_os_runs
-                   SET status = ?, output = ?, trace = ?, usage = ?, artifacts = ?,
+                   SET task_id = ?, thread_id = ?, provider = ?, model = ?,
+                       status = ?, output = ?, trace = ?, usage = ?, artifacts = ?,
                        error = ?, started_at = ?, finished_at = ?, review_id = ?,
                        updated_at = ?
                  WHERE id = ?
                 """,
                 (
+                    run.task_id or None,
+                    run.thread_id or None,
+                    run.provider,
+                    run.model,
                     run.status.value,
                     run.output,
                     _json(run.trace[-_MAX_TRACE:]),

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from palimind.agent_os.domain.models import (
     Agent,
     AgentStatus,
     Message,
+    PolicyDecision,
     Run,
     RunStatus,
     Thread,
@@ -32,7 +34,9 @@ from palimind.agent_os.engine.provider import (
     ProviderError,
     get_provider,
 )
-from palimind.agent_os.engine.tools import ToolExecutor, tool_schemas
+from palimind.agent_os.engine.tools import ToolExecution, ToolExecutor, tool_schemas
+from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.store import agents as agent_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import threads as thread_store
 from palimind.agent_os.store.agents import set_status as set_agent_status
@@ -133,6 +137,12 @@ class AgentEngine:
         self._tools = tool_executor or ToolExecutor()
         self._emit = emit
         self.max_iterations = max(1, int(max_iterations))
+        try:
+            self.approval_timeout = max(
+                1.0, float(os.environ.get("PALIMIND_REVIEW_TIMEOUT", "600") or 600)
+            )
+        except (TypeError, ValueError):
+            self.approval_timeout = 600.0
 
     async def _publish(self, event_type: str, data: dict[str, Any]) -> None:
         if self._emit is not None:
@@ -284,9 +294,95 @@ class AgentEngine:
                             "args": _redact(arguments),
                         },
                     )
-                    result = await self._tools.execute(
-                        agent, name, arguments, run_id=run.id, thread_id=thread.id
-                    )
+                    if name == "ask_user":
+                        question = str(
+                            arguments.get("question") or arguments.get("text") or ""
+                        ).strip()
+                        options = [
+                            str(item) for item in (arguments.get("options") or []) if str(item)
+                        ]
+                        review = review_service.create_question(
+                            agent, run, thread, question=question, options=options
+                        )
+                        await self._enter_waiting(agent, run, thread, "Waiting for you")
+                        resolved = await review_service.wait_for_decision(
+                            review.id, control, timeout=self.approval_timeout
+                        )
+                        agent = agent_store.get_agent(agent.id) or agent
+                        await self._resume_running(agent, run, thread)
+                        if resolved.status.value == "approved" and resolved.decision:
+                            result = ToolExecution(
+                                name=name, ok=True, output=resolved.decision
+                            )
+                        else:
+                            result = ToolExecution(
+                                name=name, ok=False, error="The user did not answer."
+                            )
+                    else:
+                        tool, decision, prepare_error = self._tools.prepare(
+                            agent, name, arguments
+                        )
+                        if prepare_error:
+                            result = ToolExecution(name=name, ok=False, error=prepare_error)
+                        elif decision is None:
+                            result = ToolExecution(
+                                name=name, ok=False, error="Tool is unavailable."
+                            )
+                        elif decision.decision == PolicyDecision.BLOCK:
+                            result = ToolExecution(
+                                name=name,
+                                ok=False,
+                                error=f"Blocked by policy: {decision.reason}.",
+                                decision=decision,
+                            )
+                        elif decision.decision == PolicyDecision.ASK:
+                            review = review_service.create_approval(
+                                agent,
+                                run,
+                                thread,
+                                tool=name,
+                                arguments=arguments,
+                                decision=decision,
+                            )
+                            await self._enter_waiting(
+                                agent, run, thread, "Waiting for your approval"
+                            )
+                            resolved = await review_service.wait_for_decision(
+                                review.id, control, timeout=self.approval_timeout
+                            )
+                            agent = agent_store.get_agent(agent.id) or agent
+                            await self._resume_running(agent, run, thread)
+                            if resolved.status.value == "approved":
+                                result = await self._tools.execute_prepared(
+                                    agent,
+                                    tool,
+                                    name,
+                                    arguments,
+                                    decision=decision,
+                                    run_id=run.id,
+                                    thread_id=thread.id,
+                                )
+                            else:
+                                result = ToolExecution(
+                                    name=name,
+                                    ok=False,
+                                    error=(
+                                        "The user blocked this action. Do not retry it; "
+                                        "explain what you need instead."
+                                    ),
+                                    decision=decision,
+                                )
+                        else:
+                            assert tool is not None
+                            result = await self._tools.execute_prepared(
+                                agent,
+                                tool,
+                                name,
+                                arguments,
+                                decision=decision,
+                                run_id=run.id,
+                                thread_id=thread.id,
+                            )
                     await self._publish(
                         ev.RUN_TOOL,
                         {
@@ -388,6 +484,46 @@ class AgentEngine:
                 pass
             await self._publish(ev.AGENT_STATUS, {"agent_id": agent.id, "status": "idle"})
         return run_store.get_run(run.id) or run
+
+    async def _enter_waiting(
+        self, agent: Agent, run: Run, thread: Thread, label: str
+    ) -> None:
+        run.status = RunStatus.WAITING
+        run_store.update_run(run)
+        agent.status = AgentStatus.WAITING
+        try:
+            set_agent_status(agent.id, AgentStatus.WAITING)
+        except Exception:  # noqa: BLE001
+            pass
+        await self._publish(
+            ev.RUN_STEP,
+            {
+                "run_id": run.id,
+                "thread_id": thread.id,
+                "label": label,
+                "phase": "waiting",
+            },
+        )
+        await self._publish(ev.AGENT_STATUS, {"agent_id": agent.id, "status": "waiting"})
+
+    async def _resume_running(self, agent: Agent, run: Run, thread: Thread) -> None:
+        run.status = RunStatus.RUNNING
+        run_store.update_run(run)
+        agent.status = AgentStatus.WORKING
+        try:
+            set_agent_status(agent.id, AgentStatus.WORKING)
+        except Exception:  # noqa: BLE001
+            pass
+        await self._publish(
+            ev.RUN_STEP,
+            {
+                "run_id": run.id,
+                "thread_id": thread.id,
+                "label": "Continuing",
+                "phase": "think",
+            },
+        )
+        await self._publish(ev.AGENT_STATUS, {"agent_id": agent.id, "status": "working"})
 
     def _check_cancel(self, control: RunControl) -> None:
         if control.cancelled:

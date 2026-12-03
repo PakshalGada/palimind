@@ -21,6 +21,7 @@ from palimind.agent_os.domain.models import (
 from palimind.agent_os.engine.provider import get_provider
 from palimind.agent_os.engine.tools import tool_inventory
 from palimind.agent_os.store import agents as agent_store
+from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import threads as thread_store
 
@@ -364,39 +365,95 @@ def agent_summary(agent: Agent) -> dict[str, Any]:
 
 
 def home(agent_id: str) -> dict[str, Any]:
+    from palimind.agent_os.domain.models import RunStatus, TriggerTarget
+    from palimind.agent_os.services import read_models
+    from palimind.agent_os.store import triggers as trigger_store
+
     agent = get_agent(agent_id)
-    runs = run_store.list_runs(agent_id, limit=20)
-    running = next((run for run in runs if run.status.value == "running"), None)
-    activity = [
-        {
-            "kind": "run",
-            "at": run.finished_at or run.started_at or run.created_at,
-            "title": (run.output or run.input or "Run")[:120],
-            "status": run.status.value,
-            "run_id": run.id,
-        }
-        for run in runs[:10]
-    ]
-    now: dict[str, Any] = {"task": None, "run": None, "plan": [], "step": "", "usage": {}, "controls": {"stop": False, "steer": False, "desk": False}}
-    if running is not None:
+    runs = run_store.list_runs(agent_id, limit=50)
+    active = next(
+        (run for run in runs if run.status in (RunStatus.RUNNING, RunStatus.WAITING)),
+        None,
+    )
+    completed = [run for run in runs if run.status is RunStatus.COMPLETED][:10]
+
+    now: dict[str, Any] = {
+        "task": None,
+        "run": None,
+        "plan": [],
+        "step": "Ready for work" if agent.status.value == "idle" else agent.status.value,
+        "usage": {},
+        "controls": {
+            "stop": False,
+            "steer": False,
+            "desk": bool(agent.capabilities.desk_profile),
+        },
+    }
+    if active is not None:
+        plan = [
+            {
+                "label": str(item.get("label") or item.get("tool") or ""),
+                "status": str(item.get("status") or "done"),
+                "kind": str(item.get("type") or ""),
+            }
+            for item in active.trace[-20:]
+            if item.get("label") or item.get("tool")
+        ]
+        active_review = review_store.pending_for_run(active.id)
         now = {
-            "task": None,
-            "run": running.to_dict(),
-            "plan": [],
-            "step": "Working",
-            "usage": running.usage,
-            "controls": {"stop": True, "steer": False, "desk": bool(agent.capabilities.desk_profile)},
+            "task": {"id": active.task_id, "title": active.input[:120]},
+            "run": active.to_dict(),
+            "plan": plan,
+            "step": read_models.run_step(active),
+            "usage": active.usage,
+            "controls": {
+                "stop": active.status in (RunStatus.RUNNING, RunStatus.WAITING),
+                "steer": False,
+                "desk": bool(agent.capabilities.desk_profile),
+            },
+            "waiting_review": (
+                read_models.review_view(active_review) if active_review is not None else None
+            ),
         }
+
+    activity: list[dict[str, Any]] = []
+    for run in runs[:12]:
+        items = read_models.activity_for_run(run)
+        if not items:
+            items = [
+                {
+                    "at": run.finished_at or run.started_at or run.created_at,
+                    "kind": "run",
+                    "label": (run.output or run.input or "Run")[:120],
+                    "status": run.status.value,
+                    "run_id": run.id,
+                }
+            ]
+        activity.extend(items)
+    activity.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
+
+    schedule = [
+        {
+            "trigger_id": trigger.id,
+            "label": (trigger.template or trigger.schedule or trigger.kind.value)[:120],
+            "schedule": trigger.schedule,
+            "next_fire_at": trigger.next_fire_at,
+            "kind": trigger.kind.value,
+        }
+        for trigger in trigger_store.list_upcoming(limit=50)
+        if trigger.target_type == TriggerTarget.AGENT and trigger.target_id == agent.id
+    ]
+
     return {
         "agent": agent.to_dict(),
         "readiness": readiness(agent),
         "now": now,
         "goals": [],
-        "outcomes": [],
-        "activity": activity,
-        "schedule": [],
+        "outcomes": [read_models.outcome_view(run) for run in completed],
+        "activity": activity[:30],
+        "schedule": schedule,
         "memory": [],
-        "workspace": {"files": [], "artifacts": []},
+        "workspace": read_models.workspace_view(agent),
         "capabilities": {
             "tools": tool_inventory(agent),
             "skills": list(agent.capabilities.skills),

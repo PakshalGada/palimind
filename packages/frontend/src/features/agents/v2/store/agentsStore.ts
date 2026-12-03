@@ -1,14 +1,19 @@
 import { useSyncExternalStore } from 'react';
 import { agentsV2Api } from '../api/agentsApi';
+import { connectAgentEvents, disconnectAgentEvents } from './events';
 import type {
   AgentEventV2,
+  AgentHomeV2,
   AgentStatusV2,
   AgentSummaryV2,
+  AgentTabV2,
   AgentsRouteV2,
+  ControlRoomV2,
   LiveRunV2,
   LiveStepV2,
   MessageV2,
   NewAgentPayloadV2,
+  ReviewV2,
   ThreadV2,
 } from '../types';
 
@@ -28,16 +33,26 @@ export interface AgentsV2Snapshot {
   connected: boolean;
   newAgentOpen: boolean;
   newAgentPreset: string;
+  controlRoom: ControlRoomV2 | null;
+  controlLoading: boolean;
+  reviews: ReviewV2[];
+  homes: Record<string, AgentHomeV2>;
+  homeLoading: Record<string, boolean>;
+  reviewBusy: Record<string, boolean>;
 }
 
 function currentRoute(): AgentsRouteV2 {
-  if (typeof window === 'undefined') return { view: 'index', agentId: null };
+  if (typeof window === 'undefined') return { view: 'index', agentId: null, tab: 'home' };
   const value = window.location.hash.replace(/^#\/?/, '');
   const parts = value.split('/');
   if (parts[0] === 'agents' && parts[1] === 'agent' && parts[2]) {
-    return { view: 'agent', agentId: parts[2] };
+    return {
+      view: 'agent',
+      agentId: parts[2],
+      tab: parts[3] === 'chat' ? 'chat' : 'home',
+    };
   }
-  return { view: 'index', agentId: null };
+  return { view: 'index', agentId: null, tab: 'home' };
 }
 
 const INITIAL: AgentsV2Snapshot = {
@@ -56,6 +71,12 @@ const INITIAL: AgentsV2Snapshot = {
   connected: false,
   newAgentOpen: false,
   newAgentPreset: '',
+  controlRoom: null,
+  controlLoading: false,
+  reviews: [],
+  homes: {},
+  homeLoading: {},
+  reviewBusy: {},
 };
 
 let snapshot: AgentsV2Snapshot = INITIAL;
@@ -128,6 +149,70 @@ export async function ensureAgentsLoaded(): Promise<void> {
   await refreshAgents();
 }
 
+export async function refreshControlRoom(): Promise<void> {
+  emit({ controlLoading: true });
+  try {
+    const data = await agentsV2Api.controlRoom();
+    emit({
+      controlRoom: data,
+      reviews: data.needs_you || [],
+      controlLoading: false,
+      agents: data.agents || snapshot.agents,
+      loaded: true,
+    });
+  } catch (reason) {
+    emit({ controlLoading: false, error: errorText(reason) });
+  }
+}
+
+export async function refreshAgentHome(agentId: string): Promise<void> {
+  if (snapshot.homeLoading[agentId]) return;
+  emit({ homeLoading: { ...snapshot.homeLoading, [agentId]: true } });
+  try {
+    const home = await agentsV2Api.home(agentId);
+    emit({
+      homes: { ...snapshot.homes, [agentId]: home },
+      homeLoading: { ...snapshot.homeLoading, [agentId]: false },
+    });
+  } catch (reason) {
+    emit({
+      homeLoading: { ...snapshot.homeLoading, [agentId]: false },
+      error: errorText(reason),
+    });
+  }
+}
+
+export async function decideReview(
+  reviewId: string,
+  action: 'approve' | 'block' | 'answer',
+  options: { scope?: string; answer?: string; decision?: string } = {},
+): Promise<void> {
+  if (snapshot.reviewBusy[reviewId]) return;
+  emit({ reviewBusy: { ...snapshot.reviewBusy, [reviewId]: true } });
+  try {
+    if (action === 'approve') {
+      await agentsV2Api.approveReview(reviewId, options.scope || 'once');
+    } else if (action === 'block') {
+      await agentsV2Api.blockReview(reviewId, options.decision || '');
+    } else {
+      await agentsV2Api.answerReview(reviewId, options.answer || '');
+    }
+    const review = snapshot.reviews.find((item) => item.id === reviewId);
+    await refreshControlRoom();
+    if (review?.agent_id) {
+      await refreshAgentHome(review.agent_id);
+      window.setTimeout(() => {
+        if (review.thread_id) void loadMessages(review.thread_id);
+        void refreshAgentHome(review.agent_id);
+      }, 700);
+    }
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  } finally {
+    emit({ reviewBusy: { ...snapshot.reviewBusy, [reviewId]: false } });
+  }
+}
+
 export async function loadThreads(agentId: string): Promise<void> {
   try {
     const data = await agentsV2Api.listThreads(agentId);
@@ -172,18 +257,28 @@ function applyRoute(route: AgentsRouteV2): void {
 export function navigate(route: AgentsRouteV2): void {
   applyRoute(route);
   if (typeof window !== 'undefined') {
-    const hash = route.view === 'agent' && route.agentId ? `#agents/agent/${route.agentId}` : '#agents';
+    const base =
+      route.view === 'agent' && route.agentId
+        ? `#agents/agent/${route.agentId}`
+        : '#agents';
+    const hash = route.tab === 'chat' && route.view === 'agent' ? `${base}/chat` : base;
     if (window.location.hash !== hash) window.location.hash = hash;
   }
 }
 
-export async function selectAgent(agentId: string): Promise<void> {
-  navigate({ view: 'agent', agentId });
-  if (!snapshot.threads[agentId]) await loadThreads(agentId);
+export async function selectAgent(agentId: string, tab: AgentTabV2 = 'home'): Promise<void> {
+  navigate({ view: 'agent', agentId, tab });
+  if (tab === 'chat' && !snapshot.threads[agentId]) await loadThreads(agentId);
+  if (tab === 'home') void refreshAgentHome(agentId);
+}
+
+export function setAgentTab(agentId: string, tab: AgentTabV2): void {
+  navigate({ view: 'agent', agentId, tab });
+  if (tab === 'home') void refreshAgentHome(agentId);
 }
 
 export function openIndex(): void {
-  navigate({ view: 'index', agentId: null });
+  navigate({ view: 'index', agentId: null, tab: 'home' });
 }
 
 export function openNewAgent(preset = ''): void {
@@ -370,16 +465,35 @@ export async function stopRun(agentId: string): Promise<void> {
   }
 }
 
+export async function stopRunById(runId: string): Promise<void> {
+  try {
+    await agentsV2Api.stopRun(runId);
+    await refreshControlRoom();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
 // ── event stream ─────────────────────────────────────────────────────────
 
-let source: EventSource | null = null;
 let refreshTimer: number | undefined;
+let dashboardTimer: number | undefined;
 
 function scheduleRefresh(): void {
   if (typeof window === 'undefined') return;
   window.clearTimeout(refreshTimer);
   refreshTimer = window.setTimeout(() => {
     void refreshAgents();
+  }, 250);
+}
+
+function scheduleDashboard(agentId = ''): void {
+  if (typeof window === 'undefined') return;
+  window.clearTimeout(dashboardTimer);
+  dashboardTimer = window.setTimeout(() => {
+    void refreshControlRoom();
+    const target = agentId || snapshot.selectedAgentId || '';
+    if (target) void refreshAgentHome(target);
   }, 250);
 }
 
@@ -409,12 +523,14 @@ function handleEvent(event: AgentEventV2): void {
       const agentId = String(data.agent_id || '');
       const status = String(data.status || 'idle') as AgentStatusV2;
       if (agentId) setAgentStatus(agentId, status);
+      scheduleDashboard(agentId);
       break;
     }
     case 'agent.created':
     case 'agent.updated':
     case 'agent.archived':
       scheduleRefresh();
+      scheduleDashboard();
       break;
     case 'message.created': {
       const message = data as unknown as MessageV2;
@@ -426,7 +542,7 @@ function handleEvent(event: AgentEventV2): void {
       if (!threadId) break;
       const live = ensureLive(threadId, String(data.run_id || ''));
       const full = typeof data.full === 'string' ? data.full : `${live.text}${String(data.text || '')}`;
-      patchLive(threadId, { text: full, status: 'working' });
+      patchLive(threadId, { text: full, status: live.status === 'waiting' ? 'waiting' : 'working' });
       break;
     }
     case 'run.started': {
@@ -438,11 +554,23 @@ function handleEvent(event: AgentEventV2): void {
         if (!live.runId && runId) patchLive(threadId, { runId });
       }
       if (agentId) setAgentStatus(agentId, 'working');
+      scheduleDashboard(agentId);
+      break;
+    }
+    case 'run.step': {
+      const threadId = String(data.thread_id || '');
+      if (!threadId) break;
+      const live = ensureLive(threadId, String(data.run_id || ''));
+      const phase = String(data.phase || '');
+      const status = phase === 'waiting' ? 'waiting' : live.status === 'waiting' ? 'working' : live.status;
+      patchLive(threadId, { status });
+      scheduleDashboard(String(data.agent_id || ''));
       break;
     }
     case 'run.tool': {
       const threadId = String(data.thread_id || '');
       if (threadId) updateStep(threadId, data);
+      scheduleDashboard(String(data.agent_id || ''));
       break;
     }
     case 'run.completed': {
@@ -456,6 +584,7 @@ function handleEvent(event: AgentEventV2): void {
       }
       if (agentId) setAgentStatus(agentId, 'idle');
       scheduleRefresh();
+      scheduleDashboard(agentId);
       break;
     }
     case 'run.failed': {
@@ -463,32 +592,38 @@ function handleEvent(event: AgentEventV2): void {
       const agentId = String(data.agent_id || '');
       if (threadId) patchLive(threadId, { status: 'failed', error: String(data.error || 'Run failed') });
       if (agentId) setAgentStatus(agentId, 'error');
+      scheduleDashboard(agentId);
       break;
     }
+    case 'review.created':
+    case 'review.resolved':
+    case 'approval.requested':
+    case 'approval.resolved':
+    case 'question.asked':
+    case 'question.answered':
+      scheduleDashboard(String(data.agent_id || ''));
+      break;
     default:
       break;
   }
 }
 
 export function connectEvents(): void {
-  if (typeof window === 'undefined' || typeof EventSource === 'undefined' || source) return;
-  const next = new EventSource('/api/v2/events', { withCredentials: true });
-  source = next;
-  next.onopen = () => emit({ connected: true });
-  next.onerror = () => emit({ connected: false });
-  next.onmessage = (message) => {
-    try {
-      const event = JSON.parse(message.data) as AgentEventV2;
-      handleEvent(event);
-    } catch {
-      // A malformed frame must not break the stream.
+  connectAgentEvents(handleEvent, (connected) => {
+    emit({ connected });
+    if (connected) {
+      // Reconnect catch-up. The EventSource replays missed events; the read
+      // models are refreshed once so a long disconnect cannot leave stale
+      // counts.
+      void refreshControlRoom();
+      const agentId = snapshot.selectedAgentId;
+      if (agentId) void refreshAgentHome(agentId);
     }
-  };
+  });
 }
 
 export function disconnectEvents(): void {
-  source?.close();
-  source = null;
+  disconnectAgentEvents();
   emit({ connected: false });
 }
 

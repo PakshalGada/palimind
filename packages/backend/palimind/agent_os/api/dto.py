@@ -104,5 +104,14 @@ class LegacyImportIn(BaseModel):
     update_existing: bool = False
 
 
+class ReviewDecisionIn(BaseModel):
+    scope: str = "once"
+    decision: str = ""
+
+
+class ReviewAnswerIn(BaseModel):
+    answer: str
+
+
 def dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(exclude_none=True, exclude_unset=True)

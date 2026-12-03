@@ -3,20 +3,27 @@ import { AppIcon } from '../../../../ui/AppIcon';
 import { Avatar, Button, Chip, IconButton } from '../../../../ui/primitives';
 import { StatusPill } from '../components/StatusPill';
 import AgentChatV2 from './AgentChatV2';
+import AgentHomeV2 from './AgentHomeV2';
 import {
+  decideReview,
   loadThreads,
   newThread,
   openIndex,
+  refreshAgentHome,
+  setAgentTab,
   useAgentsV2,
 } from '../store/agentsStore';
 
 export default function AgentViewV2() {
   const state = useAgentsV2();
   const agent = state.agents.find((item) => item.id === state.route.agentId) ?? null;
+  const tab = state.route.tab;
 
   useEffect(() => {
-    if (agent && !state.threads[agent.id]) void loadThreads(agent.id);
-  }, [agent, state.threads]);
+    if (!agent) return;
+    if (!state.threads[agent.id]) void loadThreads(agent.id);
+    if (!state.homes[agent.id]) void refreshAgentHome(agent.id);
+  }, [agent, state.threads, state.homes]);
 
   if (!agent) {
     return (
@@ -38,6 +45,9 @@ export default function AgentViewV2() {
 
   const threads = state.threads[agent.id] || [];
   const activeThreadId = state.activeThread[agent.id] || '';
+  const pendingReview = state.reviews.find(
+    (review) => review.thread_id === activeThreadId && review.status === 'pending',
+  );
 
   return (
     <div className="a2-agent">
@@ -59,11 +69,35 @@ export default function AgentViewV2() {
             {agent.autonomy === 'act' ? 'Act' : 'Ask'}
           </Chip>
         </div>
-        <Button size="sm" onClick={() => void newThread(agent.id)}>
-          <AppIcon name="plus" size={13} />
-          New thread
-        </Button>
+        {tab === 'chat' ? (
+          <Button size="sm" onClick={() => void newThread(agent.id)}>
+            <AppIcon name="plus" size={13} />
+            New thread
+          </Button>
+        ) : (
+          <Button size="sm" variant="primary" onClick={() => setAgentTab(agent.id, 'chat')}>
+            <AppIcon name="chat" size={13} />
+            Give work
+          </Button>
+        )}
       </header>
+
+      <nav className="a2-tabs" aria-label="Agent sections">
+        <button
+          type="button"
+          className={`a2-tab${tab === 'home' ? ' is-active' : ''}`}
+          onClick={() => setAgentTab(agent.id, 'home')}
+        >
+          Home
+        </button>
+        <button
+          type="button"
+          className={`a2-tab${tab === 'chat' ? ' is-active' : ''}`}
+          onClick={() => setAgentTab(agent.id, 'chat')}
+        >
+          Chat
+        </button>
+      </nav>
 
       {!agent.readiness.ready && (
         <div className="a2-banner a2-banner--warn">
@@ -71,16 +105,33 @@ export default function AgentViewV2() {
         </div>
       )}
 
-      <AgentChatV2
-        agentId={agent.id}
-        agentName={agent.display_name || agent.name}
-        ready={agent.readiness.ready}
-        threads={threads}
-        activeThreadId={activeThreadId}
-        messages={activeThreadId ? state.messages[activeThreadId] || [] : []}
-        live={activeThreadId ? state.live[activeThreadId] : undefined}
-        onNewThread={() => void newThread(agent.id)}
-      />
+      {tab === 'chat' ? (
+        <AgentChatV2
+          agentId={agent.id}
+          agentName={agent.display_name || agent.name}
+          ready={agent.readiness.ready}
+          threads={threads}
+          activeThreadId={activeThreadId}
+          messages={activeThreadId ? state.messages[activeThreadId] || [] : []}
+          live={activeThreadId ? state.live[activeThreadId] : undefined}
+          review={pendingReview}
+          reviewBusy={pendingReview ? Boolean(state.reviewBusy[pendingReview.id]) : false}
+          onApprove={(scope) =>
+            pendingReview && void decideReview(pendingReview.id, 'approve', { scope })
+          }
+          onBlock={() => pendingReview && void decideReview(pendingReview.id, 'block')}
+          onAnswer={(answer) =>
+            pendingReview && void decideReview(pendingReview.id, 'answer', { answer })
+          }
+          onNewThread={() => void newThread(agent.id)}
+        />
+      ) : (
+        <AgentHomeV2
+          agentId={agent.id}
+          home={state.homes[agent.id] || null}
+          loading={Boolean(state.homeLoading[agent.id])}
+        />
+      )}
     </div>
   );
 }

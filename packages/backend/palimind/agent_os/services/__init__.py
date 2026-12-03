@@ -1,5 +1,30 @@
-"""Agent OS use-cases and read models."""
+"""Agent OS use-cases and read models.
 
-from palimind.agent_os.services import agents, chat
+Submodules are imported lazily.  The turn engine depends on the review service
+and the chat service depends on the engine; eager imports here would create a
+package-level import cycle.
+"""
 
-__all__ = ["agents", "chat"]
+from __future__ import annotations
+
+from importlib import import_module
+from types import ModuleType
+
+_SUBMODULES = {
+    "agents",
+    "chat",
+    "control_room",
+    "read_models",
+    "reviews",
+}
+
+
+def __getattr__(name: str) -> ModuleType:
+    if name in _SUBMODULES:
+        module = import_module(f"{__name__}.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(name)
+
+
+__all__ = sorted(_SUBMODULES)

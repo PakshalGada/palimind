@@ -21,6 +21,7 @@ import { GhostCursorMark, targetFromSearch } from '../src/features/desktop/Ghost
 import { ApprovalCard } from '../src/features/desktop/ComputerUsePanel';
 import MessageActions from '../src/components/MessageActions';
 import AgentIndexV2 from '../src/features/agents/v2/AgentIndexV2';
+import ReviewCard from '../src/features/agents/v2/components/ReviewCard';
 
 const now = 1_000_000;
 
@@ -473,6 +474,72 @@ check('agents v2 empty state', agentsEmptyHtml, [
   'Hire your first teammate',
   'Research analyst',
   'New agent',
+]);
+
+const approvalReview = {
+  id: 'rev_1',
+  run_id: 'run_1',
+  agent_id: 'ag_1',
+  agent_name: 'Research',
+  thread_id: 'thr_1',
+  task_id: '',
+  run_status: 'waiting',
+  thread_title: 'Weekly brief',
+  kind: 'approval' as const,
+  title: 'Approve: Run `echo hi`',
+  summary: 'exec_local is ask by default',
+  evidence: {
+    tool: 'shell',
+    action_class: 'exec_local',
+    resource: '',
+    summary: 'Run `echo hi`',
+    args: { command: 'echo hi' },
+  },
+  status: 'pending' as const,
+  decision: '',
+  decided_at: null,
+  decided_by: '',
+  created_at: '2026-01-01T00:00:00Z',
+  age_seconds: 42,
+};
+const agentApprovalHtml = renderToStaticMarkup(
+  React.createElement(ReviewCard, {
+    review: approvalReview,
+    onApprove: noop,
+    onBlock: noop,
+    onAnswer: noop,
+  }),
+);
+check('agents v2 approval card', agentApprovalHtml, [
+  'Approve: Run `echo hi`',
+  'Allow once',
+  'Always allow',
+  'Block',
+  'shell',
+  'exec_local',
+]);
+
+const questionReview = {
+  ...approvalReview,
+  id: 'rev_2',
+  kind: 'question' as const,
+  title: 'Question from agent',
+  summary: 'Which folder should I read?',
+  evidence: { question: 'Which folder should I read?', options: ['papers', 'notes'] },
+};
+const questionHtml = renderToStaticMarkup(
+  React.createElement(ReviewCard, {
+    review: questionReview,
+    onApprove: noop,
+    onBlock: noop,
+    onAnswer: noop,
+  }),
+);
+check('agents v2 question card', questionHtml, [
+  'Which folder should I read?',
+  'papers',
+  'notes',
+  'Answer',
 ]);
 
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures})`);

@@ -17,6 +17,7 @@ from palimind.agent_os.engine.tools import ToolExecutor, evaluate
 from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import chat
 from palimind.agent_os.store import agents as agent_store
+from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import schema as schema_store
 from palimind.agents.providers.base import ProviderCapabilities, ProviderEvent
 from palimind.agents.tools.base import Tool, ToolContext, ToolResult
@@ -27,6 +28,7 @@ from palimind.storage import state_store
 def isolated(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("PALIMIND_STATE_DB", str(tmp_path / "state.db"))
     monkeypatch.setenv("PALIMIND_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PALIMIND_REVIEW_TIMEOUT", "5")
     state_store._initialised.clear()
     schema_store.reset_for_tests()
     chat.reset_for_tests()
@@ -136,7 +138,7 @@ def test_tool_call_executes_and_returns_to_model() -> None:
     assert provider.calls[1][-1]["content"].startswith("Tool 'echo' returned:")
 
 
-def test_risky_tool_is_denied_when_autonomy_is_ask() -> None:
+def test_risky_tool_waits_for_approval_and_can_be_blocked() -> None:
     class ShellTool(Tool):
         name = "shell"
         description = "Run a command"
@@ -161,12 +163,32 @@ def test_risky_tool_is_denied_when_autonomy_is_ask() -> None:
         provider_factory=lambda _pid: provider,
         tool_executor=ToolExecutor(registry={"shell": ShellTool()}),
     )
-    result = asyncio.run(chat.send_and_wait(agent.id, "run ls", engine=engine))
-    assert result["run"].status is RunStatus.COMPLETED
-    tool_events = [item for item in result["run"].trace if item["type"] == ev.RUN_TOOL]
+    from palimind.agent_os.services import reviews as review_service
+    from palimind.agent_os.store import reviews as review_store
+
+    async def scenario():
+        result = chat.send_message(agent.id, "run ls", wait=True, engine=engine)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 2
+        review = None
+        while loop.time() < deadline:
+            pending = review_store.pending_reviews(agent_id=agent.id)
+            if pending:
+                review = pending[0]
+                break
+            await asyncio.sleep(0.01)
+        assert review is not None
+        review_service.block(review.id, reason="not allowed")
+        await result["task"]
+        return result["run"].id
+
+    run_id = asyncio.run(scenario())
+    run = run_store.get_run(run_id)
+    assert run.status is RunStatus.COMPLETED
+    tool_events = [item for item in run.trace if item["type"] == ev.RUN_TOOL]
     assert tool_events and tool_events[0]["status"] == "error"
     assert provider.calls[1][-1]["content"].startswith("Tool 'shell' returned:")
-    assert "Blocked by policy" in provider.calls[1][-1]["content"]
+    assert "blocked" in provider.calls[1][-1]["content"].lower()
 
 
 def test_autonomy_act_allows_a_risky_tool() -> None:

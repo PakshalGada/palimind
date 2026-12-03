@@ -154,6 +154,33 @@ def tool_schemas(agent: Agent) -> list[dict[str, Any]]:
                 },
             }
         )
+    # ``ask_user`` is a virtual tool: it is not in the registry because it
+    # suspends the run and waits for a human rather than running a capability.
+    if not any(item["function"]["name"] == "ask_user" for item in schemas):
+        schemas.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": "ask_user",
+                    "description": (
+                        "Ask the user one short question when a decision blocks you. "
+                        "The run waits in the inbox until they answer."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "question": {"type": "string", "description": "One short question"},
+                            "options": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Optional concrete choices",
+                            },
+                        },
+                        "required": ["question"],
+                    },
+                },
+            }
+        )
     return schemas
 
 
@@ -253,6 +280,25 @@ class ToolExecutor:
     def registry(self) -> dict[str, Any]:
         return self._registry if self._registry is not None else _registry()
 
+    def prepare(
+        self,
+        agent: Agent,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+    ) -> tuple[Any | None, ToolDecision | None, str]:
+        """Resolve a tool and evaluate it without executing.
+
+        Returns ``(tool, decision, error)``.  ``error`` is a model-readable
+        message when the tool is unknown or not enabled.
+        """
+        registry = self.registry()
+        if name not in allowed_tool_names(agent, registry):
+            return None, None, f"Tool '{name}' is not enabled for this agent."
+        tool = registry.get(name)
+        if tool is None:
+            return None, None, f"Unknown tool: {name}"
+        return tool, evaluate(agent, tool, dict(arguments or {})), ""
+
     async def execute(
         self,
         agent: Agent,
@@ -262,19 +308,10 @@ class ToolExecutor:
         run_id: str = "",
         thread_id: str = "",
     ) -> ToolExecution:
-        registry = self.registry()
-        if name not in allowed_tool_names(agent, registry):
-            return ToolExecution(
-                name=name,
-                ok=False,
-                error=f"Tool '{name}' is not enabled for this agent.",
-            )
-        tool = registry.get(name)
-        if tool is None:
-            return ToolExecution(name=name, ok=False, error=f"Unknown tool: {name}")
-
-        args = dict(arguments or {})
-        decision = evaluate(agent, tool, args)
+        tool, decision, error = self.prepare(agent, name, arguments)
+        if error:
+            return ToolExecution(name=name, ok=False, error=error)
+        assert tool is not None and decision is not None
         if not decision.allowed:
             return ToolExecution(
                 name=name,
@@ -285,7 +322,28 @@ class ToolExecutor:
                 ),
                 decision=decision,
             )
+        return await self.execute_prepared(
+            agent,
+            tool,
+            name,
+            arguments,
+            decision=decision,
+            run_id=run_id,
+            thread_id=thread_id,
+        )
 
+    async def execute_prepared(
+        self,
+        agent: Agent,
+        tool: Any,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        decision: ToolDecision | None = None,
+        run_id: str = "",
+        thread_id: str = "",
+    ) -> ToolExecution:
+        args = dict(arguments or {})
         from palimind.agents.tools.base import ToolContext
 
         root = workspace_root(agent)

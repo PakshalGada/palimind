@@ -141,7 +141,7 @@ export interface AgentEventV2 {
 export interface LiveRunV2 {
   runId: string;
   threadId: string;
-  status: 'working' | 'completed' | 'failed' | 'cancelled';
+  status: 'working' | 'waiting' | 'completed' | 'failed' | 'cancelled';
   text: string;
   steps: LiveStepV2[];
   error: string;
@@ -157,6 +157,129 @@ export interface LiveStepV2 {
 export interface AgentsRouteV2 {
   view: 'index' | 'agent';
   agentId: string | null;
+  tab: AgentTabV2;
+}
+
+export type AgentTabV2 = 'home' | 'chat';
+
+export type ReviewKindV2 = 'approval' | 'outcome' | 'question' | 'takeover';
+export type ReviewStatusV2 = 'pending' | 'approved' | 'changes' | 'blocked';
+
+export interface ReviewV2 {
+  id: string;
+  run_id: string;
+  agent_id: string;
+  agent_name: string;
+  thread_id: string;
+  task_id: string;
+  run_status: string;
+  thread_title: string;
+  kind: ReviewKindV2;
+  title: string;
+  summary: string;
+  evidence: {
+    tool?: string;
+    args?: Record<string, unknown>;
+    action_class?: string;
+    resource?: string;
+    summary?: string;
+    question?: string;
+    options?: string[];
+    [key: string]: unknown;
+  };
+  status: ReviewStatusV2;
+  decision: string;
+  decided_at: string | null;
+  decided_by: string;
+  created_at: string;
+  age_seconds: number;
+}
+
+export interface WorkingRunV2 {
+  run_id: string;
+  agent: { id: string; name: string; display_name: string; status?: string; model?: Record<string, unknown> };
+  thread_id: string;
+  task_id: string;
+  title: string;
+  step: string;
+  started_at: string | null;
+  started_epoch: number | null;
+  usage: Record<string, unknown>;
+  controls: { stop: boolean; steer: boolean; desk: boolean };
+}
+
+export interface OutcomeV2 {
+  run_id: string;
+  agent: { id: string; name: string; display_name: string };
+  thread_id: string;
+  title: string;
+  summary: string;
+  output: string;
+  finished_at: string | null;
+  finished_epoch: number | null;
+  artifacts: Record<string, unknown>[];
+  review_id: string;
+  needs_review: boolean;
+}
+
+export interface UpcomingV2 {
+  trigger_id: string;
+  target_type: string;
+  target_id: string;
+  agent: { id: string; name: string; display_name: string };
+  kind: string;
+  schedule: string;
+  template: string;
+  next_fire_at: string | null;
+  next_fire_epoch: number | null;
+  label: string;
+}
+
+export interface ControlRoomV2 {
+  counts: {
+    agents: number;
+    working: number;
+    needs_you: number;
+    scheduled: number;
+    budget_used: number;
+  };
+  needs_you: ReviewV2[];
+  working: WorkingRunV2[];
+  upcoming: UpcomingV2[];
+  outcomes: OutcomeV2[];
+  agents: AgentSummaryV2[];
+}
+
+export interface AgentHomeNowV2 {
+  task: null | { id: string; title: string };
+  run: RunV2 | null;
+  plan: { label: string; status: string; kind: string }[];
+  step: string;
+  usage: Record<string, unknown>;
+  controls: { stop: boolean; steer: boolean; desk: boolean };
+  waiting_review?: ReviewV2 | null;
+}
+
+export interface AgentHomeV2 {
+  agent: AgentV2;
+  readiness: ReadinessV2;
+  now: AgentHomeNowV2;
+  goals: Record<string, unknown>[];
+  outcomes: OutcomeV2[];
+  activity: { at: string; kind: string; label: string; status: string; run_id: string }[];
+  schedule: { trigger_id: string; label: string; schedule: string; next_fire_at: string | null; kind: string }[];
+  memory: Record<string, unknown>[];
+  workspace: {
+    files: { name: string; path: string; size: number }[];
+    artifacts: Record<string, unknown>[];
+    root: string;
+  };
+  capabilities: {
+    tools: { name: string; description: string; permissions?: string[]; action_classes?: string[] }[];
+    skills: string[];
+    mcp_servers: string[];
+  };
+  threads: ThreadV2[];
 }
 
 export interface NewAgentPayloadV2 {

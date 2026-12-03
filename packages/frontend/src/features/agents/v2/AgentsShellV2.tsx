@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import AgentIndexV2 from './AgentIndexV2';
 import AgentViewV2 from './agent/AgentViewV2';
 import NewAgentDialog from './components/NewAgentDialog';
-import { connectEvents, ensureAgentsLoaded, useAgentsV2 } from './store/agentsStore';
+import { connectEvents, ensureAgentsLoaded, refreshControlRoom, useAgentsV2 } from './store/agentsStore';
 import './agents-v2.css';
 
 export default function AgentsShellV2() {
@@ -10,6 +10,7 @@ export default function AgentsShellV2() {
 
   useEffect(() => {
     void ensureAgentsLoaded();
+    void refreshControlRoom();
     connectEvents();
   }, []);
 

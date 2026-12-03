@@ -123,6 +123,86 @@ def test_agent_message_route_creates_a_thread(client) -> None:
     assert client.get(f"/api/v2/agents/{agent_id}/threads").json()["threads"][0]["id"] == thread_id
 
 
+def test_control_room_reviews_and_agent_home_routes(client) -> None:
+    from palimind.agent_os.domain.models import RunStatus
+    from palimind.agent_os.engine.tools import evaluate
+    from palimind.agent_os.services import reviews as review_service
+    from palimind.agent_os.services.agents import get_agent
+    from palimind.agent_os.store import runs as run_store
+    from palimind.agent_os.store import threads as thread_store
+    from palimind.agents.tools.base import Tool, ToolContext, ToolResult
+
+    class ShellTool(Tool):
+        name = "shell"
+        description = "Run a command"
+        permissions = ("shell",)
+        timeout_s = 5
+
+        async def run(self, ctx: ToolContext, command: str = "") -> ToolResult:
+            return ToolResult(ok=True, output="ok")
+
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+    thread = thread_store.create_thread(agent_id, title="Review thread")
+    run = run_store.create_run(agent_id, thread_id=thread.id, input="do the thing")
+    run_store.start_run(run.id)
+    agent = get_agent(agent_id)
+    review = review_service.create_approval(
+        agent,
+        run,
+        thread,
+        tool="shell",
+        arguments={"command": "echo hi"},
+        decision=evaluate(agent, ShellTool(), {"command": "echo hi"}),
+    )
+
+    room = client.get("/api/v2/control-room")
+    assert room.status_code == 200
+    body = room.json()
+    assert body["counts"]["needs_you"] == 1
+    assert body["needs_you"][0]["id"] == review.id
+    assert body["working"][0]["run_id"] == run.id
+
+    inbox = client.get("/api/v2/inbox")
+    assert inbox.json()["reviews"][0]["id"] == review.id
+
+    approved = client.post(
+        f"/api/v2/reviews/{review.id}/approve", json={"scope": "once"}
+    )
+    assert approved.status_code == 200
+    assert approved.json()["review"]["status"] == "approved"
+    assert client.get("/api/v2/control-room").json()["counts"]["needs_you"] == 0
+
+    run_store.finish_run(run.id, status=RunStatus.COMPLETED, output="A short result")
+    home = client.get(f"/api/v2/agents/{agent_id}/home").json()
+    assert home["outcomes"][0]["run_id"] == run.id
+    assert home["outcomes"][0]["summary"] == "A short result"
+    assert home["workspace"]["root"]
+
+
+def test_question_answer_route(client) -> None:
+    from palimind.agent_os.domain.models import ReviewKind
+    from palimind.agent_os.services import reviews as review_service
+    from palimind.agent_os.store import reviews as review_store
+    from palimind.agent_os.store import runs as run_store
+    from palimind.agent_os.store import threads as thread_store
+
+    agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
+    thread = thread_store.create_thread(agent_id)
+    run = run_store.create_run(agent_id, thread_id=thread.id, input="ask")
+    from palimind.agent_os.services.agents import get_agent
+
+    review = review_service.create_question(
+        get_agent(agent_id), run, thread, question="Which folder?", options=["papers", "notes"]
+    )
+    assert review.kind is ReviewKind.QUESTION
+    answered = client.post(
+        f"/api/v2/reviews/{review.id}/answer", json={"answer": "papers"}
+    )
+    assert answered.status_code == 200
+    assert answered.json()["review"]["status"] == "approved"
+    assert review_store.get_review(review.id).decision == "papers"
+
+
 def test_sse_feed_replays_after_last_event_id(client) -> None:
     first = events.publish_sync("agent.created", {"agent_id": "one"})
     second = events.publish_sync("agent.updated", {"agent_id": "two"})

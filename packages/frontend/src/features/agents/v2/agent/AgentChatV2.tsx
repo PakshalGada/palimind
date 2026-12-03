@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { AppIcon } from '../../../../ui/AppIcon';
 import { Button, Select, TextArea } from '../../../../ui/primitives';
 import { StatusMark } from '../../../../ui/StatusMark';
+import ReviewCard from '../components/ReviewCard';
 import { openThread, sendMessage, stopRun } from '../store/agentsStore';
-import type { LiveRunV2, MessageV2, ThreadV2 } from '../types';
+import type { LiveRunV2, MessageV2, ReviewV2, ThreadV2 } from '../types';
 
 const SUGGESTIONS = [
   'Summarize what is in my workspace.',
@@ -19,6 +20,11 @@ export default function AgentChatV2({
   activeThreadId,
   messages,
   live,
+  review,
+  reviewBusy,
+  onApprove,
+  onBlock,
+  onAnswer,
   onNewThread,
 }: {
   agentId: string;
@@ -28,20 +34,26 @@ export default function AgentChatV2({
   activeThreadId: string;
   messages: MessageV2[];
   live: LiveRunV2 | undefined;
+  review?: ReviewV2;
+  reviewBusy?: boolean;
+  onApprove: (scope: string) => void;
+  onBlock: () => void;
+  onAnswer: (answer: string) => void;
   onNewThread: () => void;
 }) {
   const [draft, setDraft] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
-  const working = live?.status === 'working';
+  const active = live?.status === 'working' || live?.status === 'waiting';
+  const waiting = live?.status === 'waiting' || Boolean(review);
   const shownMessages = messages.filter((message) => message.role !== 'tool');
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
-  }, [shownMessages.length, live?.text, live?.steps.length]);
+  }, [shownMessages.length, live?.text, live?.steps.length, review?.id]);
 
   const send = (text: string) => {
     const body = text.trim();
-    if (!body || working || !ready) return;
+    if (!body || active || waiting || !ready) return;
     setDraft('');
     void sendMessage(agentId, body);
   };
@@ -62,7 +74,7 @@ export default function AgentChatV2({
           ))}
         </Select>
         <span className="a2-chat__model">
-          {working ? 'working' : ready ? 'ready' : 'setup needed'}
+          {waiting ? 'needs you' : active ? 'working' : ready ? 'ready' : 'setup needed'}
         </span>
         <Button size="sm" variant="ghost" onClick={onNewThread}>
           <AppIcon name="plus" size={13} />
@@ -71,7 +83,7 @@ export default function AgentChatV2({
       </div>
 
       <div className="a2-chat__log" role="log" aria-live="polite" aria-label={`Chat with ${agentName}`}>
-        {shownMessages.length === 0 && !working && (
+        {shownMessages.length === 0 && !active && (
           <div className="a2-chat__intro">
             <p className="a2-eyebrow">New conversation</p>
             <h2 className="a2-chat__title">Give {agentName} some work.</h2>
@@ -110,13 +122,16 @@ export default function AgentChatV2({
           </article>
         ))}
 
-        {live && (working || live.status === 'failed') && (
+        {live && (active || live.status === 'failed') && (
           <article className="a2-msg a2-msg--assistant a2-msg--live">
             <div className="a2-msg__meta">
               <span>{agentName}</span>
               <span className="a2-live__state">
-                <StatusMark status={live.status === 'failed' ? 'error' : 'working'} size={12} />
-                {live.status === 'failed' ? 'Stopped' : 'Working'}
+                <StatusMark
+                  status={live.status === 'failed' ? 'error' : live.status === 'waiting' ? 'waiting' : 'working'}
+                  size={12}
+                />
+                {live.status === 'failed' ? 'Stopped' : live.status === 'waiting' ? 'Waiting for you' : 'Working'}
               </span>
             </div>
             {live.steps.length > 0 && (
@@ -134,6 +149,18 @@ export default function AgentChatV2({
             {live.error && <div className="a2-msg__error">{live.error}</div>}
           </article>
         )}
+        {review && (
+          <div className="a2-chat__review">
+            <ReviewCard
+              compact
+              review={review}
+              busy={reviewBusy}
+              onApprove={onApprove}
+              onBlock={onBlock}
+              onAnswer={onAnswer}
+            />
+          </div>
+        )}
         <div ref={endRef} />
       </div>
 
@@ -150,7 +177,9 @@ export default function AgentChatV2({
           rows={3}
           placeholder={
             ready
-              ? `Message ${agentName}…  Enter to send, Shift+Enter for a new line`
+              ? waiting
+                ? 'Answer the request above to continue…'
+                : `Message ${agentName}…  Enter to send, Shift+Enter for a new line`
               : 'Fix the setup issue above to start working.'
           }
           disabled={!ready}
@@ -161,7 +190,7 @@ export default function AgentChatV2({
             {live?.runId ? `run ${live.runId.slice(0, 14)}` : 'local'}
           </span>
           <div className="a2-composer__actions">
-            {working && (
+            {active && (
               <Button variant="ghost" size="sm" onClick={() => void stopRun(agentId)}>
                 <AppIcon name="stop" size={13} />
                 Stop
@@ -171,7 +200,7 @@ export default function AgentChatV2({
               variant="primary"
               size="sm"
               onClick={() => send(draft)}
-              disabled={!draft.trim() || working || !ready}
+              disabled={!draft.trim() || active || waiting || !ready}
             >
               <AppIcon name="send" size={13} />
               Send
