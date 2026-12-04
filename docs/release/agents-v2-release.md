@@ -20,6 +20,10 @@ around **Goal → Task → Run → Review**.
 - **Groups and memory** — teams/channels, shared timelines, task ownership,
   parent/child handoff with evidence, memory editor and learned-preference
   confirmation queue.
+- **Agent intelligence** — one tool surface shared with the legacy runtime,
+  a product-level conduct contract, progressive skills, essential vs searchable
+  memory, tool discovery with per-tool guidance, bounded context, and real
+  usage records. See [`agent-intelligence.md`](../agent-intelligence.md).
 
 ## Feature flags
 

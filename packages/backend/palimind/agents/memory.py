@@ -64,9 +64,23 @@ def _memory_path(agent_id: str) -> Path | None:
 
     registry = get_registry()
     defn = registry.get_by_id(agent_id)
-    if defn is None:
+    if defn is not None:
+        return memory_file_for(defn, getattr(registry, "field_root", None))
+    # Agent OS v2 agents live in the state database, not the legacy catalog.
+    # Give them a stable per-agent store instead of silently disabling memory.
+    import os
+    import re
+
+    if not str(agent_id or "").strip():
         return None
-    return memory_file_for(defn, getattr(registry, "field_root", None))
+    home = Path(os.environ.get("PALIMIND_HOME", str(Path.home() / ".palimind")))
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", str(agent_id))[:120]
+    path = home.expanduser() / "agent_memory" / f"{safe}.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return path
 
 
 def _now_iso() -> str:
@@ -209,6 +223,29 @@ def recall_memory(
     return relevant or entries[-limit:]
 
 
+def essential_memories(
+    agent_id: str, *, max_bytes: int = 8192
+) -> list[dict[str, Any]]:
+    """The entries an agent marked as always-present context.
+
+    Kept separate from searchable memory so the prompt stays small and stable.
+    The byte budget is enforced on the serialized text, not on entry count.
+    """
+    entries = [e for e in read_memory(agent_id) if e.get("essential") and not e.get("superseded_by")]
+    selected: list[dict[str, Any]] = []
+    used = 0
+    for entry in entries:
+        text = str(entry.get("content") or "").strip()
+        if not text:
+            continue
+        size = len(text.encode("utf-8"))
+        if selected and used + size > max(0, int(max_bytes or 8192)):
+            break
+        selected.append(entry)
+        used += size
+    return selected
+
+
 def append_memory(
     agent_id: str,
     entry_type: str,
@@ -218,6 +255,7 @@ def append_memory(
     supersedes: list[str] | None = None,
     source_run_id: str = "",
     embedding: list[float] | None = None,
+    essential: bool = False,
 ) -> dict[str, Any] | None:
     """Append a memory entry and return it.
 
@@ -247,6 +285,8 @@ def append_memory(
             "source_run_id": str(source_run_id or ""),
             "embedding": embedding or _embed_text(text),
         }
+        if essential:
+            entry["essential"] = True
         replace = {str(x) for x in (supersedes or []) if str(x).strip()}
         for old in entries:
             if old.get("id") in replace:

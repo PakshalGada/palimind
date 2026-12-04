@@ -712,6 +712,53 @@ def expand_skill(
     }
 
 
+def skill_index(
+    skill_ids: list[str] | None, workspace_root: Path | str | None = None
+) -> str:
+    """A compact skill catalogue for the prompt.
+
+    Only the id and description are sent.  The body is read with
+    :func:`read_skill` when the task actually matches, so fifty skills cost
+    fifty lines instead of fifty pages.
+    """
+    entries: list[str] = []
+    for sid in skill_ids or []:
+        skill = expand_skill(str(sid), workspace_root=workspace_root)
+        if not skill or not skill.get("enabled", True):
+            continue
+        description = str(skill.get("description") or "").strip()
+        line = f"- {skill['id']}: {skill.get('name') or skill['id']}"
+        if description:
+            line += f" — {description}"
+        entries.append(line)
+    if not entries:
+        return ""
+    return (
+        "[SKILLS]\n"
+        "Read a skill before using its procedure. Call read_skill with its id.\n"
+        + "\n".join(entries)
+        + "\n"
+    )
+
+
+def read_skill(
+    skill_id: str,
+    workspace_root: Path | str | None = None,
+    *,
+    max_chars: int = 12_000,
+) -> str:
+    """Return the full instructions for one skill, bounded for the prompt."""
+    skill = expand_skill(str(skill_id or "").strip(), workspace_root=workspace_root)
+    if not skill:
+        return f"Error: unknown or disabled skill '{skill_id}'."
+    body = str(skill.get("instructions") or "").strip()
+    if not body:
+        return f"Skill '{skill['id']}' has no instructions."
+    if len(body) > max_chars:
+        body = body[:max_chars] + "\n… (skill truncated)"
+    return f"## Skill: {skill.get('name') or skill['id']}\n{body}"
+
+
 def skill_tools(skill_ids: list[str] | None, workspace_root: Path | str | None = None) -> list[str]:
     """Union of the tools declared by the given skills (unknown ids ignored)."""
     tools: list[str] = []

@@ -13,9 +13,10 @@ from typing import Any, cast
 from palimind.agents import activity, approvals, questions
 from palimind.agents.catalog import AgentDefinition
 from palimind.agents.chat import append_chat
-from palimind.agents.memory import append_memory, recall_memory
+from palimind.agents.conduct import conduct_block
+from palimind.agents.memory import append_memory, essential_memories, recall_memory
 from palimind.agents.pricing import normalize_usage, usage_payload
-from palimind.agents.skills import skill_instructions, skill_tools
+from palimind.agents.skills import skill_index, skill_tools
 from palimind.llm.mixture_of_expert.agents import run_agent
 from palimind.llm.mixture_of_expert.tools import set_tool_context
 from palimind.settings import (
@@ -1194,6 +1195,16 @@ async def run_with_definition(
 
         memory_block = ""
         if definition.memory_mode != "off":
+            # Essential memories are stable context; the rest are recalled per
+            # turn. Keeping them separate stops the prompt from growing with
+            # every saved fact.
+            essential = essential_memories(definition.id)
+            if essential:
+                lines = [
+                    f"- [{e.get('type', 'fact')}] {str(e.get('content', ''))[:400]}"
+                    for e in essential
+                ]
+                memory_block += "[ESSENTIAL MEMORY]\n" + "\n".join(lines) + "\n"
             # Pre-run recall: surface the memory entries most relevant to this
             # input rather than just the most recent ones.
             mem = recall_memory(definition.id, input, k=AGENT_MEMORY_RECALL_LIMIT)
@@ -1201,14 +1212,14 @@ async def run_with_definition(
                 lines = [
                     f"- [{e.get('type', 'fact')}] {str(e.get('content', ''))[:400]}" for e in mem
                 ]
-                memory_block = "[AGENT MEMORY]\n" + "\n".join(lines) + "\n"
+                memory_block += "[AGENT MEMORY]\n" + "\n".join(lines) + "\n"
 
         custom_prompt = definition.system_prompt or ""
         if memory_block:
             custom_prompt = (
                 custom_prompt.rstrip() + "\n\n" if custom_prompt else ""
             ) + memory_block
-        skill_prompt = skill_instructions(definition.skills)
+        skill_prompt = skill_index(definition.skills)
         if skill_prompt:
             custom_prompt = (
                 custom_prompt.rstrip() + "\n\n" if custom_prompt else ""
@@ -1256,16 +1267,20 @@ async def run_with_definition(
                 print(f"[agents] checklist seeding failed: {exc}")
 
         custom_prompt = (
-            (custom_prompt.rstrip() + "\n\n" if custom_prompt else "") + "[HOW TO WORK]\n"
-            "Plan → act → verify → deliver. Use a tool instead of guessing. "
-            "Before the first tool call in any multi-step task, create a short "
-            "checklist with todo_write, then execute each item with a real tool; "
-            "checklist updates are not progress. Mark every item completed before "
-            "the final answer. Cite sources when you research. Write requested "
-            "deliverables to your workspace with write_file. Read tool errors, adjust "
-            "once, then continue. If a website needs a sign-in, password, OTP or "
-            "CAPTCHA, call browser_request_takeover instead of guessing. Stop when the "
-            "success criteria are met and always finish with FINAL_ANSWER."
+            (custom_prompt.rstrip() + "\n\n" if custom_prompt else "")
+            + conduct_block(
+                "Runtime rules\n"
+                "- Before the first tool call in any multi-step task, create a short "
+                "checklist with todo_write, then execute each item with a real tool. "
+                "Mark every item completed before the final answer.\n"
+                "- Cite sources when you research. Write requested deliverables to "
+                "your workspace with write_file.\n"
+                "- If a website needs a sign-in, password, OTP or CAPTCHA, call "
+                "browser_request_takeover instead of guessing.\n"
+                "- If a skill in [SKILLS] matches, call read_skill before improvising.\n"
+                "- Stop when the success criteria are met and always finish with "
+                "FINAL_ANSWER."
+            )
         )
 
         # Attached skills can extend the agent's tool allowlist. A desktop
@@ -1539,6 +1554,23 @@ async def run_with_definition(
         model_route=route_info or None,
         plan=plan_holder or None,
     )
+    try:
+        from palimind.agents.pricing import estimate_cost_usd as estimate_cost
+        from palimind.agents.usage import record_usage
+
+        tokens = normalize_usage(usage_holder)
+        record_usage(
+            definition.id,
+            thread_id=str(session_id or ""),
+            provider=str(getattr(definition, "provider", "") or ""),
+            model=str(model or ""),
+            prompt_tokens=tokens["prompt_tokens"],
+            completion_tokens=tokens["completion_tokens"],
+            cost_estimate=estimate_cost(tokens),
+            metadata={"run_id": run_id, "status": status},
+        )
+    except Exception as exc:  # noqa: BLE001 - usage must never break a run
+        print(f"[agents] failed to record usage {run_id}: {exc}")
     append_chat(definition.id, "agent", output)
     activity.finish(definition.id, status, output, run_id=run_id)
     run_journal.finish(run_id, definition.id, status, output)

@@ -61,6 +61,8 @@ _STOPWORDS = {
 # discovery, reading, memory, and delegation.
 _CORE_TOOLS = (
     "tool_search",
+    "tool_describe",
+    "read_skill",
     "todo_write",
     "ask_user",
     "say",

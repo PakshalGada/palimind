@@ -149,13 +149,26 @@ def _scan_dir(tools: dict[str, Tool], base: Path, *, source: str) -> None:
 
 
 def discover_tools() -> dict[str, Tool]:
-    """Scan built-in and user tool directories and instantiate every tool."""
+    """Scan built-in and user tool directories and instantiate every tool.
+
+    The legacy tool registry is merged in as typed adapters so Agent OS v2 and
+    the legacy runtime share one capability surface.  The merge is optional
+    (``PALIMIND_TOOL_BRIDGE=0``) and best-effort: if the legacy module cannot
+    load, the typed tools still work.
+    """
     tools: dict[str, Tool] = {}
     _scan_dir(tools, TOOLS_DIR, source="builtin")
     _scan_dir(tools, USER_TOOLS_DIR, source="user")
     workspace_dir = os.environ.get("PALIMIND_WORKSPACE_TOOLS_DIR", "").strip()
     if workspace_dir:
         _scan_dir(tools, Path(workspace_dir).expanduser(), source="workspace")
+    if os.environ.get("PALIMIND_TOOL_BRIDGE", "1").strip().lower() not in ("0", "false", "off"):
+        try:
+            from palimind.agents.tools.legacy_bridge import merged_registry
+
+            tools = merged_registry(tools)
+        except Exception as exc:  # noqa: BLE001 - the bridge is optional
+            logger.warning("Legacy tool bridge unavailable: %s", exc)
     return tools
 
 

@@ -15,6 +15,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from palimind.agent_os.domain import events as ev
@@ -42,6 +43,8 @@ from palimind.agent_os.engine.provider import (
 from palimind.agent_os.engine.tools import (
     ToolExecution,
     ToolExecutor,
+    describe_tools,
+    search_tools,
     tool_schemas,
     workspace_root,
 )
@@ -111,13 +114,33 @@ def _preview(text: str, limit: int = _MAX_TOOL_PREVIEW) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
-def system_prompt(agent: Agent) -> str:
+def system_prompt(
+    agent: Agent,
+    *,
+    user_text: str = "",
+    workspace: Path | None = None,
+) -> str:
+    """Build the stable prompt: conduct, profile, essential memory, skills.
+
+    Searchable memory is recalled from the current request; skill bodies are
+    loaded with ``read_skill`` so the prompt only carries a short index.
+    """
+    from palimind.agents.conduct import conduct_block
+
     charter = agent.charter
     lines = [
+        conduct_block(
+            "Runtime rules\n"
+            "- Use tools instead of guessing. Search for a tool before saying you "
+            "cannot do the task.\n"
+            "- Keep a short checklist for three or more steps; only tool results "
+            "count as progress.\n"
+            "- If a skill in [SKILLS] matches, call read_skill before improvising.\n"
+            "- If a tool is blocked by policy, explain what permission you need "
+            "instead of retrying."
+        ),
+        "",
         f"You are {agent.label}, {agent.role or 'a local teammate'} in PaliMind.",
-        "You work on the user's own machine with local models and explicit tools.",
-        "Reply in the first person, plainly. Keep chat replies short unless the user asks",
-        "for a document; write long deliverables to your workspace and summarize them.",
     ]
     if agent.description:
         lines.append(f"Purpose: {agent.description}")
@@ -127,11 +150,92 @@ def system_prompt(agent: Agent) -> str:
         lines.append(f"Manner: {charter.personality.strip()}")
     if charter.success_criteria:
         lines.append(f"Success criteria: {charter.success_criteria.strip()}")
-    lines.append(
-        "Only use tools provided to you. If a tool is blocked by policy, explain what "
-        "you need permission for instead of retrying."
+
+    try:
+        from palimind.agents.memory import essential_memories, recall_memory
+
+        essential = essential_memories(agent.id)
+        if essential:
+            lines.extend(["", "[ESSENTIAL MEMORY]"])
+            lines.extend(
+                f"- [{entry.get('type', 'fact')}] {str(entry.get('content', ''))[:400]}"
+                for entry in essential
+            )
+        recalled = recall_memory(agent.id, user_text, k=8) if user_text else []
+        recalled = [
+            entry
+            for entry in recalled
+            if not entry.get("essential") or entry.get("id") not in {e.get("id") for e in essential}
+        ]
+        if recalled:
+            lines.extend(["", "[AGENT MEMORY]"])
+            lines.extend(
+                f"- [{entry.get('type', 'fact')}] {str(entry.get('content', ''))[:400]}"
+                for entry in recalled
+            )
+    except Exception:  # noqa: BLE001 - memory must never block a run
+        pass
+
+    try:
+        from palimind.agents.skills import skill_index
+
+        index = skill_index(agent.capabilities.skills, workspace_root=workspace)
+        if index:
+            lines.extend(["", index.strip()])
+    except Exception:  # noqa: BLE001 - skills must never block a run
+        pass
+
+    root = workspace or workspace_root(agent)
+    lines.extend(
+        [
+            "",
+            f"Your workspace is {root}. Write long deliverables there and summarize "
+            "them in chat.",
+        ]
     )
     return "\n".join(lines)
+
+
+def compact_messages(
+    messages: list[dict[str, Any]],
+    *,
+    max_chars: int = 48_000,
+    keep_last: int = 12,
+) -> list[dict[str, Any]]:
+    """Bound the turn context while keeping the newest exchange intact.
+
+    Older messages become a short extracted note instead of disappearing, so
+    the model still knows what happened without replaying the full transcript.
+    """
+    if not messages:
+        return messages
+    size = sum(len(str(item.get("content") or "")) for item in messages)
+    if size <= max_chars or len(messages) <= keep_last + 2:
+        return messages
+    system = [item for item in messages if item.get("role") == "system"]
+    rest = [item for item in messages if item.get("role") != "system"]
+    head = rest[: max(0, len(rest) - keep_last)]
+    tail = rest[-keep_last:]
+    notes: list[str] = []
+    used = 0
+    for item in head:
+        text = " ".join(str(item.get("content") or "").split())
+        if not text:
+            continue
+        line = f"- {item.get('role', 'message')}: {text[:300]}"
+        if used + len(line) > max(1000, max_chars // 4):
+            break
+        notes.append(line)
+        used += len(line)
+    condensed = {
+        "role": "user",
+        "content": (
+            "[Earlier conversation condensed to fit the context window]\n"
+            + "\n".join(notes)
+            + "\n[End of condensed history; continue from the newest messages.]"
+        ),
+    }
+    return system + [condensed] + tail
 
 
 class AgentEngine:
@@ -237,13 +341,13 @@ class AgentEngine:
                 budget_warned = True
             policy_rules = policy_service.rules_for_agent(agent)
             workspace = workspace_root(agent)
-            schemas = tool_schemas(agent)
+            schemas = tool_schemas(agent, query=user_text)
             if schemas and not getattr(provider.capabilities, "tools", False):
                 raise ProviderUnavailableError(
                     f"Provider '{provider.id}' cannot call tools; disable tools or choose "
                     "another provider."
                 )
-            instructions = system_prompt(agent)
+            instructions = system_prompt(agent, user_text=user_text, workspace=workspace)
             if not str(agent.model.model or "").strip():
                 raise ProviderUnavailableError(
                     "Choose a model for this agent before starting a run."
@@ -275,6 +379,7 @@ class AgentEngine:
                 item.role == "user" and item.content == user_text for item in history[-2:]
             ):
                 messages.append({"role": "user", "content": user_text})
+            messages = compact_messages(messages)
 
             answer = ""
             for iteration in range(1, self.max_iterations + 1):
@@ -290,7 +395,7 @@ class AgentEngine:
                     },
                 )
                 text, calls, usage = await self._consume_turn(
-                    control, provider, session_id, messages, agent, run
+                    control, provider, session_id, messages, agent, run, schemas
                 )
                 if text:
                     answer = text
@@ -353,7 +458,61 @@ class AgentEngine:
                             "args": _redact(arguments),
                         },
                     )
-                    if name == "ask_user":
+                    if name == "tool_call":
+                        inner = dict(arguments or {})
+                        target = str(inner.get("name") or "").strip()
+                        arguments = dict(inner.get("arguments") or {})
+                        name = target
+                        if not target:
+                            result = ToolExecution(
+                                name="tool_call",
+                                ok=False,
+                                error="tool_call needs a tool name.",
+                            )
+                    if name == "tool_search":
+                        query = str(arguments.get("query") or "")
+                        try:
+                            limit = int(arguments.get("limit") or 8)
+                        except (TypeError, ValueError):
+                            limit = 8
+                        result = ToolExecution(
+                            name=name,
+                            ok=True,
+                            output=json.dumps(search_tools(agent, query, limit)),
+                        )
+                    elif name == "tool_describe":
+                        raw = arguments.get("names")
+                        names = (
+                            [str(item) for item in raw]
+                            if isinstance(raw, (list, tuple))
+                            else [part.strip() for part in str(raw or "").split(",") if part.strip()]
+                        )
+                        result = ToolExecution(
+                            name=name,
+                            ok=bool(names),
+                            output=json.dumps(describe_tools(agent, names)),
+                            error=None if names else "tool_describe needs at least one name.",
+                        )
+                    elif name == "read_skill":
+                        from palimind.agents.skills import read_skill as _read_skill
+
+                        skill_id = str(arguments.get("skill_id") or "").strip()
+                        selected = {str(item) for item in agent.capabilities.skills}
+                        if skill_id and skill_id not in selected:
+                            result = ToolExecution(
+                                name=name,
+                                ok=False,
+                                error=f"Skill '{skill_id}' is not attached to this agent.",
+                            )
+                        else:
+                            output = _read_skill(skill_id, workspace_root=workspace)
+                            result = ToolExecution(
+                                name=name,
+                                ok=not output.startswith("Error:"),
+                                output=output,
+                                error=output if output.startswith("Error:") else None,
+                            )
+                    elif name == "ask_user":
                         question = str(
                             arguments.get("question") or arguments.get("text") or ""
                         ).strip()
@@ -377,6 +536,9 @@ class AgentEngine:
                             result = ToolExecution(
                                 name=name, ok=False, error="The user did not answer."
                             )
+                    elif not name:
+                        # tool_call without a target: the error is already set.
+                        pass
                     else:
                         tool, decision, prepare_error = self._tools.prepare(
                             agent,
@@ -682,6 +844,7 @@ class AgentEngine:
         messages: list[dict[str, Any]],
         agent: Agent,
         run: Run,
+        schemas: list[dict[str, Any]] | None = None,
     ) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
         text = ""
         calls: list[dict[str, Any]] = []
@@ -692,7 +855,7 @@ class AgentEngine:
                 messages,
                 model=agent.model.model,
                 effort=agent.model.effort,
-                tools=tool_schemas(agent),
+                tools=schemas if schemas is not None else tool_schemas(agent),
             ):
                 self._check_cancel(control)
                 kind = event.type

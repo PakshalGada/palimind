@@ -15,6 +15,7 @@ model-readable reason rather than silently executed.
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,16 +85,57 @@ def allowed_tool_names(agent: Agent, registry: dict[str, Any] | None = None) -> 
         for pack in packs:
             names.update(_pack_tools(pack))
     names.update(explicit)
+    # A skill can ship the tools its procedure needs.  Without this, read_skill
+    # would load instructions that reference tools the agent cannot see.
+    try:
+        from palimind.agents.skills import skill_tools
+
+        names.update(skill_tools(agent.capabilities.skills))
+    except Exception:  # noqa: BLE001 - skills are optional
+        pass
     return sorted(name for name in names if name in registry)
 
 
-def tool_schemas(agent: Agent) -> list[dict[str, Any]]:
+def _schema_limit() -> int:
+    try:
+        return max(0, int(os.environ.get("PALIMIND_AGENT_SCHEMA_LIMIT", "24") or 24))
+    except (TypeError, ValueError):
+        return 24
+
+
+def _narrow_tool_names(agent: Agent, query: str, names: list[str]) -> list[str]:
+    """Keep the visible schema set small; discovery still reaches the rest."""
+    limit = _schema_limit()
+    if not limit or len(names) <= limit:
+        return names
+    from palimind.agents.tool_router import select_tools
+
+    registry = _registry()
+    view = {
+        name: {
+            "description": str(getattr(registry[name], "description", "") or ""),
+            "parameters": dict(getattr(registry[name], "parameters", {}) or {}),
+        }
+        for name in names
+    }
+    picked = select_tools(query, names, view, top_k=limit, include_core=True)
+    # Discovery and skill loading must always be reachable.
+    for name in ("tool_search", "tool_describe", "tool_call", "read_skill"):
+        if name in names and name not in picked:
+            picked.append(name)
+    return picked[: max(limit, len(picked))]
+
+
+def tool_schemas(agent: Agent, query: str = "") -> list[dict[str, Any]]:
     """JSON schemas in the native function-calling format."""
     from palimind.agents.tools.base import parameters_to_schema
 
     registry = _registry()
     schemas: list[dict[str, Any]] = []
-    for name in allowed_tool_names(agent, registry):
+    names = allowed_tool_names(agent, registry)
+    if query:
+        names = _narrow_tool_names(agent, query, names)
+    for name in names:
         tool = registry[name]
         try:
             spec = tool.spec()
@@ -112,34 +154,192 @@ def tool_schemas(agent: Agent) -> list[dict[str, Any]]:
                 },
             }
         )
-    # ``ask_user`` is a virtual tool: it is not in the registry because it
-    # suspends the run and waits for a human rather than running a capability.
-    if not any(item["function"]["name"] == "ask_user" for item in schemas):
-        schemas.append(
-            {
-                "type": "function",
-                "function": {
-                    "name": "ask_user",
-                    "description": (
-                        "Ask the user one short question when a decision blocks you. "
-                        "The run waits in the inbox until they answer."
-                    ),
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "question": {"type": "string", "description": "One short question"},
-                            "options": {
-                                "type": "array",
-                                "items": {"type": "string"},
-                                "description": "Optional concrete choices",
-                            },
-                        },
-                        "required": ["question"],
+    # Virtual tools are not registry entries: they either suspend the run
+    # (ask_user), discover capabilities (tool_search/tool_describe/tool_call),
+    # or read a skill body (read_skill).
+    for virtual in _VIRTUAL_SCHEMAS:
+        if not any(item["function"]["name"] == virtual["function"]["name"] for item in schemas):
+            schemas.append(virtual)
+    return schemas
+
+
+_VIRTUAL_SCHEMAS: tuple[dict[str, Any], ...] = (
+    {
+        "type": "function",
+        "function": {
+            "name": "ask_user",
+            "description": (
+                "Ask the user one short question when a decision blocks you. "
+                "The run waits in the inbox until they answer."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "One short question"},
+                    "options": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional concrete choices",
                     },
                 },
+                "required": ["question"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "tool_search",
+            "description": (
+                "Find tools by describing what you need. Returns matching tool "
+                "names and descriptions. Call the chosen tool directly, or use "
+                "tool_call when it is not in your visible list."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "What you need to do"},
+                    "limit": {
+                        "type": "integer",
+                        "description": "Maximum results (default 8, max 20)",
+                        "default": 8,
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "tool_describe",
+            "description": (
+                "Read the full schema and safety metadata for tools by name. Use "
+                "before the first call when the arguments are unclear."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "names": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Tool names to describe",
+                    }
+                },
+                "required": ["names"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "tool_call",
+            "description": (
+                "Invoke a tool that tool_search found but is not in your visible "
+                "list. The call goes through the same policy and approval gate."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Exact tool name"},
+                    "arguments": {
+                        "type": "object",
+                        "description": "Arguments for that tool",
+                    },
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_skill",
+            "description": (
+                "Load the full instructions for one installed skill. The prompt "
+                "lists only names and descriptions."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_id": {"type": "string", "description": "Skill id from the index"}
+                },
+                "required": ["skill_id"],
+            },
+        },
+    },
+)
+
+
+def search_tools(agent: Agent, query: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Deterministically search the enabled tool catalogue."""
+    from palimind.agents.tool_router import select_tools
+
+    registry = _registry()
+    names = allowed_tool_names(agent, registry)
+    if not names:
+        return []
+    view = {
+        name: {
+            "description": str(getattr(registry[name], "description", "") or ""),
+            "parameters": dict(getattr(registry[name], "parameters", {}) or {}),
+        }
+        for name in names
+    }
+    try:
+        cap = max(1, min(int(limit or 8), 20))
+    except (TypeError, ValueError):
+        cap = 8
+    picked = select_tools(query, names, view, top_k=cap, include_core=False)
+    return [
+        {
+            "name": name,
+            "description": view[name]["description"],
+            "tier": int(getattr(registry[name], "tier", 1) or 1),
+        }
+        for name in picked
+    ]
+
+
+def describe_tools(agent: Agent, names: list[str], limit: int = 10) -> dict[str, Any]:
+    """Return schemas and safety metadata for named, enabled tools."""
+    from palimind.agents.tools.base import parameters_to_schema
+
+    registry = _registry()
+    enabled = set(allowed_tool_names(agent, registry))
+    found: list[dict[str, Any]] = []
+    missing: list[str] = []
+    try:
+        cap = max(1, min(int(limit or 10), 20))
+    except (TypeError, ValueError):
+        cap = 10
+    for name in names[:cap]:
+        tool = registry.get(name)
+        if tool is None or name not in enabled:
+            missing.append(name)
+            continue
+        found.append(
+            {
+                "name": name,
+                "description": str(getattr(tool, "description", "") or ""),
+                "parameters": parameters_to_schema(
+                    dict(getattr(tool, "parameters", {}) or {})
+                ),
+                "tier": int(getattr(tool, "tier", 1) or 1),
+                "requires_approval": bool(getattr(tool, "requires_approval", False)),
             }
         )
-    return schemas
+    payload: dict[str, Any] = {"tools": found}
+    if missing:
+        payload["missing"] = missing
+        payload["hint"] = "Use tool_search to find the right name."
+    try:
+        from palimind.agents.tool_guidance import with_guidance
+
+        with_guidance(payload)
+    except Exception:  # noqa: BLE001 - guidance is best-effort
+        pass
+    return payload
 
 
 def tool_inventory(agent: Agent) -> list[dict[str, Any]]:

@@ -548,8 +548,17 @@ def memory_search(query: str, limit: int = 3) -> str:
         return f"Memory search error: {e}"
 
 
-def remember(content: str, entry_type: str = "fact", confidence: float = 1.0) -> str:
-    """Store a durable fact/preference in this agent's memory."""
+def remember(
+    content: str,
+    entry_type: str = "fact",
+    confidence: float = 1.0,
+    essential: bool = False,
+) -> str:
+    """Store a durable fact/preference in this agent's memory.
+
+    ``essential`` marks a fact that belongs in every prompt (identity, standing
+    preference, hard constraint).  Everything else stays searchable.
+    """
     agent_id = str(_get_context().get("agent_id") or "")
     if not agent_id:
         return "Error: no active agent is associated with this run."
@@ -561,6 +570,7 @@ def remember(content: str, entry_type: str = "fact", confidence: float = 1.0) ->
             str(entry_type or "fact"),
             str(content or ""),
             confidence=float(confidence or 1.0),
+            essential=bool(essential),
         )
     except Exception as exc:  # noqa: BLE001
         return f"Memory write error: {exc}"
@@ -795,6 +805,59 @@ def tool_search(query: str, limit: int = 8) -> str:
             }
         )
     return json.dumps(items, indent=2, ensure_ascii=False)
+
+
+def tool_describe(names: Any, limit: int = 10) -> str:
+    """Return the schema and safety metadata for one or more tools by name."""
+    from palimind.agents.tools.base import parameters_to_schema
+
+    if isinstance(names, str):
+        raw = [part.strip() for part in names.split(",") if part.strip()]
+    elif isinstance(names, (list, tuple)):
+        raw = [str(item).strip() for item in names if str(item).strip()]
+    else:
+        raw = []
+    try:
+        cap = max(1, min(int(limit or 10), 20))
+    except (TypeError, ValueError):
+        cap = 10
+    _register_plugin_tools()
+    items: list[dict[str, Any]] = []
+    missing: list[str] = []
+    for name in raw[:cap]:
+        info = TOOL_REGISTRY.get(name)
+        if not info:
+            missing.append(name)
+            continue
+        meta = info.get("meta") or {}
+        items.append(
+            {
+                "name": name,
+                "description": info.get("description", ""),
+                "parameters": parameters_to_schema(info.get("parameters") or {}),
+                "tier": int(meta.get("tier", 3)),
+                "requires_approval": bool(meta.get("requires_approval", True)),
+            }
+        )
+    payload: dict[str, Any] = {"tools": items}
+    if missing:
+        payload["missing"] = missing
+        payload["hint"] = "Use tool_search to find the right name, then describe it."
+    try:
+        from palimind.agents.tool_guidance import with_guidance
+
+        with_guidance(payload)
+    except Exception:  # noqa: BLE001 - guidance is best-effort
+        pass
+    return json.dumps(payload, indent=2, ensure_ascii=False)
+
+
+def read_skill(skill_id: str) -> str:
+    """Load the full instructions for one installed skill."""
+    from palimind.agents.skills import read_skill as _read_skill
+
+    root = _get_context().get("root")
+    return _read_skill(str(skill_id or "").strip(), workspace_root=root)
 
 
 # ── run checklist (todo) ─────────────────────────────────────────────────
@@ -1168,14 +1231,53 @@ TOOL_REGISTRY: dict[str, dict] = {
     "tool_search": {
         "fn": tool_search,
         "description": (
-            "Discover tools by describing the capability you need. Use this when "
-            "the currently visible tool list does not contain the right tool."
+            "Discover tools by describing the capability you need. Returns the "
+            "matching tool names with schemas. Call the chosen tool directly by "
+            "name afterwards; use tool_describe for extra detail."
         ),
         "parameters": {
             "query": _p(description="What you need to do, e.g. 'run tests' or 'read a PDF'"),
             "limit": _p(
                 type="integer", description="Maximum tools to return (default 8)", default=8
             ),
+        },
+        "meta": _meta(1, False),
+        "parallel_safe": True,
+        "idempotent": True,
+    },
+    "tool_describe": {
+        "fn": tool_describe,
+        "description": (
+            "Read the full schema and safety metadata for tools by name. Use "
+            "this before the first call when tool_search returned only a "
+            "summary, or when a tool's arguments are unclear."
+        ),
+        "parameters": {
+            "names": _p(
+                type="array",
+                description="Tool names to describe (up to 20 per call)",
+                items={"type": "string"},
+            ),
+            "limit": _p(
+                type="integer",
+                description="Maximum tools to describe (default 10)",
+                default=10,
+                required=False,
+            ),
+        },
+        "meta": _meta(1, False),
+        "parallel_safe": True,
+        "idempotent": True,
+    },
+    "read_skill": {
+        "fn": read_skill,
+        "description": (
+            "Load the full instructions for one installed skill. The prompt "
+            "lists only a skill's name and description; call this when the "
+            "task matches that description."
+        ),
+        "parameters": {
+            "skill_id": _p(description="The skill id from the [SKILLS] index"),
         },
         "meta": _meta(1, False),
         "parallel_safe": True,
