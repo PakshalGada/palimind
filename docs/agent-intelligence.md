@@ -209,9 +209,14 @@ Full skill instructions are no longer concatenated into every prompt.
 - HTTP relay sessions point at the existing `/api/remote/v1` API and SSE feed.
 - `/api/remote/v1/relay/session` requires `view` on the agent; closing is
   limited to the session's member.
-- The optional account boundary (`PALIMIND_ACCOUNT_SERVICE_URL`) creates
-  invites and validates sessions only; it never receives chat, files or paths.
-  `FakeAccountTransport` keeps tests deterministic.
+- Account service: `PALIMIND_ACCOUNT_SERVICE=local` uses a bundled local store
+  with one-time invites, member sessions, expiry and revocation. Set
+  `PALIMIND_ACCOUNT_SERVICE_URL` for a pluggable HTTP boundary instead. Neither
+  receives chat, files or workspace paths.
+- Local API: `POST /accounts/invite`, `POST /accounts/redeem`,
+  `POST /accounts/validate`, `POST /accounts/revoke`, `GET /accounts`.
+  Only hashes of invite codes and session tokens are stored (`0600` file).
+  `FakeAccountTransport` keeps the HTTP boundary deterministic.
 
 ### 15. Connectors
 

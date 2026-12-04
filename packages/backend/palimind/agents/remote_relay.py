@@ -362,11 +362,30 @@ class FakeAccountTransport:
 
 
 class AccountBoundary:
-    def __init__(self, transport: AccountTransport | None = None) -> None:
+    def __init__(
+        self,
+        transport: AccountTransport | None = None,
+        local: Any | None = None,
+    ) -> None:
         self._transport = transport
+        self._local = local
+
+    def mode(self) -> str:
+        if self._local is not None or os.environ.get("PALIMIND_ACCOUNT_SERVICE", "").strip().lower() == "local":
+            return "local"
+        if self._transport is not None or os.environ.get("PALIMIND_ACCOUNT_SERVICE_URL", "").strip():
+            return "http"
+        return "off"
 
     def configured(self) -> bool:
-        return bool(os.environ.get("PALIMIND_ACCOUNT_SERVICE_URL", "").strip()) or self._transport is not None
+        return self.mode() != "off"
+
+    def _local_store(self) -> Any:
+        if self._local is None:
+            from palimind.agents.account_service import LocalAccountStore
+
+            self._local = LocalAccountStore()
+        return self._local
 
     def _client(self) -> AccountTransport:
         if self._transport is not None:
@@ -382,13 +401,57 @@ class AccountBoundary:
             raise AccountError("a valid email is required")
         if role not in ("view", "chat", "manage"):
             raise AccountError("role must be view, chat or manage")
+        if self.mode() == "local":
+            from palimind.agents.account_service import AccountServiceError
+
+            try:
+                return self._local_store().create_invite(address, role)
+            except AccountServiceError as exc:
+                raise AccountError(str(exc), status=exc.status) from exc
         return self._client().post("invites", {"email": address, "role": role})
+
+    def redeem(self, code: str, member: str = "") -> dict[str, Any]:
+        if self.mode() != "local":
+            raise AccountError("redeem is only available in local account mode", status=501)
+        from palimind.agents.account_service import AccountServiceError
+
+        try:
+            return self._local_store().redeem(code, member=member)
+        except AccountServiceError as exc:
+            raise AccountError(str(exc), status=exc.status) from exc
+
+    def revoke(self, token: str) -> dict[str, Any]:
+        if self.mode() != "local":
+            raise AccountError("revoke is only available in local account mode", status=501)
+        from palimind.agents.account_service import AccountServiceError
+
+        try:
+            return self._local_store().revoke(token)
+        except AccountServiceError as exc:
+            raise AccountError(str(exc), status=exc.status) from exc
 
     def validate(self, token: str) -> dict[str, Any]:
         value = str(token or "").strip()
         if not value:
             raise AccountError("account token is required")
+        if self.mode() == "local":
+            from palimind.agents.account_service import AccountServiceError
+
+            try:
+                return self._local_store().validate(value)
+            except AccountServiceError as exc:
+                raise AccountError(str(exc), status=exc.status) from exc
         return self._client().post("sessions/validate", {"token": value})
+
+    def listing(self) -> dict[str, Any]:
+        if self.mode() != "local":
+            return {"mode": self.mode(), "invites": [], "sessions": []}
+        store = self._local_store()
+        return {
+            "mode": "local",
+            "invites": store.list_invites(),
+            "sessions": store.list_sessions(),
+        }
 
 
 relay = RelayGateway()

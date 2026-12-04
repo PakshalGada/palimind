@@ -16,11 +16,14 @@ def isolated(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("PALIMIND_AUTH_DISABLED", "1")
     monkeypatch.delenv("PALIMIND_WEBRTC_RELAY_URL", raising=False)
     monkeypatch.delenv("PALIMIND_ACCOUNT_SERVICE_URL", raising=False)
+    monkeypatch.delenv("PALIMIND_ACCOUNT_SERVICE", raising=False)
     remote_relay.relay.sessions.clear()
     remote_relay.accounts._transport = None
+    remote_relay.accounts._local = None
     yield
     remote_relay.relay.sessions.clear()
     remote_relay.accounts._transport = None
+    remote_relay.accounts._local = None
 
 
 @pytest.fixture()
@@ -218,6 +221,72 @@ def test_webrtc_signaling_websocket_relays_between_peers(client) -> None:
             frame = viewer.receive_json()
             assert frame["type"] == "frame"
             assert base64.b64decode(frame["data"]) == b"frame-ws"
+
+
+def test_local_account_service_invite_redeem_validate_and_revoke(tmp_path, client) -> None:
+    from palimind.agents.account_service import LocalAccountStore
+
+    store = LocalAccountStore(tmp_path / "accounts.json")
+    remote_relay.accounts._local = store
+    assert client.get("/api/remote/v1/accounts/status").json()["mode"] == "local"
+
+    invited = client.post(
+        "/api/remote/v1/accounts/invite",
+        json={"email": "ada@example.com", "role": "chat"},
+    )
+    assert invited.status_code == 201
+    invite = invited.json()["invite"]
+    assert invite["code"]
+    assert invite["role"] == "chat"
+
+    redeemed = client.post(
+        "/api/remote/v1/accounts/redeem",
+        json={"code": invite["code"], "member": "bob"},
+    )
+    assert redeemed.status_code == 201
+    session = redeemed.json()["session"]
+    assert session["member_id"] == "bob"
+    assert session["role"] == "chat"
+    assert session["token"]
+
+    validated = client.post(
+        "/api/remote/v1/accounts/validate", json={"token": session["token"]}
+    )
+    assert validated.status_code == 200
+    assert validated.json()["session"]["member_id"] == "bob"
+    assert "token" not in validated.json()["session"]
+
+    again = client.post(
+        "/api/remote/v1/accounts/redeem", json={"code": invite["code"]}
+    )
+    assert again.status_code == 409
+
+    listing = client.get("/api/remote/v1/accounts").json()
+    assert listing["mode"] == "local"
+    assert "code_hash" not in str(listing)
+    assert "token_hash" not in str(listing)
+
+    assert client.post(
+        "/api/remote/v1/accounts/revoke", json={"token": session["token"]}
+    ).status_code == 200
+    assert client.post(
+        "/api/remote/v1/accounts/validate", json={"token": session["token"]}
+    ).status_code == 401
+
+
+def test_local_account_invite_expiry(tmp_path) -> None:
+    from palimind.agents.account_service import AccountServiceError, LocalAccountStore
+
+    clock = [1000.0]
+    store = LocalAccountStore(tmp_path / "accounts.json", clock=lambda: clock[0])
+    invite = store.create_invite("ada@example.com", "view", ttl_s=60)
+    clock[0] += 61
+    try:
+        store.redeem(invite["code"])
+    except AccountServiceError as exc:
+        assert exc.status == 410
+    else:  # pragma: no cover - the guard must fire
+        raise AssertionError("expired invite was accepted")
 
 
 def test_account_boundary_is_optional_and_fake(client) -> None:

@@ -151,6 +151,11 @@ class AccountTokenIn(BaseModel):
     token: str
 
 
+class AccountRedeemIn(BaseModel):
+    code: str
+    member: str = ""
+
+
 class SdpIn(BaseModel):
     sdp: str
     type: str = ""
@@ -540,7 +545,39 @@ def remote_connectors(request: Request) -> dict[str, Any]:
 def accounts_status() -> dict[str, Any]:
     from palimind.agents import remote_relay
 
-    return {"configured": remote_relay.accounts.configured()}
+    return {
+        "configured": remote_relay.accounts.configured(),
+        "mode": remote_relay.accounts.mode(),
+    }
+
+
+@router.post("/accounts/redeem", status_code=201)
+def redeem_account(request: Request, payload: AccountRedeemIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    try:
+        return {"session": remote_relay.accounts.redeem(payload.code, payload.member)}
+    except remote_relay.AccountError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.post("/accounts/revoke")
+def revoke_account(request: Request, payload: AccountTokenIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _require_owner(request)
+    try:
+        return remote_relay.accounts.revoke(payload.token)
+    except remote_relay.AccountError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.get("/accounts")
+def list_accounts(request: Request) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _require_owner(request)
+    return remote_relay.accounts.listing()
 
 
 @router.post("/accounts/invite", status_code=201)

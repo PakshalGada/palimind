@@ -35,15 +35,15 @@ outside PaliMind's local-first product boundary).
 | OB-160–163 computer use/remote desktop | Partial | Cross-platform drivers, remote desktop sessions, JPEG/WebP frame compression with pacing, PNG polling and binary WebSocket delivery with backpressure; no Moonlight/WebRTC video codec |
 | OB-180–187 skills/MCP/plugins/connectors | Done/Partial | Skills/MCP/plugins, GitHub device-flow/installation-token, 1Password/Bitwarden boundaries and a browser autofill bridge that never returns the password; no bundled OAuth app |
 | OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |
-| OB-220–223/226 Team API/remote roles | Done/Partial | `/api/remote/v1` contract, filtered SSE, per-agent roles, WebRTC offer/answer/ICE + frame signaling, optional account boundary; no bundled media engine or hosted account server |
+| OB-220–223/226 Team API/remote roles | Done/Partial | `/api/remote/v1` contract, filtered SSE, per-agent roles, WebRTC signaling, local account service (invite/redeem/session/revoke) or pluggable HTTP account boundary; no bundled media engine |
 | OB-240–246 security/ops | Done/Adapted | Approval gate, sandbox, redaction, audit; no telemetry |
 | — native Vault | Done | AES-GCM local vault for logins, contacts and cards; masked reads; login/card fill never returns secrets |
 | — turn traces | Partial | Run trace captured; no OpenBot-style trace waterfall UI |
 
 ## Next highest-priority gap
 
-1. **Bundled media/account service** (OB-221): relay and account boundaries
-   exist, but PaliMind does not ship a media engine or hosted account server.
+1. **Bundled media engine** (OB-221): relay, signaling and a local account
+   service exist; PaliMind still does not ship an SFU/video media engine.
 2. **Remote desktop media transport** (OB-163): sessions and PNG frame
    polling exist; Moonlight/WebRTC-style low-latency streaming does not.
 
