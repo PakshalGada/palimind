@@ -23,6 +23,7 @@ from palimind.agent_os.domain.models import (
 from palimind.agent_os.engine.loop import AgentEngine, RunControl
 from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import run_manager
+from palimind.agent_os.store import deliveries as delivery_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import threads as thread_store
 
@@ -61,17 +62,50 @@ def send_message(
     wait: bool = False,
     engine: AgentEngine | None = None,
     attachments: list[dict[str, Any]] | None = None,
+    client_message_id: str = "",
+    delivery: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     body = str(text or "").strip()
     if not body:
         raise ValidationError("Message text is required")
     agent = agent_service.get_agent(agent_id)
+
+    if client_message_id and delivery is None:
+        key = delivery_store.key_for(agent.id, client_message_id)
+        existing = delivery_store.get_by_key(key)
+        if existing is not None and existing.get("run_id"):
+            run = run_store.get_run(str(existing["run_id"]))
+            thread = thread_store.get_thread(str(existing.get("thread_id") or "")) or thread_store.ensure_thread(agent_id)
+            message = thread_store.get_message(str(existing.get("message_id") or ""))
+            return {
+                "run": run,
+                "run_id": existing.get("run_id"),
+                "thread": thread,
+                "message": message,
+                "delivery": existing,
+                "duplicate": True,
+            }
+
+    held = ""
     if agent.archived_at:
-        raise ValidationError("This agent is archived. Restore it before sending work.")
-    if agent.hidden_at:
-        raise ValidationError("This agent is hidden. Restore it before sending work.")
-    if agent.status == AgentStatus.DISABLED:
-        raise ValidationError("This agent is disabled. Enable it before sending work.")
+        held = "archived"
+    elif agent.hidden_at:
+        held = "hidden"
+    elif agent.status == AgentStatus.DISABLED:
+        held = "disabled"
+    if held:
+        delivery_store.create(
+            agent.id,
+            text=body,
+            thread_id=thread_id,
+            client_message_id=client_message_id or "",
+            attachments=attachments,
+            status="queued",
+            hold_reason=held,
+        )
+        raise ValidationError(
+            f"This agent is {held}. Restore or enable it before sending work."
+        )
 
     thread = thread_store.ensure_thread(agent_id, thread_id)
     if thread.agent_id != agent_id:
@@ -79,9 +113,29 @@ def send_message(
 
     running = run_store.running_run(thread.id)
     if running is not None:
+        delivery_store.create(
+            agent.id,
+            text=body,
+            thread_id=thread.id,
+            client_message_id=client_message_id or "",
+            attachments=attachments,
+            status="queued",
+            hold_reason="agent-busy",
+        )
         raise ConflictError(
             "This agent is already working on this thread. Stop the run or start a new thread."
         )
+
+    if delivery is None:
+        delivery = delivery_store.create(
+            agent.id,
+            text=body,
+            thread_id=thread.id,
+            client_message_id=client_message_id or "",
+            attachments=attachments,
+        )
+    else:
+        delivery = delivery_store.update(delivery["id"], thread_id=thread.id) or delivery
 
     user_message = Message(
         id=ids.message_id(),
@@ -104,9 +158,14 @@ def send_message(
         provider=agent.model.provider,
         model=agent.model.model,
     )
+    delivery_store.mark_running(
+        delivery["id"], run_id=run.id, message_id=user_message.id
+    )
     control = _control(run, thread, agent.id)
     engine = engine or AgentEngine()
-    task = asyncio.create_task(_run(engine, agent, thread, run, body, control))
+    task = asyncio.create_task(
+        _run(engine, agent, thread, run, body, control, delivery["id"])
+    )
     run_manager.register(control, task)
 
     ev.publish_sync(ev.MESSAGE_CREATED, user_message.to_dict())
@@ -114,12 +173,19 @@ def send_message(
     if wait:
         # ``send_message`` is async; callers that need the finished run await
         # this helper instead of blocking the loop.
-        return {"run": run, "thread": thread, "message": user_message, "task": task}
+        return {
+            "run": run,
+            "thread": thread,
+            "message": user_message,
+            "task": task,
+            "delivery": delivery_store.get(delivery["id"]),
+        }
     return {
         "run_id": run.id,
         "run": run.to_dict(),
         "thread": thread.to_dict(),
         "message": user_message.to_dict(),
+        "delivery": delivery_store.get(delivery["id"]),
     }
 
 
@@ -130,15 +196,30 @@ async def _run(
     run: Run,
     text: str,
     control: RunControl,
+    delivery_id: str = "",
 ) -> None:
     try:
         from palimind.agent_os.services.failover import run_with_failover
 
         await run_with_failover(engine, agent, thread, run, text, control)
     except asyncio.CancelledError:
+        if delivery_id:
+            delivery_store.mark_terminal(delivery_id, "cancelled", error="Cancelled")
         raise
-    except Exception:  # noqa: BLE001 - engine already records run.failed
-        pass
+    except Exception as exc:  # noqa: BLE001 - engine already records run.failed
+        if delivery_id:
+            delivery_store.mark_terminal(delivery_id, "failed", error=str(exc))
+    else:
+        final = run_store.get_run(run.id) or run
+        if delivery_id:
+            status = str(getattr(final.status, "value", final.status))
+            delivery_store.mark_terminal(
+                delivery_id,
+                "completed" if status == "completed" else status,
+                answer=final.output or "",
+                error=final.error or "",
+                run_id=final.id,
+            )
 
 
 async def send_and_wait(
@@ -148,6 +229,7 @@ async def send_and_wait(
     thread_id: str = "",
     engine: AgentEngine | None = None,
     attachments: list[dict[str, Any]] | None = None,
+    client_message_id: str = "",
 ) -> dict[str, Any]:
     result = send_message(
         agent_id,
@@ -156,6 +238,7 @@ async def send_and_wait(
         wait=True,
         engine=engine,
         attachments=attachments,
+        client_message_id=client_message_id,
     )
     task = result.get("task")
     if isinstance(task, asyncio.Task):
@@ -165,6 +248,48 @@ async def send_and_wait(
         "run": run,
         "thread": result["thread"],
         "message": result["message"],
+        "messages": messages(thread_id=result["thread"].id),
+    }
+
+
+def list_deliveries(
+    agent_id: str = "", *, status: str = "", thread_id: str = "", limit: int = 100
+) -> list[dict[str, Any]]:
+    return delivery_store.list_deliveries(
+        agent_id, status=status, thread_id=thread_id, limit=limit
+    )
+
+
+def retry_delivery(
+    delivery_id: str, *, engine: AgentEngine | None = None
+) -> dict[str, Any]:
+    delivery = delivery_store.get(delivery_id)
+    if delivery is None:
+        raise NotFoundError(f"Delivery not found: {delivery_id}")
+    delivery = delivery_store.prepare_retry(delivery_id) or delivery
+    return send_message(
+        str(delivery["agent_id"]),
+        str(delivery.get("text") or ""),
+        thread_id=str(delivery.get("thread_id") or ""),
+        wait=True,
+        engine=engine,
+        delivery=delivery,
+    )
+
+
+async def retry_delivery_and_wait(
+    delivery_id: str, *, engine: AgentEngine | None = None
+) -> dict[str, Any]:
+    result = retry_delivery(delivery_id, engine=engine)
+    task = result.get("task")
+    if isinstance(task, asyncio.Task):
+        await task
+    run = run_store.get_run(str(result["run"].id)) or result["run"]
+    return {
+        "run": run,
+        "thread": result["thread"],
+        "message": result["message"],
+        "delivery": delivery_store.get(delivery_id),
         "messages": messages(thread_id=result["thread"].id),
     }
 
@@ -190,7 +315,10 @@ __all__ = [
     "active_runs",
     "create_thread",
     "get_thread",
+    "list_deliveries",
     "list_threads",
+    "retry_delivery",
+    "retry_delivery_and_wait",
     "messages",
     "reset_for_tests",
     "send_and_wait",

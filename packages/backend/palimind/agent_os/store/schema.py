@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 _ready: set[str] = set()
 
@@ -324,6 +324,34 @@ _V5 = """
 ALTER TABLE agent_os_memory ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
 """
 
+_V10 = """
+CREATE TABLE IF NOT EXISTS agent_os_deliveries (
+    id                TEXT PRIMARY KEY,
+    agent_id          TEXT NOT NULL,
+    thread_id         TEXT NOT NULL DEFAULT '',
+    task_id           TEXT NOT NULL DEFAULT '',
+    lane              TEXT NOT NULL DEFAULT 'chat',
+    client_message_id TEXT NOT NULL DEFAULT '',
+    idempotency_key   TEXT NOT NULL UNIQUE,
+    text              TEXT NOT NULL DEFAULT '',
+    attachments       TEXT NOT NULL DEFAULT '[]',
+    status            TEXT NOT NULL DEFAULT 'queued',
+    hold_reason       TEXT NOT NULL DEFAULT '',
+    attempts          INTEGER NOT NULL DEFAULT 0,
+    run_id            TEXT NOT NULL DEFAULT '',
+    message_id        TEXT NOT NULL DEFAULT '',
+    answer            TEXT NOT NULL DEFAULT '',
+    error             TEXT NOT NULL DEFAULT '',
+    created_at        TEXT NOT NULL,
+    started_at        TEXT,
+    finished_at       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_os_deliveries_agent
+    ON agent_os_deliveries(agent_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_agent_os_deliveries_thread
+    ON agent_os_deliveries(thread_id, created_at);
+"""
+
 _V9 = """
 CREATE TABLE IF NOT EXISTS agent_os_waits (
     id         TEXT PRIMARY KEY,
@@ -435,6 +463,9 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 9:
             conn.executescript(_V9)
             current = 9
+        if current < 10:
+            conn.executescript(_V10)
+            current = 10
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

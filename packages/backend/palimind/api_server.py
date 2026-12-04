@@ -91,11 +91,11 @@ from palimind.api_routers.routers.chat_stream import (
     compare_stream as compare_stream,
 )
 from palimind.api_routers.routers.chat_stream import router as chat_stream_router
-from palimind.api_routers.routers.connectors import router as connectors_router
 from palimind.api_routers.routers.config import (
     moe_hardware_check as moe_hardware_check,  # noqa: F401
 )
 from palimind.api_routers.routers.config import router as config_router
+from palimind.api_routers.routers.connectors import router as connectors_router
 from palimind.api_routers.routers.cookbook import router as cookbook_router
 from palimind.api_routers.routers.data_mode import router as data_mode_router
 from palimind.api_routers.routers.desktop import router as desktop_router
@@ -603,6 +603,26 @@ async def startup_event():
         await asyncio.to_thread(recover_interrupted, record_run)
     except Exception as exc:  # noqa: BLE001
         print(f"[agents] run-journal recovery failed: {exc}")
+
+    # Durable v2 deliveries: anything still starting/running after a restart
+    # is interrupted unless its run is genuinely active in this process.
+    try:
+        from palimind.agent_os.store import deliveries as delivery_store
+        from palimind.agent_os.store import runs as agent_run_store
+
+        active = {
+            run.id
+            for run in agent_run_store.list_runs(status="running,waiting", limit=1000)
+        }
+        recovered_deliveries = await asyncio.to_thread(
+            delivery_store.recover_orphans, active
+        )
+        if recovered_deliveries:
+            print(
+                f"[agents] {len(recovered_deliveries)} delivery record(s) marked interrupted"
+            )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[agents] delivery recovery failed: {exc}")
 
     # Checkpoints written by a previous process are ``running`` but nothing is
     # actually in flight at startup. Mark them resumable so the UI/API can

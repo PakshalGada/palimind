@@ -98,6 +98,7 @@ class MessageIn(BaseModel):
     thread_id: str = ""
     reply_to: str = ""
     attachments: list[dict[str, Any]] = Field(default_factory=list)
+    client_message_id: str = ""
 
 
 class LegacyImportIn(BaseModel):

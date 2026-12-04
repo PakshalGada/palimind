@@ -515,6 +515,7 @@ async def _execute_task(
     task: Task,
     text: str,
     control: RunControl,
+    delivery_id: str = "",
 ) -> None:
     try:
         from palimind.agent_os.services.failover import run_with_failover
@@ -525,6 +526,17 @@ async def _execute_task(
     except Exception:  # noqa: BLE001 - engine records run.failed
         pass
     final = run_store.get_run(run.id) or run
+    if delivery_id:
+        from palimind.agent_os.store import deliveries as delivery_store
+
+        status = str(getattr(final.status, "value", final.status))
+        delivery_store.mark_terminal(
+            delivery_id,
+            "completed" if status == "completed" else status,
+            answer=final.output or "",
+            error=final.error or "",
+            run_id=final.id,
+        )
     _finalize_task(task.id, final, thread, agent)
 
 
@@ -580,6 +592,18 @@ def run_task(
         provider=agent.model.provider,
         model=agent.model.model,
     )
+    from palimind.agent_os.store import deliveries as delivery_store
+
+    delivery = delivery_store.create(
+        agent.id,
+        text=text,
+        thread_id=thread.id,
+        task_id=task.id,
+        lane="task",
+    )
+    delivery_store.mark_running(
+        delivery["id"], run_id=run.id, message_id=message.id
+    )
     task.status = TaskStatus.RUNNING
     task.started_at = utc_now()
     task.finished_at = None
@@ -592,7 +616,7 @@ def run_task(
     control = RunControl(run_id=run.id, thread_id=thread.id, agent_id=agent.id)
     engine = engine or AgentEngine()
     job = asyncio.create_task(
-        _execute_task(engine, agent, thread, run, task, text, control)
+        _execute_task(engine, agent, thread, run, task, text, control, delivery["id"])
     )
     run_manager.register(control, job)
 

@@ -270,7 +270,21 @@ Full skill instructions are no longer concatenated into every prompt.
 - Start/frame/remove/stop require `manage`; answer/ICE use the session's view
   permission. `FakePeer` keeps fan-out and backpressure deterministic.
 
-### 19. Context and usage
+### 19. Durable v2 deliveries
+
+- `agent_os_deliveries` records every v2 chat/task turn: agent, thread, task,
+  lane, client message id, idempotency key, text, attachments, status, hold,
+  attempts, run/message ids, answer and timestamps.
+- `client_message_id` is idempotent per agent/lane: a retry returns the first
+  run and message instead of sending twice.
+- Holds (`agent-busy`, `hidden`, `archived`) are recorded even when the send is
+  refused, so the inbox can explain why work did not start.
+- `POST /deliveries/{id}/retry` reuses the same delivery, increments attempts
+  and starts a new run; `GET /deliveries` lists records.
+- Startup marks `starting`/`running` deliveries without an active run as
+  `interrupted`; task runs create their own delivery record.
+
+### 20. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

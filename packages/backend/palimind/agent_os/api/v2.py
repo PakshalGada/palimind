@@ -1325,6 +1325,7 @@ async def post_message(
             thread_id=thread_id,
             wait=True,
             attachments=payload.attachments,
+            client_message_id=payload.client_message_id,
         )
         task = result.get("task")
         if wait and isinstance(task, asyncio.Task):
@@ -1360,7 +1361,12 @@ async def post_agent_message(
 ) -> dict[str, Any]:
     try:
         result = chat_service.send_message(
-            agent_id, payload.text, thread_id=payload.thread_id, wait=True
+            agent_id,
+            payload.text,
+            thread_id=payload.thread_id,
+            wait=True,
+            attachments=payload.attachments,
+            client_message_id=payload.client_message_id,
         )
         if wait:
             task = result.get("task")
@@ -1415,6 +1421,51 @@ def run_events(run_id: str) -> dict[str, Any]:
 
 
 # ── events ───────────────────────────────────────────────────────────────
+
+
+@router.get("/deliveries")
+def list_deliveries(
+    agent_id: str = "", status: str = "", thread_id: str = "", limit: int = 100
+) -> dict[str, Any]:
+    return {
+        "deliveries": chat_service.list_deliveries(
+            agent_id, status=status, thread_id=thread_id, limit=limit
+        )
+    }
+
+
+@router.get("/deliveries/{delivery_id}")
+def get_delivery(delivery_id: str) -> dict[str, Any]:
+    from palimind.agent_os.store import deliveries as delivery_store
+
+    delivery = delivery_store.get(delivery_id)
+    if delivery is None:
+        raise HTTPException(status_code=404, detail="Delivery not found")
+    return {"delivery": delivery}
+
+
+@router.post("/deliveries/{delivery_id}/retry", status_code=202)
+async def retry_delivery(delivery_id: str, wait: bool = False) -> dict[str, Any]:
+    try:
+        if wait:
+            result = await chat_service.retry_delivery_and_wait(delivery_id)
+            return {
+                "run": result["run"].to_dict(),
+                "delivery": result["delivery"],
+                "thread": result["thread"].to_dict(),
+                "message": result["message"].to_dict(),
+            }
+        result = chat_service.retry_delivery(delivery_id)
+        return {
+            "run_id": str(result["run"].id),
+            "delivery": result.get("delivery"),
+            "thread": result["thread"].to_dict(),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
 
 
 @router.get("/events")
