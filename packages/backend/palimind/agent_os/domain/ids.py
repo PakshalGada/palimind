@@ -24,6 +24,7 @@ PREFIXES = {
     "section": "sec",
     "request": "req",
     "wait": "wait",
+    "subagent": "sub",
     "event": "evt",
 }
 

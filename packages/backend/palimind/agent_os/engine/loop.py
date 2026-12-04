@@ -287,6 +287,7 @@ class AgentEngine:
         user_text: str = "",
         history: list[Message] | None = None,
         control: RunControl | None = None,
+        subagent_depth: int = 0,
     ) -> Run:
         control = control or RunControl(run_id=run.id, thread_id=thread.id, agent_id=agent.id)
         run.status = RunStatus.RUNNING
@@ -525,6 +526,26 @@ class AgentEngine:
                             "args": _redact(arguments),
                         },
                     )
+                    if name == "spawn_subagent":
+                        try:
+                            from palimind.agent_os.services import subagents as subagent_service
+
+                            payload = await subagent_service.run_subagent(
+                                self,
+                                agent,
+                                run.id,
+                                str(arguments.get("agent") or arguments.get("agent_id") or ""),
+                                str(arguments.get("brief") or arguments.get("task") or ""),
+                                depth=subagent_depth,
+                            )
+                            result = ToolExecution(
+                                name=name,
+                                ok=payload["status"] == "completed",
+                                output=json.dumps(payload),
+                                error=payload.get("error") or None,
+                            )
+                        except Exception as exc:  # noqa: BLE001 - model-readable error
+                            result = ToolExecution(name=name, ok=False, error=str(exc))
                     if name in ("await_event", "list_waits", "close_wait"):
                         from palimind.agent_os.services import waits as wait_service
 
@@ -721,6 +742,9 @@ class AgentEngine:
                             result = ToolExecution(
                                 name=name, ok=False, error="The user did not answer."
                             )
+                    elif name == "spawn_subagent":
+                        # The subagent tool already produced its result above.
+                        pass
                     elif name in ("await_event", "list_waits", "close_wait"):
                         # The wait tool already produced its result above.
                         pass

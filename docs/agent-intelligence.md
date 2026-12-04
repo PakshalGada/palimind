@@ -298,7 +298,18 @@ Full skill instructions are no longer concatenated into every prompt.
 - API: `GET /agents/export`, `GET /agents/{id}/template`,
   `POST /agents/import`.
 
-### 21. Context and usage
+### 21. In-turn subagents
+
+- `spawn_subagent(agent, brief)` starts a child agent/thread/run inside the
+  parent turn and returns its result as a tool output.
+- `agent_os_subagents` stores parent/child links, depth, run/thread ids,
+  status, brief, result and timestamps.
+- Limits: depth 2, 8 children per parent turn. A child cannot start itself, be
+  hidden/archived, use tool packs the parent lacks, or have broader autonomy.
+- Child results feed the parent’s next provider call; failures return a
+  model-readable tool error.
+
+### 22. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

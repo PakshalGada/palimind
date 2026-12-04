@@ -430,6 +430,24 @@ _VIRTUAL_SCHEMAS: tuple[dict[str, Any], ...] = (
     {
         "type": "function",
         "function": {
+            "name": "spawn_subagent",
+            "description": (
+                "Delegate one self-contained brief to another local agent and wait "
+                "for its result in this turn. Depth, fan-out and capability limits apply."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "agent": {"type": "string", "description": "Agent id or name"},
+                    "brief": {"type": "string", "description": "Standalone task brief"},
+                },
+                "required": ["agent", "brief"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "agent_list",
             "description": "List the agents on this PaliMind host with status and tool packs.",
             "parameters": {"type": "object", "properties": {}},
