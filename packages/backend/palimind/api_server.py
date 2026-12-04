@@ -337,6 +337,9 @@ install_auth(
     token_provider=get_api_token,
     protected_prefixes=("/api", "/v1"),
     cookie_path_prefix="/ui",
+    # OAuth providers redirect the browser here without our bearer token; the
+    # one-time state value authenticates the callback instead.
+    public_paths={"/api/connectors/oauth/callback"},
 )
 app.add_middleware(MetricsMiddleware)
 

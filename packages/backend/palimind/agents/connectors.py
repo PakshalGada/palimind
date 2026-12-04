@@ -51,6 +51,10 @@ def _connector_dir() -> Path:
 class HTTPTransport(Protocol):
     def post(self, url: str, payload: dict[str, Any], headers: dict[str, str] | None = None) -> dict[str, Any]: ...
 
+    def post_form(
+        self, url: str, payload: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> dict[str, Any]: ...
+
     def get(self, url: str, headers: dict[str, str] | None = None) -> dict[str, Any]: ...
 
 
@@ -64,6 +68,23 @@ class HttpxTransport:
             url,
             json=payload,
             headers={"Accept": "application/json", **(headers or {})},
+            timeout=15.0,
+        )
+        return self._decode(response)
+
+    def post_form(
+        self, url: str, payload: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        import httpx
+
+        response = httpx.post(
+            url,
+            data=payload,
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+                **(headers or {}),
+            },
             timeout=15.0,
         )
         return self._decode(response)
@@ -101,6 +122,15 @@ class FakeHTTPTransport:
         self, url: str, payload: dict[str, Any], headers: dict[str, str] | None = None
     ) -> dict[str, Any]:
         self.calls.append(("POST", url, dict(payload)))
+        for fragment, data in self.responses.items():
+            if fragment in url:
+                return dict(data)
+        raise ConnectorError("unexpected HTTP call", status=500)
+
+    def post_form(
+        self, url: str, payload: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        self.calls.append(("FORM", url, dict(payload)))
         for fragment, data in self.responses.items():
             if fragment in url:
                 return dict(data)

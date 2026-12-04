@@ -479,7 +479,27 @@ Full skill instructions are no longer concatenated into every prompt.
 - The agent settings panel offers export, file import with preview, remote
   preview/pull, and push.
 
-### 34. Context and usage
+### 34. Bundled OAuth connectors
+
+- `agents/oauth_connectors.py` implements OAuth 2.0 authorization code + PKCE
+  for Google, Microsoft and a generic OIDC provider. No client secret is
+  embedded or accepted; the public client id comes from
+  `PALIMIND_GOOGLE_CLIENT_ID`, `PALIMIND_MICROSOFT_CLIENT_ID` or
+  `PALIMIND_OAUTH_CLIENT_ID`.
+- `POST /api/connectors/oauth/{provider}/start` returns an authorization URL
+  with a one-time state and S256 challenge. Pending verifiers are stored with
+  `0600` and expire after 10 minutes.
+- `GET /api/connectors/oauth/callback` is the only unauthenticated `/api`
+  route; the one-time state authenticates it. It exchanges the code, stores
+  tokens with `0600` and returns a no-store HTML page with no token.
+- `GET /api/connectors/oauth/providers` reports configured/connected state and
+  hints only; refresh and disconnect routes are available.
+- Generic OIDC uses `PALIMIND_OAUTH_AUTHORIZE_URL`, `PALIMIND_OAUTH_TOKEN_URL`
+  and `PALIMIND_OAUTH_SCOPES`.
+- Register `http://127.0.0.1:8000/api/connectors/oauth/callback` (or the
+  current server origin) as the redirect URI with the provider.
+
+### 35. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

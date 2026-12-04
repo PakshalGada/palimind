@@ -141,7 +141,9 @@ class AuthMiddleware:
         self.token_provider = token_provider
         self.protected_prefixes = protected_prefixes
         self.cookie_path_prefix = cookie_path_prefix
-        self.public_paths = _PUBLIC_PATHS if public_paths is None else public_paths
+        self.public_paths = set(_PUBLIC_PATHS)
+        if public_paths:
+            self.public_paths.update(public_paths)
 
     def _protected(self, path: str) -> bool:
         if path in self.public_paths:
