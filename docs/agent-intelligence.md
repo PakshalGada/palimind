@@ -180,7 +180,16 @@ Full skill instructions are no longer concatenated into every prompt.
   screenshot when the active backend is not Linux, keeping the same policy,
   approval and disabled checks.
 
-### 13. Context and usage
+### 13. Remote desktop streaming
+
+- `agents/remote_desktop.py` owns ephemeral sessions: start, stop, status,
+  per-agent stop, and frame capture.
+- `/api/remote/v1/agents/{id}/desktop/stream` starts one session (manage),
+  `/desktop/stream/{id}/frame` returns a PNG (view), and DELETE stops it.
+- Computer Use must be enabled; the frame transport is the active driver's
+  screenshot path. Tests inject `FakeStreamTransport`.
+
+### 14. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

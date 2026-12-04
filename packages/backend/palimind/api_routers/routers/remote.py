@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -38,6 +38,7 @@ CAPABILITIES = (
     "reviews",
     "usage",
     "roles",
+    "remote-desktop",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -257,6 +258,85 @@ async def post_message(
         "message": result["message"].to_dict(),
         "run": result["run"].to_dict(),
     }
+
+
+@router.get("/desktop/status")
+def desktop_status(request: Request) -> dict[str, Any]:
+    from palimind import settings
+    from palimind.agents import remote_desktop
+    from palimind.agents.tools.desktop.driver import get_driver
+
+    member = _member(request)
+    visible = {row["id"] for row in _visible_agents(request)} if member else None
+    sessions = [
+        item
+        for item in remote_desktop.gateway.list_sessions()
+        if visible is None or item["agent_id"] in visible
+    ]
+    return {
+        "enabled": bool(settings.DESKTOP_ENABLE),
+        "driver": getattr(get_driver(), "backend", ""),
+        "sessions": sessions,
+    }
+
+
+@router.post("/agents/{agent_id}/desktop/stream", status_code=201)
+def start_desktop_stream(request: Request, agent_id: str) -> dict[str, Any]:
+    from palimind import settings
+    from palimind.agents import remote_desktop
+
+    _require(request, agent_id, "manage")
+    if not settings.DESKTOP_ENABLE:
+        raise HTTPException(status_code=503, detail="Computer Use is disabled")
+    try:
+        session = remote_desktop.gateway.start(
+            agent_id, actor=_member(request) or "owner"
+        )
+    except remote_desktop.RemoteDesktopError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"session": session}
+
+
+@router.get("/desktop/stream/{session_id}")
+def desktop_session(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_desktop
+
+    session = remote_desktop.gateway.get(session_id)
+    _require(request, session.agent_id, "view")
+    return {"session": session.to_dict()}
+
+
+@router.delete("/desktop/stream/{session_id}")
+def stop_desktop_stream(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_desktop
+
+    session = remote_desktop.gateway.get(session_id)
+    _require(request, session.agent_id, "manage")
+    return {"session": remote_desktop.gateway.stop(session_id)}
+
+
+@router.post("/agents/{agent_id}/desktop/stop")
+def stop_agent_desktop(request: Request, agent_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_desktop
+
+    _require(request, agent_id, "manage")
+    return {"stopped": remote_desktop.gateway.stop_agent(agent_id)}
+
+
+@router.get("/desktop/stream/{session_id}/frame")
+def desktop_frame(request: Request, session_id: str) -> Response:
+    from palimind.agents import remote_desktop
+
+    session = remote_desktop.gateway.get(session_id)
+    _require(request, session.agent_id, "view")
+    frame = remote_desktop.gateway.capture(session_id)
+    if not frame:
+        return Response(status_code=204)
+    return Response(
+        content=frame,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/events")

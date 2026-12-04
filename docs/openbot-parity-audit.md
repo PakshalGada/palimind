@@ -32,7 +32,7 @@ outside PaliMind's local-first product boundary).
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
 | OB-110–121 routines/flows/waits/automation/webhooks/calendar | Partial | Legacy flows/webhooks/automation/calendar; v2 routines + waits now agent-facing |
 | OB-140–147 embedded browser | Partial | Playwright browser + profiles; no remote live view |
-| OB-160–163 computer use/remote desktop | Partial | Cross-platform driver boundary with Linux AT-SPI, macOS AppleScript, Windows PowerShell and fake drivers; no remote desktop streaming |
+| OB-160–163 computer use/remote desktop | Partial | Cross-platform drivers plus remote desktop sessions with start/stop, permission checks and PNG frame transport; no Moonlight/WebRTC media streaming |
 | OB-180–187 skills/MCP/plugins/connectors | Partial | Skills folders/library, MCP, plugins; no 1Password/Bitwarden/GitHub connectors |
 | OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |
 | OB-220–223/226 Team API/remote roles | Partial | Versioned `/api/remote/v1` contract with capability negotiation, agents/status, sessions, messages, filtered SSE, tasks, approvals and per-agent `none/view/chat/manage` roles; no WebRTC/account service |
@@ -44,8 +44,8 @@ outside PaliMind's local-first product boundary).
 
 1. **Remote transport** (OB-221): the versioned HTTP/SSE host contract and
    per-agent roles exist; WebRTC relay and an account service remain.
-2. **Remote desktop streaming** (OB-163): local Computer Use now has macOS
-   and Windows backends behind the driver boundary.
+2. **Remote desktop media transport** (OB-163): sessions and PNG frame
+   polling exist; Moonlight/WebRTC-style low-latency streaming does not.
 
 ## Verification
 
