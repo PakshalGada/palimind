@@ -122,6 +122,104 @@ def test_relay_api_access_and_transports(client, monkeypatch) -> None:
     assert client.delete(f"/api/remote/v1/relay/session/{session['session_id']}").json()["closed"] is True
 
 
+def test_webrtc_signaling_offer_answer_ice_and_frames(client) -> None:
+    import base64
+
+    agent = _agent(client, "signal-agent")
+    created = client.post(
+        "/api/remote/v1/relay/session",
+        json={"agent_id": agent["id"], "transport": "http"},
+    ).json()["session"]
+    session_id = created["session_id"]
+    token = created["token"]
+    headers = {"X-PaliMind-Relay-Token": token}
+
+    offer = client.post(
+        f"/api/remote/v1/relay/session/{session_id}/offer",
+        json={"sdp": "v=0\r\noffer"},
+        headers=headers,
+    )
+    assert offer.status_code == 200
+    assert client.get(f"/api/remote/v1/relay/session/{session_id}/offer", headers=headers).json()[
+        "offer"
+    ]["sdp"] == "v=0\r\noffer"
+
+    answer = client.post(
+        f"/api/remote/v1/relay/session/{session_id}/answer",
+        json={"sdp": "v=0\r\nanswer"},
+        headers=headers,
+    )
+    assert answer.status_code == 200
+    assert "answer" in client.get(
+        f"/api/remote/v1/relay/session/{session_id}/answer", headers=headers
+    ).json()
+
+    for index in range(2):
+        candidate = client.post(
+            f"/api/remote/v1/relay/session/{session_id}/ice",
+            json={"candidate": f"candidate:{index}", "sdpMid": "0"},
+            headers=headers,
+        )
+        assert candidate.status_code == 200
+    candidates = client.get(
+        f"/api/remote/v1/relay/session/{session_id}/ice?since=1", headers=headers
+    ).json()["candidates"]
+    assert candidates[0]["candidate"] == "candidate:1"
+
+    posted = client.post(
+        f"/api/remote/v1/relay/session/{session_id}/frame",
+        content=b"frame-one",
+        headers=headers,
+    )
+    assert posted.status_code == 200
+    assert posted.json()["frame"]["seq"] == 1
+    frames = client.get(
+        f"/api/remote/v1/relay/session/{session_id}/frames?since=0", headers=headers
+    ).json()["frames"]
+    assert base64.b64decode(frames[0]["data"]) == b"frame-one"
+
+    denied = client.get(
+        f"/api/remote/v1/relay/session/{session_id}/offer",
+        headers={"X-PaliMind-Relay-Token": "wrong"},
+    )
+    assert denied.status_code == 403
+
+
+def test_webrtc_signaling_websocket_relays_between_peers(client) -> None:
+    import base64
+
+    agent = _agent(client, "socket-agent")
+    created = client.post(
+        "/api/remote/v1/relay/session",
+        json={"agent_id": agent["id"], "transport": "http"},
+    ).json()["session"]
+    session_id = created["session_id"]
+    token = created["token"]
+    url = f"/api/remote/v1/relay/session/{session_id}/ws?relay_token={token}"
+
+    with client.websocket_connect(url) as host:
+        assert host.receive_json()["type"] == "ready"
+        with client.websocket_connect(url) as viewer:
+            assert viewer.receive_json()["type"] == "ready"
+            host.send_json({"type": "offer", "sdp": "offer-sdp"})
+            message = viewer.receive_json()
+            assert message["type"] == "offer"
+            assert message["sdp"] == "offer-sdp"
+
+            viewer.send_json({"type": "answer", "sdp": "answer-sdp"})
+            assert host.receive_json()["sdp"] == "answer-sdp"
+
+            viewer.send_json({"type": "ice", "candidate": "candidate:9"})
+            assert host.receive_json()["candidate"] == "candidate:9"
+
+            host.send_json(
+                {"type": "frame", "data": base64.b64encode(b"frame-ws").decode("ascii")}
+            )
+            frame = viewer.receive_json()
+            assert frame["type"] == "frame"
+            assert base64.b64decode(frame["data"]) == b"frame-ws"
+
+
 def test_account_boundary_is_optional_and_fake(client) -> None:
     assert client.get("/api/remote/v1/accounts/status").json()["configured"] is False
     unavailable = client.post(

@@ -194,6 +194,9 @@ Full skill instructions are no longer concatenated into every prompt.
 - `agents/remote_relay.py` selects an `http` or `webrtc` transport. WebRTC is
   available when `PALIMIND_WEBRTC_RELAY_URL` is set and returns signaling URL,
   ICE/TURN servers and a short-lived signed session token.
+- Signaling: `POST /relay/session/{id}/offer|answer|ice|frame` and the matching
+  GET/poll routes, plus a WebSocket at `/relay/session/{id}/ws` that broadcasts
+  offers, answers, ICE candidates and base64 media frames between peers.
 - HTTP relay sessions point at the existing `/api/remote/v1` API and SSE feed.
 - `/api/remote/v1/relay/session` requires `view` on the agent; closing is
   limited to the session's member.

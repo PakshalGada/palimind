@@ -9,9 +9,19 @@ it supports without guessing.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hmac
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -138,6 +148,18 @@ class AccountInviteIn(BaseModel):
 
 class AccountTokenIn(BaseModel):
     token: str
+
+
+class SdpIn(BaseModel):
+    sdp: str
+    type: str = ""
+
+
+class IceIn(BaseModel):
+    candidate: str
+    sdpMid: str | None = None
+    sdpMLineIndex: int | None = None
+    source: str = Field(default="", alias="from")
 
 
 @router.get("/capabilities")
@@ -313,6 +335,193 @@ def close_relay_session(request: Request, session_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="This relay session belongs to another member")
     _require(request, session.agent_id, "view")
     return {"closed": remote_relay.relay.close(session_id), "session_id": session_id}
+
+
+def _relay_session(request: Request, session_id: str) -> Any:
+    from palimind.agents import remote_relay
+
+    session = remote_relay.relay.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Relay session not found or expired")
+    token = (
+        request.headers.get("x-palimind-relay-token", "")
+        or str(request.query_params.get("relay_token") or "")
+    ).strip()
+    if token and not hmac.compare_digest(token, session.token):
+        raise HTTPException(status_code=403, detail="Invalid relay session token")
+    member = _member(request)
+    if member and member != session.member:
+        raise HTTPException(status_code=403, detail="This relay session belongs to another member")
+    _require(request, session.agent_id, "view")
+    return session
+
+
+@router.post("/relay/session/{session_id}/offer")
+def relay_offer(request: Request, session_id: str, payload: SdpIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return remote_relay.relay.set_offer(session_id, {"sdp": payload.sdp})
+    except remote_relay.RelayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/relay/session/{session_id}/offer")
+def get_relay_offer(request: Request, session_id: str) -> dict[str, Any]:
+    session = _relay_session(request, session_id)
+    return {"offer": session.offer}
+
+
+@router.post("/relay/session/{session_id}/answer")
+def relay_answer(request: Request, session_id: str, payload: SdpIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return remote_relay.relay.set_answer(session_id, {"sdp": payload.sdp})
+    except remote_relay.RelayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/relay/session/{session_id}/answer")
+def get_relay_answer(request: Request, session_id: str) -> dict[str, Any]:
+    session = _relay_session(request, session_id)
+    return {"answer": session.answer}
+
+
+@router.post("/relay/session/{session_id}/ice")
+def relay_ice(request: Request, session_id: str, payload: IceIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        candidate = remote_relay.relay.add_ice(
+            session_id,
+            {
+                "candidate": payload.candidate,
+                "sdpMid": payload.sdpMid,
+                "sdpMLineIndex": payload.sdpMLineIndex,
+                "from": payload.source,
+            },
+        )
+    except remote_relay.RelayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"candidate": candidate}
+
+
+@router.get("/relay/session/{session_id}/ice")
+def relay_ice_list(
+    request: Request, session_id: str, since: int = 0
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return {"candidates": remote_relay.relay.ice_since(session_id, since)}
+    except remote_relay.RelayError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/frame")
+async def relay_frame(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    body = await request.body()
+    try:
+        return {"frame": remote_relay.relay.add_frame(session_id, body)}
+    except remote_relay.RelayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/relay/session/{session_id}/frames")
+def relay_frames(
+    request: Request, session_id: str, since: int = 0
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        frames = remote_relay.relay.frames_since(session_id, since)
+    except remote_relay.RelayError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {
+        "frames": [
+            {
+                "seq": item["seq"],
+                "ts": item["ts"],
+                "data": base64.b64encode(item["data"]).decode("ascii"),
+            }
+            for item in frames
+        ]
+    }
+
+
+@router.websocket("/relay/session/{session_id}/ws")
+async def relay_socket(websocket: WebSocket, session_id: str) -> None:
+    from palimind.agents import remote_relay
+
+    session = remote_relay.relay.get(session_id)
+    if session is None:
+        await websocket.close(code=4404)
+        return
+    token = str(websocket.query_params.get("relay_token") or "").strip()
+    member = str(websocket.query_params.get("member") or "").strip()
+    if token and not hmac.compare_digest(token, session.token):
+        await websocket.close(code=4403)
+        return
+    if member and member != session.member:
+        await websocket.close(code=4403)
+        return
+    try:
+        agent = agent_service.get_agent(session.agent_id)
+    except Exception:  # noqa: BLE001
+        await websocket.close(code=4404)
+        return
+    role = _role_for(agent, member)
+    if role != "owner" and ROLE_LEVELS.get(role, 0) < ROLE_LEVELS["view"]:
+        await websocket.close(code=4403)
+        return
+
+    await websocket.accept()
+    remote_relay.relay.add_peer(session_id, websocket)
+    await websocket.send_json({"type": "ready", "session_id": session_id, "role": role})
+    try:
+        while True:
+            message = await websocket.receive_json()
+            kind = str(message.get("type") or "")
+            payload = {key: value for key, value in message.items() if key != "type"}
+            if kind == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
+            if kind in ("offer", "answer"):
+                if kind == "offer":
+                    remote_relay.relay.set_offer(session_id, payload)
+                else:
+                    remote_relay.relay.set_answer(session_id, payload)
+            elif kind == "ice":
+                remote_relay.relay.add_ice(session_id, payload)
+            elif kind == "frame":
+                try:
+                    data = base64.b64decode(str(message.get("data") or ""))
+                except Exception:  # noqa: BLE001
+                    await websocket.send_json({"type": "error", "error": "bad frame encoding"})
+                    continue
+                remote_relay.relay.add_frame(session_id, data)
+            else:
+                continue
+            for peer in remote_relay.relay.peers_for(session_id):
+                if peer is websocket:
+                    continue
+                try:
+                    await peer.send_json({"type": kind, **payload})
+                except Exception:  # noqa: BLE001 - a dead peer must not stop the loop
+                    continue
+    except WebSocketDisconnect:
+        pass
+    finally:
+        remote_relay.relay.remove_peer(session_id, websocket)
 
 
 @router.get("/accounts/status")

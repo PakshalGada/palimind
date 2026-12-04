@@ -35,6 +35,12 @@ class AccountError(RuntimeError):
         self.status = int(status)
 
 
+MAX_SDP_BYTES = 64 * 1024
+MAX_ICE = 128
+MAX_FRAMES = 300
+MAX_FRAME_BYTES = 2 * 1024 * 1024
+
+
 @dataclass
 class RelaySession:
     id: str
@@ -46,6 +52,17 @@ class RelaySession:
     created_at: float
     expires_at: float
     metadata: dict[str, Any]
+    offer: dict[str, Any] | None = None
+    answer: dict[str, Any] | None = None
+    ice: list[dict[str, Any]] = None  # type: ignore[assignment]
+    frames: list[dict[str, Any]] = None  # type: ignore[assignment]
+    frame_seq: int = 0
+
+    def __post_init__(self) -> None:
+        if self.ice is None:
+            self.ice = []
+        if self.frames is None:
+            self.frames = []
 
 
 def _secret() -> bytes:
@@ -146,6 +163,7 @@ class FakeRelayBackend:
 class RelayGateway:
     def __init__(self) -> None:
         self.sessions: dict[str, RelaySession] = {}
+        self.peers: dict[str, set[Any]] = {}
 
     def _backend(self, preferred: str) -> RelayBackend:
         choice = str(preferred or os.environ.get("PALIMIND_REMOTE_RELAY", "auto")).lower()
@@ -204,8 +222,86 @@ class RelayGateway:
             return None
         return session
 
+    def add_peer(self, session_id: str, peer: Any) -> None:
+        self.peers.setdefault(str(session_id), set()).add(peer)
+
+    def remove_peer(self, session_id: str, peer: Any) -> None:
+        peers = self.peers.get(str(session_id))
+        if peers is not None:
+            peers.discard(peer)
+            if not peers:
+                self.peers.pop(str(session_id), None)
+
+    def peers_for(self, session_id: str) -> list[Any]:
+        return list(self.peers.get(str(session_id)) or ())
+
     def close(self, session_id: str) -> bool:
+        self.peers.pop(str(session_id), None)
         return self.sessions.pop(str(session_id), None) is not None
+
+    def _live(self, session_id: str) -> RelaySession:
+        session = self.get(session_id)
+        if session is None:
+            raise RelayError("Relay session not found or expired")
+        return session
+
+    def set_offer(self, session_id: str, sdp: dict[str, Any]) -> dict[str, Any]:
+        session = self._live(session_id)
+        text = str(sdp.get("sdp") or "")
+        if len(text.encode("utf-8")) > MAX_SDP_BYTES:
+            raise RelayError("offer is too large")
+        session.offer = {"type": "offer", "sdp": text}
+        session.offer_at = time.time()  # type: ignore[attr-defined]
+        return {"session_id": session.id, "offer": session.offer}
+
+    def set_answer(self, session_id: str, sdp: dict[str, Any]) -> dict[str, Any]:
+        session = self._live(session_id)
+        text = str(sdp.get("sdp") or "")
+        if len(text.encode("utf-8")) > MAX_SDP_BYTES:
+            raise RelayError("answer is too large")
+        session.answer = {"type": "answer", "sdp": text}
+        session.answer_at = time.time()  # type: ignore[attr-defined]
+        return {"session_id": session.id, "answer": session.answer}
+
+    def add_ice(self, session_id: str, candidate: dict[str, Any]) -> dict[str, Any]:
+        session = self._live(session_id)
+        if len(session.ice) >= MAX_ICE:
+            raise RelayError(f"at most {MAX_ICE} ICE candidates are stored")
+        entry = {
+            "candidate": str(candidate.get("candidate") or "")[:2000],
+            "sdpMid": candidate.get("sdpMid"),
+            "sdpMLineIndex": candidate.get("sdpMLineIndex"),
+            "from": str(candidate.get("from") or ""),
+            "ts": time.time(),
+        }
+        session.ice.append(entry)
+        return {"index": len(session.ice) - 1, **entry}
+
+    def ice_since(self, session_id: str, since: int = 0) -> list[dict[str, Any]]:
+        session = self._live(session_id)
+        return session.ice[max(0, int(since or 0)) :]
+
+    def add_frame(self, session_id: str, data: bytes) -> dict[str, Any]:
+        session = self._live(session_id)
+        payload = bytes(data or b"")
+        if not payload:
+            raise RelayError("frame is empty")
+        if len(payload) > MAX_FRAME_BYTES:
+            raise RelayError("frame is too large")
+        session.frame_seq += 1
+        entry = {"seq": session.frame_seq, "ts": time.time(), "data": payload}
+        session.frames.append(entry)
+        if len(session.frames) > MAX_FRAMES:
+            session.frames = session.frames[-MAX_FRAMES:]
+        return {"seq": entry["seq"], "ts": entry["ts"], "bytes": len(payload)}
+
+    def frames_since(self, session_id: str, since: int = 0) -> list[dict[str, Any]]:
+        session = self._live(session_id)
+        return [
+            item
+            for item in session.frames
+            if int(item.get("seq") or 0) > max(0, int(since or 0))
+        ]
 
     def status(self) -> dict[str, Any]:
         http = HTTPRelayBackend()
