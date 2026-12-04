@@ -23,6 +23,7 @@ PREFIXES = {
     "group": "grp",
     "section": "sec",
     "request": "req",
+    "wait": "wait",
     "event": "evt",
 }
 

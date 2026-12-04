@@ -60,6 +60,7 @@ def send_message(
     thread_id: str = "",
     wait: bool = False,
     engine: AgentEngine | None = None,
+    attachments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     body = str(text or "").strip()
     if not body:
@@ -89,6 +90,7 @@ def send_message(
         author_id="user",
         role="user",
         content=body,
+        attachments=[dict(item) for item in (attachments or []) if isinstance(item, dict)],
     )
     thread_store.append_message(user_message)
     if not thread.title:
@@ -145,8 +147,16 @@ async def send_and_wait(
     *,
     thread_id: str = "",
     engine: AgentEngine | None = None,
+    attachments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    result = send_message(agent_id, text, thread_id=thread_id, wait=True, engine=engine)
+    result = send_message(
+        agent_id,
+        text,
+        thread_id=thread_id,
+        wait=True,
+        engine=engine,
+        attachments=attachments,
+    )
     task = result.get("task")
     if isinstance(task, asyncio.Task):
         await task

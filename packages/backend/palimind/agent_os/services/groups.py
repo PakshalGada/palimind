@@ -309,6 +309,8 @@ def route_message(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 def create_group_task(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     group = group_store.require_group(group_id)
+    if str(group.status or "active") != "active":
+        raise ValidationError(f"Channel is {group.status}; resume or restore it first.")
     operation_id = str(payload.get("operation_id") or "").strip()
     if operation_id:
         receipt = group_store.get_receipt(operation_id)
@@ -347,6 +349,85 @@ def create_group_task(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     return task
 
 
+def _stop_group_work(group: Group) -> int:
+    stopped = 0
+    for task in _open_tasks(group):
+        if task.status in (TaskStatus.RUNNING, TaskStatus.WAITING):
+            try:
+                work_service.stop_task(task.id)
+                stopped += 1
+            except Exception:  # noqa: BLE001 - a task may have just finished
+                continue
+    return stopped
+
+
+def stop_channel(group_id: str) -> dict[str, Any]:
+    """Pause intake and stop active work; queued tasks wait for resume."""
+    group = group_store.require_group(group_id)
+    group.status = "paused"
+    group_store.update_group(group)
+    stopped = _stop_group_work(group)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id, "status": "paused"})
+    return {"group": group_view(group), "stopped": stopped}
+
+
+def resume_channel(group_id: str) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    group.status = "active"
+    group_store.update_group(group)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id, "status": "active"})
+    return {"group": group_view(group)}
+
+
+def archive_channel(group_id: str) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    stopped = _stop_group_work(group)
+    group.status = "archived"
+    group_store.update_group(group)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id, "status": "archived"})
+    return {"group": group_view(group), "stopped": stopped}
+
+
+def restore_channel(group_id: str) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    group.status = "active"
+    group_store.update_group(group)
+    _publish(ev.WORK_CHANGED, {"scope": "group", "id": group.id, "status": "active"})
+    return {"group": group_view(group)}
+
+
+def reassign_channel_task(
+    group_id: str, task_id: str, agent_id: str, expected_revision: int | None = None
+) -> dict[str, Any]:
+    return assign_task(group_id, task_id, agent_id, expected_revision=expected_revision)
+
+
+def mark_read(group_id: str, member_id: str, last_message_id: str) -> dict[str, Any]:
+    group = group_store.require_group(group_id)
+    _ensure_member(group, member_id)
+    return group_store.set_read_position(group.id, member_id, last_message_id)
+
+
+def read_positions(group_id: str) -> list[dict[str, Any]]:
+    group = group_store.require_group(group_id)
+    messages = group_store.list_messages(group, limit=500)
+    order = {message.id: index for index, message in enumerate(messages)}
+    positions = {item["member_id"]: item for item in group_store.list_read_positions(group.id)}
+    out: list[dict[str, Any]] = []
+    for member in group.members:
+        member_id = str(member.get("agent_id") or "")
+        position = positions.get(member_id) or {
+            "group_id": group.id,
+            "member_id": member_id,
+            "last_message_id": "",
+            "updated_at": "",
+        }
+        last = str(position.get("last_message_id") or "")
+        unread = len(messages) if not last else max(0, len(messages) - (order.get(last, -1) + 1))
+        out.append({**position, "unread": unread})
+    return out
+
+
 def _terminal(task: Any) -> bool:
     return task.status.value in {"completed", "failed", "cancelled", "review"}
 
@@ -359,6 +440,8 @@ def dispatch_message(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     has capacity; tests can call ``work.run_task_and_wait`` directly.
     """
     group = group_store.require_group(group_id)
+    if str(group.status or "active") != "active":
+        raise ValidationError(f"Channel is {group.status}; resume or restore it first.")
     text = str(payload.get("text") or payload.get("content") or "").strip()
     if not text:
         raise ValidationError("Message text is required")

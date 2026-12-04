@@ -242,6 +242,46 @@ def test_channel_results_are_posted_and_multi_member_replies_aggregate() -> None
     assert "Second says green too." in combined[0]
 
 
+def test_channel_lifecycle_stops_resumes_archives_and_restores() -> None:
+    owner = _agent("lifecycle")
+    channel = group_service.create_group(
+        {"kind": "channel", "name": "Lifecycle", "members": [owner.id]}
+    )
+    group_service.dispatch_message(channel["id"], {"text": "Start work"})
+    stopped = group_service.stop_channel(channel["id"])
+    assert stopped["group"]["status"] == "paused"
+    try:
+        group_service.dispatch_message(channel["id"], {"text": "More work"})
+    except Exception as exc:
+        assert "resume" in str(exc).lower() or "paused" in str(exc).lower()
+    else:  # pragma: no cover - the guard must fire
+        raise AssertionError("paused channel accepted work")
+
+    assert group_service.resume_channel(channel["id"])["group"]["status"] == "active"
+    archived = group_service.archive_channel(channel["id"])
+    assert archived["group"]["status"] == "archived"
+    assert group_service.restore_channel(channel["id"])["group"]["status"] == "active"
+
+
+def test_channel_read_positions_and_unread_counts() -> None:
+    first = _agent("reader")
+    second = _agent("other")
+    channel = group_service.create_group(
+        {"kind": "channel", "name": "Reads", "members": [first.id, second.id]}
+    )
+    one = group_service.post_message(channel["id"], {"text": "one"})
+    group_service.post_message(channel["id"], {"text": "two"})
+    group_service.post_message(channel["id"], {"text": "three"})
+
+    group_service.mark_read(channel["id"], first.id, one["id"])
+    positions = {item["member_id"]: item for item in group_service.read_positions(channel["id"])}
+    assert positions[first.id]["unread"] == 2
+    assert positions[second.id]["unread"] == 3
+    group_service.mark_read(channel["id"], first.id, "")
+    positions = {item["member_id"]: item for item in group_service.read_positions(channel["id"])}
+    assert positions[first.id]["unread"] == 3
+
+
 def test_handoff_carries_evidence_and_visible_ownership() -> None:
     research = _agent("research")
     writer = _agent("writer")

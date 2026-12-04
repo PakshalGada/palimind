@@ -339,6 +339,99 @@ def list_hidden() -> list[dict[str, Any]]:
     ]
 
 
+def tool_list_agents() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": agent.id,
+            "name": agent.name,
+            "title": agent.role,
+            "description": agent.description,
+            "status": agent.status.value,
+            "hidden": bool(agent.hidden_at),
+            "packs": list(agent.capabilities.tool_packs),
+        }
+        for agent in agent_store.list_agents(include_hidden=False)
+    ]
+
+
+def tool_read_agent(agent_id: str) -> dict[str, Any]:
+    agent = get_agent(agent_id)
+    data = agent_summary(agent)
+    return {
+        key: data.get(key)
+        for key in (
+            "id",
+            "name",
+            "display_name",
+            "role",
+            "description",
+            "charter",
+            "model",
+            "capabilities",
+            "policy",
+            "hidden_at",
+            "section_id",
+        )
+    }
+
+
+def _restricted_packs(caller: Agent, packs: list[str]) -> list[str]:
+    caller_packs = {str(item) for item in caller.capabilities.tool_packs}
+    if "auto" in caller_packs:
+        return packs or ["research"]
+    requested = [pack for pack in packs if pack in caller_packs]
+    return requested or ["research"]
+
+
+def tool_create_agent(caller: Agent, payload: dict[str, Any]) -> dict[str, Any]:
+    """Create an agent without letting the caller widen its own capabilities."""
+    packs = _restricted_packs(caller, [str(item) for item in payload.get("tool_packs") or []])
+    autonomy = str(payload.get("autonomy") or "ask").lower()
+    if autonomy in ("act", "high") and caller.policy.autonomy not in ("act", "high"):
+        autonomy = "ask"
+    created = create_agent(
+        {
+            "name": payload.get("name") or payload.get("display_name") or "teammate",
+            "display_name": payload.get("display_name") or payload.get("name") or "",
+            "role": payload.get("role") or payload.get("title") or "",
+            "description": payload.get("description") or "",
+            "instructions": payload.get("instructions") or "",
+            "personality": payload.get("personality") or "",
+            "success_criteria": payload.get("success_criteria") or "",
+            "provider": payload.get("provider") or caller.model.provider,
+            "model": payload.get("model") or caller.model.model,
+            "autonomy": autonomy,
+            "tool_packs": packs,
+        }
+    )
+    return {"agent": tool_read_agent(created.id)}
+
+
+def tool_update_agent(caller: Agent, payload: dict[str, Any]) -> dict[str, Any]:
+    """Update profile fields only; access and provider widening stay user-only."""
+    agent_id = str(payload.get("agent_id") or payload.get("id") or "").strip()
+    if not agent_id:
+        raise ValidationError("agent_id is required")
+    target = get_agent(agent_id)
+    # A teammate may edit its own profile and any agent it could already see.
+    if target.hidden_at and target.id != caller.id:
+        raise ValidationError("That agent is hidden")
+    update: dict[str, Any] = {}
+    for key in ("name", "display_name", "role", "description"):
+        if key in payload and payload.get(key) is not None:
+            update[key] = str(payload.get(key) or "")
+    charter = dict(payload.get("charter") or {})
+    for key in ("instructions", "personality", "success_criteria"):
+        if key in payload and payload.get(key) is not None:
+            charter[key] = str(payload.get(key) or "")
+    if charter:
+        update["charter"] = charter
+    if not update:
+        raise ValidationError("Nothing to update")
+    updated = update_agent(agent_id, update)
+    return {"agent": tool_read_agent(updated.id)}
+
+
 def archive_agent(agent_id: str) -> Agent:
     agent = agent_store.archive_agent(agent_id)
     _publish_sync(ev.AGENT_ARCHIVED, {"agent_id": agent.id})

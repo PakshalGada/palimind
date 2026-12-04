@@ -229,6 +229,56 @@ def list_messages(group: Group, *, limit: int = 100) -> list[Message]:
     return thread_store.list_messages(thread.id, limit=limit)
 
 
+def get_read_position(group_id: str, member_id: str) -> dict[str, Any] | None:
+    conn = schema.ensure_schema()
+    try:
+        row = conn.execute(
+            "SELECT * FROM agent_os_group_reads WHERE group_id = ? AND member_id = ?",
+            (str(group_id), str(member_id)),
+        ).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row is not None else None
+
+
+def set_read_position(group_id: str, member_id: str, last_message_id: str) -> dict[str, Any]:
+    conn = schema.ensure_schema()
+    now = utc_now()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO agent_os_group_reads
+                    (group_id, member_id, last_message_id, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(group_id, member_id) DO UPDATE SET
+                    last_message_id = excluded.last_message_id,
+                    updated_at = excluded.updated_at
+                """,
+                (str(group_id), str(member_id), str(last_message_id or ""), now),
+            )
+    finally:
+        conn.close()
+    return {
+        "group_id": str(group_id),
+        "member_id": str(member_id),
+        "last_message_id": str(last_message_id or ""),
+        "updated_at": now,
+    }
+
+
+def list_read_positions(group_id: str) -> list[dict[str, Any]]:
+    conn = schema.ensure_schema()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM agent_os_group_reads WHERE group_id = ? ORDER BY member_id",
+            (str(group_id),),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [dict(row) for row in rows]
+
+
 def get_receipt(operation_id: str) -> dict[str, Any] | None:
     if not str(operation_id or "").strip():
         return None

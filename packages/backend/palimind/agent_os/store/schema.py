@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 9
 
 _ready: set[str] = set()
 
@@ -324,6 +324,31 @@ _V5 = """
 ALTER TABLE agent_os_memory ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
 """
 
+_V9 = """
+CREATE TABLE IF NOT EXISTS agent_os_waits (
+    id         TEXT PRIMARY KEY,
+    agent_id   TEXT NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    routine_id TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL,
+    woken_at   TEXT,
+    closed_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_agent_os_waits_agent
+    ON agent_os_waits(agent_id, status, created_at);
+"""
+
+_V8 = """
+CREATE TABLE IF NOT EXISTS agent_os_group_reads (
+    group_id        TEXT NOT NULL,
+    member_id       TEXT NOT NULL,
+    last_message_id TEXT NOT NULL DEFAULT '',
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY(group_id, member_id)
+);
+"""
+
 _V7 = """
 CREATE TABLE IF NOT EXISTS agent_os_group_receipts (
     operation_id TEXT PRIMARY KEY,
@@ -404,6 +429,12 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 7:
             conn.executescript(_V7)
             current = 7
+        if current < 8:
+            conn.executescript(_V8)
+            current = 8
+        if current < 9:
+            conn.executescript(_V9)
+            current = 9
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

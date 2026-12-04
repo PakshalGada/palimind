@@ -11,7 +11,12 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-_INTERVAL_RE = re.compile(r"^(?:every\s+)?(\d+)\s*(s|m|h|d|w)$", re.I)
+_INTERVAL_RE = re.compile(
+    r"^(?:every\s+)?(\d+)\s*"
+    r"(s|sec|secs|second|seconds|m|min|mins|minute|minutes|"
+    r"h|hr|hrs|hour|hours|d|day|days|w|week|weeks)$",
+    re.I,
+)
 _MONTHS = {
     "jan": 1,
     "feb": 2,
@@ -135,7 +140,7 @@ def _parse_interval(expression: str) -> timedelta | None:
     if not match:
         return None
     amount = max(1, int(match.group(1)))
-    unit = match.group(2).lower()
+    unit = match.group(2).lower()[0]
     return {
         "s": timedelta(seconds=amount),
         "m": timedelta(minutes=amount),

@@ -1,0 +1,59 @@
+# OpenBot parity audit
+
+Fresh audit after the agent-intelligence, channel, vault and wait work.
+Reference: [`openbot-feature-inventory.md`](openbot-feature-inventory.md).
+
+Status legend: **Done**, **Partial**, **Deferred**, **Rejected** (deliberately
+outside PaliMind's local-first product boundary).
+
+| Inventory area | Status | Notes |
+|---|---|---|
+| OB-01/02/04 desktop, web, self-hosted | Partial | Tauri desktop + `/client`; no systemd/Docker packaging pass |
+| OB-03/224/225 mobile and remote clients | Deferred | Mobile explicitly out of scope |
+| OB-05/06/07 accounts, billing, hosted sites | Rejected | Local-first, no account service |
+| OB-08 status page/webhooks | Rejected | Project operations, not a product feature |
+| OB-09 usage analytics | Partial | Per-run usage records and aggregates; no resource sampling |
+| OB-10 i18n | Deferred | English UI |
+| OB-11 release/update | Partial | Tauri release flow; no provider-runtime updater |
+| OB-20 persistent agents | Done | Legacy + v2 agents, threads, workspaces, memory |
+| OB-21 prompt-driven profiles | Done | Legacy tools + v2 `agent_list/read/create/update`, restriction-only |
+| OB-22 sections | Done | v2 section CRUD/assignment |
+| OB-23 hidden agents | Done | v2 `hidden_at`, roster/refusal/unhide |
+| OB-24 per-agent settings | Done | model, effort, packs, policy, browser profile, budgets |
+| OB-25 context management | Done | Legacy compaction; v2 bounded compaction |
+| OB-26/27/28 templates/import/transfer | Partial | Legacy import/export/templates; no v2 UI |
+| OB-29 deletion lifecycle | Partial | Agent delete; v2 related-record cleanup not audited |
+| OB-30 subagents | Partial | Legacy teams/orchestrator; no v2 in-turn child registry |
+| OB-31 shared agent data tables | Deferred | Not implemented |
+| OB-32 memories | Done | Essential/searchable split, editor, recall |
+| OB-40–56 providers, accounts, failover | Partial | v2 adapters + start/runtime fallback; no multi-account catalog |
+| OB-60–67 queue/mailbox/tasks/holds/recovery | Partial | Legacy mailbox/lanes; v2 tasks/failover but no delivery mailbox |
+| OB-80–85 agent messages/reactions/side questions | Partial | Side questions done; v2 reactions/delegation relay done; no mailbox reactions |
+| OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
+| OB-110–121 routines/flows/waits/automation/webhooks/calendar | Partial | Legacy flows/webhooks/automation/calendar; v2 routines + waits now agent-facing |
+| OB-140–147 embedded browser | Partial | Playwright browser + profiles; no remote live view |
+| OB-160–163 computer use/remote desktop | Partial | Linux AT-SPI; no cross-platform driver or remote desktop |
+| OB-180–187 skills/MCP/plugins/connectors | Partial | Skills folders/library, MCP, plugins; no 1Password/Bitwarden/GitHub connectors |
+| OB-200–204 visual replies/attachments | Partial | Legacy visual replies; v2 passes attachment paths/metadata to the model, but does not render `html_render` output |
+| OB-220–223/226 Team API/remote roles | Deferred | No remote host/roles |
+| OB-240–246 security/ops | Done/Adapted | Approval gate, sandbox, redaction, audit; no telemetry |
+| — native Vault | Done (logins/contacts) | AES-GCM local vault, metadata-only agent reads, browser fill; cards deferred |
+| — turn traces | Partial | Run trace captured; no OpenBot-style trace waterfall UI |
+
+## Next highest-priority gap
+
+1. **Visual replies in v2** (OB-200): `html_render` artifacts are still only
+   rendered by the legacy shell. Attachments are now passed to the model as
+   paths/metadata.
+2. **Provider accounts/model catalog** (OB-52/55): v2 supports one provider
+   selection per agent; account switching and a merged catalog are missing.
+3. **Remote host/Team API** (OB-220–226): deferred until a separate remote
+   design; mobile is out of scope.
+
+## Verification
+
+```bash
+cd packages/backend
+python -m pytest tests -q
+npm run check:mono -- --strict
+```

@@ -29,6 +29,7 @@ from palimind.agent_os.services import read_models
 from palimind.agent_os.services import usage as usage_service
 from palimind.agent_os.services import work as work_service
 from palimind.agent_os.store import agents as agent_store
+from palimind.agent_os.store import groups as group_store
 from palimind.agent_os.store import runs as run_store
 from palimind.agent_os.store import triggers as trigger_store
 from palimind.agent_os.store import work as work_store
@@ -321,6 +322,18 @@ def fire(
         "auto_run": bool(trigger.filter.get("auto_run", True)),
     }
     try:
+        from palimind.agent_os.services import waits as wait_service
+
+        woken = wait_service.wake(agent.id, routine_id=trigger.id)
+    except Exception:  # noqa: BLE001 - waits are optional
+        woken = []
+    if woken:
+        metadata["woken_waits"] = [item["id"] for item in woken]
+        notes = "\n".join(
+            f"- {item['id']}: {str(item.get('note') or '').strip()[:400]}" for item in woken
+        )
+        brief = f"{brief}\n\n[Woken waits]\n{notes}"
+    try:
         task = work_service.create_task(
             agent.id,
             {
@@ -449,6 +462,10 @@ def _pump_queued(*, engine: Any | None = None) -> None:
             continue
         if not bool(task.metadata.get("auto_run", True)):
             continue
+        if task.group_id:
+            group = group_store.get_group(task.group_id)
+            if group is not None and str(group.status or "active") != "active":
+                continue
         agent = agent_store.get_agent(task.agent_id)
         if agent is None:
             continue

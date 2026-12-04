@@ -506,6 +506,124 @@ class AgentEngine:
                             "args": _redact(arguments),
                         },
                     )
+                    if name in ("await_event", "list_waits", "close_wait"):
+                        from palimind.agent_os.services import waits as wait_service
+
+                        try:
+                            if name == "await_event":
+                                payload = wait_service.open_wait(
+                                    agent.id,
+                                    str(arguments.get("note") or ""),
+                                    routine_id=str(arguments.get("routine_id") or ""),
+                                )
+                            elif name == "list_waits":
+                                payload = {
+                                    "waits": wait_service.list_waits(
+                                        agent.id, status=str(arguments.get("status") or "")
+                                    )
+                                }
+                            else:
+                                payload = wait_service.close_wait(
+                                    agent.id, str(arguments.get("wait_id") or "")
+                                )
+                            result = ToolExecution(
+                                name=name, ok=True, output=json.dumps(payload)
+                            )
+                        except Exception as exc:  # noqa: BLE001 - model-readable error
+                            result = ToolExecution(name=name, ok=False, error=str(exc))
+                    if name in (
+                        "routine_list",
+                        "routine_create",
+                        "routine_update",
+                        "routine_delete",
+                        "routine_run",
+                    ):
+                        from palimind.agent_os.services import triggers as trigger_service
+                        from palimind.agent_os.store import triggers as trigger_store
+
+                        try:
+                            if name == "routine_list":
+                                payload = trigger_service.list_triggers(agent.id)
+                                result = ToolExecution(
+                                    name=name, ok=True, output=json.dumps(payload)
+                                )
+                            elif name == "routine_create":
+                                payload = trigger_service.create_trigger(
+                                    agent.id,
+                                    {
+                                        "schedule": str(arguments.get("schedule") or ""),
+                                        "template": str(arguments.get("instructions") or ""),
+                                        "kind": str(arguments.get("kind") or "schedule"),
+                                        "quiet_hours": dict(arguments.get("quiet_hours") or {}),
+                                        "missed_run_policy": str(
+                                            arguments.get("missed_run_policy") or "skip"
+                                        ),
+                                    },
+                                )
+                                result = ToolExecution(
+                                    name=name, ok=True, output=json.dumps(payload)
+                                )
+                            else:
+                                trigger_id = str(
+                                    arguments.get("routine_id") or arguments.get("trigger_id") or ""
+                                )
+                                trigger = trigger_store.require_trigger(trigger_id)
+                                if str(trigger.target_id) != str(agent.id):
+                                    raise ValueError("That routine belongs to another agent")
+                                if name == "routine_update":
+                                    payload = trigger_service.update_trigger(
+                                        trigger_id,
+                                        {
+                                            key: value
+                                            for key, value in {
+                                                "schedule": arguments.get("schedule"),
+                                                "template": arguments.get("instructions"),
+                                                "enabled": arguments.get("enabled"),
+                                                "quiet_hours": arguments.get("quiet_hours"),
+                                                "missed_run_policy": arguments.get(
+                                                    "missed_run_policy"
+                                                ),
+                                            }.items()
+                                            if value is not None
+                                        },
+                                    )
+                                elif name == "routine_delete":
+                                    payload = trigger_service.delete_trigger(trigger_id)
+                                else:
+                                    payload = trigger_service.run_now(trigger_id)
+                                result = ToolExecution(
+                                    name=name, ok=True, output=json.dumps(payload)
+                                )
+                        except Exception as exc:  # noqa: BLE001 - model-readable error
+                            result = ToolExecution(name=name, ok=False, error=str(exc))
+                    if name in ("agent_list", "agent_read", "agent_create", "agent_update"):
+                        from palimind.agent_os.services import agents as agent_service
+
+                        try:
+                            if name == "agent_list":
+                                payload = agent_service.tool_list_agents()
+                                result = ToolExecution(
+                                    name=name, ok=True, output=json.dumps(payload)
+                                )
+                            elif name == "agent_read":
+                                payload = agent_service.tool_read_agent(
+                                    str(arguments.get("agent_id") or "")
+                                )
+                                result = ToolExecution(
+                                    name=name, ok=True, output=json.dumps(payload)
+                                )
+                            elif name == "agent_create":
+                                payload = agent_service.tool_create_agent(agent, arguments)
+                                result = ToolExecution(
+                                    name=name, ok=True, output=json.dumps(payload)
+                                )
+                            else:
+                                payload = agent_service.tool_update_agent(agent, arguments)
+                                result = ToolExecution(
+                                    name=name, ok=True, output=json.dumps(payload)
+                                )
+                        except Exception as exc:  # noqa: BLE001 - model-readable error
+                            result = ToolExecution(name=name, ok=False, error=str(exc))
                     if name == "tool_call":
                         inner = dict(arguments or {})
                         target = str(inner.get("name") or "").strip()
@@ -584,6 +702,21 @@ class AgentEngine:
                             result = ToolExecution(
                                 name=name, ok=False, error="The user did not answer."
                             )
+                    elif name in ("await_event", "list_waits", "close_wait"):
+                        # The wait tool already produced its result above.
+                        pass
+                    elif name in (
+                        "routine_list",
+                        "routine_create",
+                        "routine_update",
+                        "routine_delete",
+                        "routine_run",
+                    ):
+                        # The routine tool already produced its result above.
+                        pass
+                    elif name in ("agent_list", "agent_read", "agent_create", "agent_update"):
+                        # The profile tool already produced its result above.
+                        pass
                     elif not name:
                         # tool_call without a target: the error is already set.
                         pass

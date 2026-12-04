@@ -97,6 +97,7 @@ class MessageIn(BaseModel):
     text: str
     thread_id: str = ""
     reply_to: str = ""
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class LegacyImportIn(BaseModel):
@@ -311,6 +312,11 @@ class GroupTaskIn(BaseModel):
 class AssignTaskIn(BaseModel):
     agent_id: str
     expected_revision: int | None = None
+
+
+class GroupReadIn(BaseModel):
+    member_id: str
+    last_message_id: str = ""
 
 
 class HandoffIn(BaseModel):

@@ -978,5 +978,25 @@ class Message:
 
 
 def message_for_model(message: Message) -> dict[str, Any]:
-    """Convert a stored message into a provider chat message."""
-    return {"role": message.role, "content": message.content}
+    """Convert a stored message into a provider chat message.
+
+    Attachments are passed as workspace paths and metadata; the agent reads
+    them with its file tools rather than having bytes pasted into the prompt.
+    """
+    content = message.content
+    if message.attachments:
+        lines: list[str] = []
+        for item in message.attachments:
+            if not isinstance(item, dict):
+                continue
+            label = str(item.get("name") or item.get("filename") or "attachment")
+            path = str(item.get("path") or item.get("url") or "")
+            kind = str(item.get("kind") or item.get("type") or "")
+            size = item.get("size")
+            detail = " ".join(
+                part for part in (kind, f"{size} bytes" if size else "", path) if part
+            )
+            lines.append(f"- {label}: {detail}".rstrip())
+        if lines:
+            content = f"{content}\n\nAttachments:\n" + "\n".join(lines)
+    return {"role": message.role, "content": content}

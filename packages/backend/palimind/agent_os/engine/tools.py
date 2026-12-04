@@ -30,6 +30,10 @@ from palimind.agent_os.domain.policy import (
 
 ToolDecision = PolicyEvaluation
 
+_VIRTUAL_NAMES: frozenset[str] = frozenset(
+    {"await_event", "list_waits", "close_wait"}
+)
+
 _TEAM_TOOLS: tuple[str, ...] = (
     "list_agents_compact",
     "read_agent",
@@ -106,7 +110,9 @@ def allowed_tool_names(agent: Agent, registry: dict[str, Any] | None = None) -> 
         names.update(skill_tools(agent.capabilities.skills))
     except Exception:  # noqa: BLE001 - skills are optional
         pass
-    return sorted(name for name in names if name in registry)
+    return sorted(
+        name for name in names if name in registry and name not in _VIRTUAL_NAMES
+    )
 
 
 def _schema_limit() -> int:
@@ -278,6 +284,207 @@ _VIRTUAL_SCHEMAS: tuple[dict[str, Any], ...] = (
                     "skill_id": {"type": "string", "description": "Skill id from the index"}
                 },
                 "required": ["skill_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "await_event",
+            "description": (
+                "End the turn without polling. A routine or manual run wakes the "
+                "wait and continues the request in a later task."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "note": {
+                        "type": "string",
+                        "description": "What you are waiting for and what to do next",
+                    },
+                    "routine_id": {
+                        "type": "string",
+                        "description": "Optional routine that should wake this wait",
+                    },
+                },
+                "required": ["note"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_waits",
+            "description": "List this agent's open, woken or closed waits.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "status": {"type": "string", "enum": ["open", "woken", "closed"]}
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "close_wait",
+            "description": "Close a wait when the request is done or can no longer be done.",
+            "parameters": {
+                "type": "object",
+                "properties": {"wait_id": {"type": "string"}},
+                "required": ["wait_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "routine_list",
+            "description": "List this agent's scheduled, watcher, webhook and manual routines.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "routine_create",
+            "description": (
+                "Create a routine that runs this agent later. Use a cron expression, "
+                "an interval such as 'every 15 minutes', or a future ISO timestamp."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "schedule": {"type": "string"},
+                    "instructions": {
+                        "type": "string",
+                        "description": "What the routine should do when it runs",
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["schedule", "watcher", "webhook", "event", "manual"],
+                    },
+                    "quiet_hours": {"type": "object"},
+                    "missed_run_policy": {
+                        "type": "string",
+                        "enum": ["skip", "run", "catch_up"],
+                    },
+                },
+                "required": ["schedule", "instructions"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "routine_update",
+            "description": "Change a routine's schedule, instructions or enabled state.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "routine_id": {"type": "string"},
+                    "schedule": {"type": "string"},
+                    "instructions": {"type": "string"},
+                    "enabled": {"type": "boolean"},
+                    "quiet_hours": {"type": "object"},
+                    "missed_run_policy": {"type": "string"},
+                },
+                "required": ["routine_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "routine_delete",
+            "description": "Delete a routine by id.",
+            "parameters": {
+                "type": "object",
+                "properties": {"routine_id": {"type": "string"}},
+                "required": ["routine_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "routine_run",
+            "description": "Run a routine once now.",
+            "parameters": {
+                "type": "object",
+                "properties": {"routine_id": {"type": "string"}},
+                "required": ["routine_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "agent_list",
+            "description": "List the agents on this PaliMind host with status and tool packs.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "agent_read",
+            "description": "Read one agent's profile, model, capabilities and policy.",
+            "parameters": {
+                "type": "object",
+                "properties": {"agent_id": {"type": "string"}},
+                "required": ["agent_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "agent_create",
+            "description": (
+                "Create a teammate when the user asks for one. The new agent can "
+                "only use tool packs the caller already has; it cannot be given "
+                "broader autonomy than the caller."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Stable lowercase name"},
+                    "display_name": {"type": "string"},
+                    "role": {"type": "string", "description": "Short title or remit"},
+                    "description": {"type": "string"},
+                    "instructions": {"type": "string"},
+                    "tool_packs": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Subset of the caller's packs",
+                    },
+                    "autonomy": {"type": "string", "enum": ["ask", "act"]},
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "agent_update",
+            "description": (
+                "Update profile fields on an agent. It cannot widen access, change "
+                "the provider, or unhide an agent."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "agent_id": {"type": "string"},
+                    "display_name": {"type": "string"},
+                    "role": {"type": "string"},
+                    "description": {"type": "string"},
+                    "instructions": {"type": "string"},
+                    "personality": {"type": "string"},
+                    "success_criteria": {"type": "string"},
+                },
+                "required": ["agent_id"],
             },
         },
     },

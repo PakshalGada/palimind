@@ -712,11 +712,87 @@ def create_group_task(group_id: str, payload: dto.GroupTaskIn) -> dict[str, Any]
     return {}
 
 
+@router.post("/groups/{group_id}/stop")
+def stop_group(group_id: str) -> dict[str, Any]:
+    try:
+        return group_service.stop_channel(group_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/resume")
+def resume_group(group_id: str) -> dict[str, Any]:
+    try:
+        return group_service.resume_channel(group_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/archive")
+def archive_group(group_id: str) -> dict[str, Any]:
+    try:
+        return group_service.archive_channel(group_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/restore")
+def restore_group(group_id: str) -> dict[str, Any]:
+    try:
+        return group_service.restore_channel(group_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/read")
+def mark_group_read(group_id: str, payload: dto.GroupReadIn) -> dict[str, Any]:
+    try:
+        return {
+            "position": group_service.mark_read(
+                group_id, payload.member_id, payload.last_message_id
+            )
+        }
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/groups/{group_id}/reads")
+def group_reads(group_id: str) -> dict[str, Any]:
+    try:
+        return {"positions": group_service.read_positions(group_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
 @router.post("/groups/{group_id}/tasks/{task_id}/assign")
 def assign_group_task(group_id: str, task_id: str, payload: dto.AssignTaskIn) -> dict[str, Any]:
     try:
         return {
             "task": group_service.assign_task(
+                group_id,
+                task_id,
+                payload.agent_id,
+                expected_revision=payload.expected_revision,
+            )
+        }
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/groups/{group_id}/tasks/{task_id}/reassign")
+def reassign_group_task(
+    group_id: str, task_id: str, payload: dto.AssignTaskIn
+) -> dict[str, Any]:
+    try:
+        return {
+            "task": group_service.reassign_channel_task(
                 group_id,
                 task_id,
                 payload.agent_id,
@@ -1181,7 +1257,11 @@ async def post_message(
     try:
         thread = chat_service.get_thread(thread_id)
         result = chat_service.send_message(
-            thread.agent_id, payload.text, thread_id=thread_id, wait=True
+            thread.agent_id,
+            payload.text,
+            thread_id=thread_id,
+            wait=True,
+            attachments=payload.attachments,
         )
         task = result.get("task")
         if wait and isinstance(task, asyncio.Task):

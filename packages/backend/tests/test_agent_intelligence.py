@@ -364,6 +364,131 @@ def test_sections_group_and_unassign_agents() -> None:
     assert v2_agents.get_agent(agent.id).section_id == ""
 
 
+def test_agent_can_create_and_update_a_restricted_teammate() -> None:
+    from palimind.agent_os.store import agents as v2_agents
+
+    caller = _agent(packs=["research"])
+    provider = ScriptedProvider(
+        [
+            [
+                ProviderEvent(
+                    "tool_call",
+                    {
+                        "name": "agent_create",
+                        "arguments": {
+                            "name": "helper",
+                            "display_name": "Helper",
+                            "role": "Writer",
+                            "tool_packs": ["research", "code"],
+                            "autonomy": "act",
+                        },
+                    },
+                )
+            ],
+            [
+                ProviderEvent(
+                    "tool_call",
+                    {
+                        "name": "agent_update",
+                        "arguments": {
+                            "agent_id": "ag_missing",
+                            "instructions": "Be brief.",
+                        },
+                    },
+                )
+            ],
+            [ProviderEvent("message", {"text": "done"})],
+        ]
+    )
+    engine = AgentEngine(provider_factory=lambda _pid: provider)
+    result = asyncio.run(chat.send_and_wait(caller.id, "make a helper", engine=engine))
+    assert result["run"].status is RunStatus.COMPLETED
+    helper = v2_agents.get_agent_by_name("helper")
+    assert helper is not None
+    assert helper.capabilities.tool_packs == ["research"]
+    assert helper.policy.autonomy == "ask"
+
+    # The update of a missing agent is a model-readable error, not a crash.
+    assert "not found" in provider.calls[2][-1]["content"].lower()
+
+
+def test_agent_can_create_and_list_routines() -> None:
+    from palimind.agent_os.services import triggers as trigger_service
+
+    agent = _agent()
+    provider = ScriptedProvider(
+        [
+            [
+                ProviderEvent(
+                    "tool_call",
+                    {
+                        "name": "routine_create",
+                        "arguments": {
+                            "schedule": "every 15 minutes",
+                            "instructions": "Check the build and report failures.",
+                        },
+                    },
+                )
+            ],
+            [ProviderEvent("message", {"text": "routine created"})],
+        ]
+    )
+    engine = AgentEngine(provider_factory=lambda _pid: provider)
+    result = asyncio.run(chat.send_and_wait(agent.id, "check the build hourly", engine=engine))
+    assert result["run"].status is RunStatus.COMPLETED
+    routines = trigger_service.list_triggers(agent.id)
+    assert len(routines) == 1
+    assert routines[0]["schedule"] == "every 15 minutes"
+    assert "Check the build" in routines[0]["template"]
+
+
+def test_agent_can_open_and_list_a_wait() -> None:
+    from palimind.agent_os.services import waits as wait_service
+
+    agent = _agent()
+    provider = ScriptedProvider(
+        [
+            [
+                ProviderEvent(
+                    "tool_call",
+                    {
+                        "name": "await_event",
+                        "arguments": {"note": "Wait for the deploy"},
+                    },
+                )
+            ],
+            [ProviderEvent("message", {"text": "waiting"})],
+        ]
+    )
+    engine = AgentEngine(provider_factory=lambda _pid: provider)
+    result = asyncio.run(chat.send_and_wait(agent.id, "deploy then check", engine=engine))
+    assert result["run"].status is RunStatus.COMPLETED
+    waits = wait_service.list_waits(agent.id, status="open")
+    assert len(waits) == 1
+    assert waits[0]["note"] == "Wait for the deploy"
+
+
+def test_attachments_reach_the_model_as_paths() -> None:
+    agent = _agent()
+    provider = ScriptedProvider([[ProviderEvent("message", {"text": "read it"})]])
+    engine = AgentEngine(provider_factory=lambda _pid: provider)
+    result = asyncio.run(
+        chat.send_and_wait(
+            agent.id,
+            "summarize this",
+            engine=engine,
+            attachments=[
+                {"name": "brief.pdf", "path": "/tmp/brief.pdf", "kind": "pdf", "size": 1234}
+            ],
+        )
+    )
+    assert result["run"].status is RunStatus.COMPLETED
+    sent = provider.calls[0][-1]["content"]
+    assert "Attachments:" in sent
+    assert "brief.pdf" in sent
+    assert "/tmp/brief.pdf" in sent
+
+
 def test_compact_messages_keeps_system_and_newest() -> None:
     messages = [{"role": "system", "content": "system"}] + [
         {

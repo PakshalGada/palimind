@@ -119,6 +119,18 @@ def test_group_routing_hidden_sections_and_side_question_routes(client) -> None:
     assert dispatched.json()["task"]["agent"]["id"] == second["id"]
     assert dispatched.json()["task"]["metadata"]["channel"] is True
 
+    assert client.post(f"/api/v2/groups/{group['id']}/stop").json()["group"]["status"] == "paused"
+    assert client.post(f"/api/v2/groups/{group['id']}/resume").json()["group"]["status"] == "active"
+    assert client.post(f"/api/v2/groups/{group['id']}/archive").json()["group"]["status"] == "archived"
+    assert client.post(f"/api/v2/groups/{group['id']}/restore").json()["group"]["status"] == "active"
+
+    client.post(
+        f"/api/v2/groups/{group['id']}/read",
+        json={"member_id": second["id"], "last_message_id": sent.json()["message"]["id"]},
+    )
+    reads = client.get(f"/api/v2/groups/{group['id']}/reads").json()["positions"]
+    assert any(item["member_id"] == second["id"] for item in reads)
+
     section = client.post("/api/v2/agent-sections", json={"name": "Research"}).json()["section"]
     assigned = client.post(
         f"/api/v2/agents/{first['id']}/section", json={"section_id": section["id"]}
