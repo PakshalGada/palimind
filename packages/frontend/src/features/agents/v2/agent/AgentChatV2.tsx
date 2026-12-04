@@ -23,6 +23,11 @@ function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`;
 }
 
+function formatMemory(kb: number): string {
+  if (!kb) return '0MB';
+  return kb >= 1024 ? `${(kb / 1024).toFixed(1)}MB` : `${kb}KB`;
+}
+
 const TRACE_KIND: Record<string, string> = {
   thought: 'Thinking',
   tool: 'Tool',
@@ -45,6 +50,10 @@ function TraceBlock({ trace }: { trace?: TurnTraceV2 }) {
             : ''}
           {trace.usage.estimated_cost_usd
             ? ` · $${trace.usage.estimated_cost_usd.toFixed(4)}`
+            : ''}
+          {trace.usage.cpu_ms ? ` · ${formatDuration(trace.usage.cpu_ms)} CPU` : ''}
+          {trace.usage.peak_memory_kb
+            ? ` · ${formatMemory(trace.usage.peak_memory_kb)}`
             : ''}
         </span>
       </summary>

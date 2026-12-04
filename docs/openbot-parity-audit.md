@@ -12,7 +12,7 @@ outside PaliMind's local-first product boundary).
 | OB-03/224/225 mobile and remote clients | Deferred | Mobile explicitly out of scope |
 | OB-05/06/07 accounts, billing, hosted sites | Rejected | Local-first, no account service |
 | OB-08 status page/webhooks | Rejected | Project operations, not a product feature |
-| OB-09 usage analytics | Partial | Per-run usage records and aggregates; no resource sampling |
+| OB-09 usage analytics | Done | Per-run token/cost usage plus CPU milliseconds and peak RSS, surfaced in the usage summary, run timeline and settings |
 | OB-10 i18n | Deferred | English UI |
 | OB-11 release/update | Partial | Tauri release flow; no provider-runtime updater |
 | OB-20 persistent agents | Done | Legacy + v2 agents, threads, workspaces, memory |

@@ -194,6 +194,8 @@ export interface TurnTraceV2 {
     prompt_tokens: number;
     completion_tokens: number;
     estimated_cost_usd: number;
+    cpu_ms: number;
+    peak_memory_kb: number;
   };
   items: TraceItemV2[];
 }
@@ -304,7 +306,15 @@ export interface PolicyMatrixRowV2 {
 export interface UsageSummaryV2 {
   agent_id: string;
   period: string;
-  usage: { runs: number; completed: number; tokens: number; cost: number; minutes: number };
+  usage: {
+    runs: number;
+    completed: number;
+    tokens: number;
+    cost: number;
+    minutes: number;
+    cpu_ms: number;
+    peak_memory_kb: number;
+  };
   budgets: Record<string, number>;
   state: { decision: string; reason: string; ratio: number; ask_at: number };
 }

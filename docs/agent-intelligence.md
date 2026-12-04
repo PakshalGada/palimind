@@ -413,7 +413,20 @@ Full skill instructions are no longer concatenated into every prompt.
 - The `react_to_user_message` tool detects a v2 message id and calls the v2
   service, otherwise it keeps the legacy mailbox path.
 
-### 30. Context and usage
+### 30. Run resource usage
+
+- `engine/resources.py` samples process CPU time and RSS at run start, after
+  each model turn and at the terminal status.
+- A run stores `cpu_ms` (delta) and `peak_memory_kb` in its usage record
+  alongside tokens and cost, including cancelled and failed runs.
+- The reader prefers `psutil`, falls back to `/proc/self/status`, then
+  `resource.getrusage`; sampling never fails a run.
+- `usage.totals` sums CPU across runs and takes the highest peak memory;
+  `GET /api/v2/agents/{id}/usage` and the settings meter show both.
+- Turn timelines include `cpu_ms` and `peak_memory_kb`, and the v2 chat trace
+  row shows CPU and peak memory next to tokens and cost.
+
+### 31. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

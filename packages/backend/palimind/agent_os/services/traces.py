@@ -62,6 +62,8 @@ def timeline(run: Run) -> dict[str, Any]:
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "estimated_cost_usd": float(usage.get("estimated_cost_usd") or 0),
+            "cpu_ms": int(usage.get("cpu_ms") or 0),
+            "peak_memory_kb": int(usage.get("peak_memory_kb") or 0),
         },
         "items": items,
     }

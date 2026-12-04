@@ -70,11 +70,15 @@ def totals(runs: list[Run]) -> dict[str, Any]:
     tokens = 0
     cost = 0.0
     minutes = 0.0
+    cpu_ms = 0
+    peak_memory_kb = 0
     completed = 0
     for run in runs:
         usage = run.usage or {}
         tokens += int(_number(usage.get("prompt_tokens")) + _number(usage.get("completion_tokens")))
         cost += _number(usage.get("cost"))
+        cpu_ms += int(_number(usage.get("cpu_ms")))
+        peak_memory_kb = max(peak_memory_kb, int(_number(usage.get("peak_memory_kb"))))
         started = _epoch(run.started_at)
         finished = _epoch(run.finished_at)
         if started and finished and finished >= started:
@@ -87,6 +91,8 @@ def totals(runs: list[Run]) -> dict[str, Any]:
         "tokens": tokens,
         "cost": round(cost, 6),
         "minutes": round(minutes, 2),
+        "cpu_ms": cpu_ms,
+        "peak_memory_kb": peak_memory_kb,
     }
 
 
@@ -160,6 +166,11 @@ def run_progress_check(agent: Agent, run: Run, elapsed_seconds: float) -> dict[s
         _number(current.get("prompt_tokens")) + _number(current.get("completion_tokens"))
     )
     usage["cost"] += _number(current.get("cost"))
+    usage["cpu_ms"] += int(_number(current.get("cpu_ms")))
+    usage["peak_memory_kb"] = max(
+        int(usage.get("peak_memory_kb") or 0),
+        int(_number(current.get("peak_memory_kb"))),
+    )
     usage["minutes"] += max(0.0, float(elapsed_seconds)) / 60.0
     usage["runs"] += 1
     budgets = _budgets(agent)

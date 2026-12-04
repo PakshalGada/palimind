@@ -35,6 +35,7 @@ from palimind.agent_os.domain.models import (
     Thread,
     message_for_model,
 )
+from palimind.agent_os.engine import resources as resource_probe
 from palimind.agent_os.engine.provider import (
     ProviderClient,
     ProviderError,
@@ -250,11 +251,13 @@ class AgentEngine:
         tool_executor: ToolExecutor | None = None,
         emit: Emit | None = None,
         max_iterations: int = 12,
+        resource_sampler: Callable[[], Any] | None = None,
     ) -> None:
         self._provider_factory = provider_factory or get_provider
         self._tools = tool_executor or ToolExecutor()
         self._emit = emit
         self.max_iterations = max(1, int(max_iterations))
+        self._resource_sampler = resource_sampler or resource_probe.new_sampler
         try:
             self.approval_timeout = max(
                 1.0, float(os.environ.get("PALIMIND_REVIEW_TIMEOUT", "600") or 600)
@@ -297,6 +300,11 @@ class AgentEngine:
         run.status = RunStatus.RUNNING
         run.started_at = run.started_at or _now(run)
         run.updated_at = run.started_at
+        sampler = self._resource_sampler()
+        try:
+            sampler.start()
+        except Exception:  # noqa: BLE001 - resource sampling is best-effort
+            sampler = None
         account_token = None
         account: dict[str, Any] | None = None
         try:
@@ -473,6 +481,11 @@ class AgentEngine:
                     answer = text
                 if usage:
                     _merge_usage(run, usage)
+                    if sampler is not None:
+                        try:
+                            sampler.sample()
+                        except Exception:  # noqa: BLE001
+                            pass
                     run_store.update_run(run)
                     await self._publish(
                         ev.RUN_USAGE,
@@ -973,6 +986,7 @@ class AgentEngine:
             run.status = RunStatus.COMPLETED
             run.output = answer
             run.finished_at = _now(run)
+            _finish_resources(run, sampler)
             run_store.update_run(run)
             if message is not None:
                 await self._publish(ev.MESSAGE_CREATED, message.to_dict())
@@ -992,6 +1006,7 @@ class AgentEngine:
             run.status = RunStatus.CANCELLED
             run.output = partial
             run.finished_at = _now(run)
+            _finish_resources(run, sampler)
             run_store.update_run(run)
             if message is not None:
                 await self._publish(ev.MESSAGE_CREATED, message.to_dict())
@@ -1010,6 +1025,7 @@ class AgentEngine:
             run.status = RunStatus.FAILED
             run.error = str(exc)
             run.finished_at = _now(run)
+            _finish_resources(run, sampler)
             run_store.update_run(run)
             await self._publish(
                 ev.RUN_FAILED,
@@ -1204,6 +1220,24 @@ def _now(run: Run) -> str:
     from palimind.agent_os.domain.models import utc_now
 
     return utc_now()
+
+
+def _finish_resources(run: Run, sampler: Any) -> None:
+    if sampler is None:
+        return
+    try:
+        usage = sampler.stop()
+    except Exception:  # noqa: BLE001 - sampling is best-effort
+        return
+    if not usage:
+        return
+    current = dict(run.usage or {})
+    current["cpu_ms"] = int(current.get("cpu_ms") or 0) + int(usage.get("cpu_ms") or 0)
+    current["peak_memory_kb"] = max(
+        int(current.get("peak_memory_kb") or 0),
+        int(usage.get("peak_memory_kb") or 0),
+    )
+    run.usage = current
 
 
 def _merge_usage(run: Run, usage: dict[str, Any]) -> None:

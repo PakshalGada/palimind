@@ -452,7 +452,7 @@ export default function AgentSettingsV2({
           <>
             <ProgressBar
               value={usage.state.ratio}
-              label={`${usage.usage.tokens} tokens · $${usage.usage.cost.toFixed(2)} · ${usage.usage.runs} runs`}
+              label={`${usage.usage.tokens} tokens · $${usage.usage.cost.toFixed(2)} · ${usage.usage.runs} runs · ${(usage.usage.cpu_ms / 1000).toFixed(1)}s CPU · ${(usage.usage.peak_memory_kb / 1024).toFixed(1)}MB peak`}
             />
             <p className="a2-settings__hint">
               {usage.state.reason || 'Within budget'} · {usage.state.decision}
