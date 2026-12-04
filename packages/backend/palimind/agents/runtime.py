@@ -22,6 +22,8 @@ from palimind.llm.mixture_of_expert.tools import set_tool_context
 from palimind.settings import (
     AGENT_AUTO_MEMORY_EXTRACT,
     AGENT_ESCALATION_MAX_USD,
+    AGENT_ESCALATION_MODEL,
+    AGENT_ESCALATION_MODELS,
     AGENT_FOLLOWUPS,
     AGENT_MEMORY_RECALL_LIMIT,
     AGENT_RUN_HISTORY_LIMIT,
@@ -1354,10 +1356,21 @@ async def run_with_definition(
                 if not plan_rejected:
                     custom_prompt = _plan_prompt_block(custom_prompt, plan)
 
-        # No automatic escalation: a failed or budget-limited run stays on
-        # the model the user chose.
-        escalation_model = ""
+        # Escalate the final synthesis only when the user configured a stronger
+        # model.  The run's own turns always stay on the selected model.
+        escalation_model = AGENT_ESCALATION_MODEL or (
+            AGENT_ESCALATION_MODELS[0] if AGENT_ESCALATION_MODELS else ""
+        )
         escalation_url = ""
+        if escalation_model and escalation_model != model:
+            try:
+                from palimind.opencode.router import resolve_model_url
+
+                escalation_url = resolve_model_url(escalation_model, ollama_url)
+            except Exception:  # noqa: BLE001 - a bad override must not break the run
+                escalation_model = ""
+        elif escalation_model:
+            escalation_model = ""
 
         start = time.time()
         if plan_rejected:

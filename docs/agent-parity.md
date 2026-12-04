@@ -24,7 +24,7 @@ Grok-by-Grok status table, including honest remaining gaps, see
 | Computer use | Browser/desktop control | Linux AT-SPI + CDP, approval-gated | Same |
 | Follow-up / steering | Mid-run steering | `steer`, `pause`, `resume`, `cancel` | Same |
 | Follow-up suggestions | 2–4 next-step chips after an answer | None | **New:** `agent:suggestions` + light-model generation with a deterministic fallback; rendered in chat and the home live card, persisted on the run record and shown in run history |
-| Budget exhaustion | Retry/fallback to a stronger model | Forced wrap-up on the same model | **New:** automatic escalation through an ordered model list with a cost ceiling (`PALIMIND_AGENT_ESCALATION_MODELS`, `PALIMIND_AGENT_ESCALATION_MAX_USD`), with an `agent:escalation` event |
+| Budget exhaustion | Retry/fallback to a stronger model | Forced wrap-up on the same model | **Configurable:** final synthesis escalates through `PALIMIND_AGENT_ESCALATION_MODEL` / `PALIMIND_AGENT_ESCALATION_MODELS` with `PALIMIND_AGENT_ESCALATION_MAX_USD`; unset keeps the selected model |
 | Usage transparency | Token counts and cost | Only in run history after the fact | **New:** live `agent:usage` events, cumulative tokens, per-stage breakdown (classifier, planning, agent, verification, follow-ups) and a configurable cost estimate |
 | Task planning | Plan grounded in available material | Generic plan text | **New:** retrieval-aware checklist seeding from matching workspace files, emitted before the first turn |
 
@@ -139,7 +139,13 @@ ceiling is checked against the run's accumulated usage before escalating; when
 it is exceeded the run stays on the current model and the `agent:escalation`
 event records `skipped: true` plus the reason.
 
-### 10. Capability-aware model routing
+### 10. Capability-aware model routing (experimental)
+
+> Status: the classifier and probe exist, but the agent runtime does not call
+> `route_model()` today. An agent run uses the model selected in its profile;
+> the only automatic model change is the configured final-synthesis
+> escalation above. Treat the flags below as design until the runtime wires
+> them.
 
 `palimind/agents/model_routing.py` classifies the task (tools, vision, code,
 reasoning depth, context) and picks a model:
