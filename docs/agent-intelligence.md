@@ -426,7 +426,23 @@ Full skill instructions are no longer concatenated into every prompt.
 - Turn timelines include `cpu_ms` and `peak_memory_kb`, and the v2 chat trace
   row shows CPU and peak memory next to tokens and cost.
 
-### 31. Context and usage
+### 31. Self-hosted packaging
+
+- The root `Dockerfile` builds the frontend and backend in separate stages,
+  runs as UID 10001, drops to `/data`, exposes `/health` and uses `tini`.
+- `compose.yaml` binds the API to `127.0.0.1:8000` and Ollama to
+  `127.0.0.1:11434`; the container requires an explicit `PALIMIND_API_TOKEN`,
+  drops all capabilities and sets `no-new-privileges`.
+- `deploy/systemd/palimind.service` runs as the unprivileged `palimind` user,
+  writes only `/var/lib/palimind`, applies strict filesystem and privilege
+  hardening, and waits for `/health` in `ExecStartPost`.
+- `palimind.healthcheck` is the shared probe for Docker, Compose and systemd.
+- `palimind/deploy.py` refuses to start a non-loopback server without
+  `PALIMIND_ALLOW_REMOTE=true`, a 24+ character token and auth enabled.
+- `tests/test_packaging.py` validates the files, probe and deployment rules
+  without starting a container.
+
+### 32. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

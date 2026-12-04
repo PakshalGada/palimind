@@ -8,7 +8,7 @@ outside PaliMind's local-first product boundary).
 
 | Inventory area | Status | Notes |
 |---|---|---|
-| OB-01/02/04 desktop, web, self-hosted | Partial | Tauri desktop + `/client`; no systemd/Docker packaging pass |
+| OB-01/02/04 desktop, web, self-hosted | Done | Tauri desktop, `/client` web shell, multi-stage Dockerfile with UI + backend, loopback-only compose with token requirement and health checks, hardened systemd unit, startup deployment validation and packaging tests |
 | OB-03/224/225 mobile and remote clients | Deferred | Mobile explicitly out of scope |
 | OB-05/06/07 accounts, billing, hosted sites | Rejected | Local-first, no account service |
 | OB-08 status page/webhooks | Rejected | Project operations, not a product feature |

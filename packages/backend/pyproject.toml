@@ -44,6 +44,7 @@ dev = [
     "pytest-asyncio>=0.23",
     "pytest-cov>=5.0",
     "pyinstaller>=6.6",
+    "pyyaml>=6.0",
 ]
 # Heavy local-model runtimes are opt-in so the base desktop install stays
 # small. Each feature imports its runtime lazily and reports an actionable

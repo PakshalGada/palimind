@@ -866,6 +866,9 @@ def run_server(port: int = 8000, host: str | None = None):
         from palimind.settings import SERVER_HOST
 
         host = SERVER_HOST
+    from palimind.deploy import from_env, validate_or_exit
+
+    validate_or_exit(from_env(host=host, port=port))
     status = 0
     try:
         uvicorn.run(

@@ -175,6 +175,18 @@ make backend
 
 Then open `http://127.0.0.1:8000/ui`.
 
+### Self-hosting
+
+Docker Compose and systemd units are included for headless servers. Both stay
+local-only by default, use the shared `/health` probe, and require an explicit
+token before any remote exposure:
+
+```bash
+docker compose up -d --build     # see .env.example first
+```
+
+Full instructions: [`docs/self-hosted.md`](docs/self-hosted.md).
+
 ---
 
 ## Using PaliMind

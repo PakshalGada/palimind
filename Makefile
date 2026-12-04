@@ -16,7 +16,7 @@ endif
 
 .DEFAULT_GOAL := help
 
-.PHONY: help dev build test verify lint fmt typecheck icons check-imports check-mono check-versions check-bundle check-boundaries coverage backend-test frontend-test frontend-deps frontend-build backend-bundle desktop-native desktop-bundle desktop-test desktop-dogfood desktop-x11-check desktop-x11-gate desktop-lint desktop-smoke agent-benchmark agent-benchmark-live agent-benchmark-vs-grok routing-probe ask-bench ask-bench-live ask-e2e clean
+.PHONY: help dev build test verify lint fmt typecheck icons check-imports check-mono check-versions check-bundle check-boundaries check-packaging coverage backend-test frontend-test frontend-deps frontend-build backend-bundle desktop-native desktop-bundle desktop-test desktop-dogfood desktop-x11-check desktop-x11-gate desktop-lint desktop-smoke agent-benchmark agent-benchmark-live agent-benchmark-vs-grok routing-probe ask-bench ask-bench-live ask-e2e clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "\033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -75,6 +75,9 @@ check-boundaries: ## Forbid cross-feature imports
 
 check-bundle: ## Enforce the production bundle budget
 	node scripts/check-bundle-budget.mjs
+
+check-packaging: ## Validate Docker, Compose and systemd packaging files
+	cd $(BACKEND_DIR) && $(PY_BIN) -m pytest -q tests/test_packaging.py
 
 fmt: ## Format backend code with ruff
 	cd $(BACKEND_DIR) && $(PY_BIN) -m ruff format . && $(PY_BIN) -m ruff check --fix .

@@ -1,0 +1,40 @@
+[Unit]
+Description=PaliMind local-first AI workspace
+Documentation=https://github.com/PakshalGada/palimind
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=palimind
+Group=palimind
+StateDirectory=palimind
+StateDirectoryMode=0700
+EnvironmentFile=-/etc/palimind/palimind.env
+Environment=PALIMIND_HOME=/var/lib/palimind
+Environment=PALIMIND_ALLOW_REMOTE=false
+WorkingDirectory=/opt/palimind
+ExecStart=/opt/palimind/.venv/bin/python -m palimind.api_server --host 127.0.0.1 --port 8000
+ExecStartPost=/opt/palimind/.venv/bin/python -m palimind.healthcheck --wait 60
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=90
+UMask=0077
+
+# Hardening: the service only writes its own state directory.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/palimind
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
