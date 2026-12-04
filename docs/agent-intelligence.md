@@ -161,7 +161,21 @@ Full skill instructions are no longer concatenated into every prompt.
 - It uses the existing per-install bearer auth and loopback/remote policy; no
   separate account service or telemetry.
 
-### 12. Context and usage
+### 12. Cross-platform Computer Use
+
+- `agents/tools/desktop/driver.py` defines one `DesktopDriver` protocol:
+  `status`, `list_apps`, `snapshot`, `find`, `act`, `screenshot`, `launch`,
+  `close`, `release_input`.
+- Backends: Linux AT-SPI (existing native client), macOS `osascript` +
+  `screencapture`, Windows PowerShell + `System.Windows.Forms`, and a fake
+  driver for deterministic tests.
+- `PALIMIND_DESKTOP_DRIVER=fake|linux|macos|windows|unavailable` overrides
+  discovery; otherwise the platform chooses.
+- The desktop tools use the driver for status/apps/observe/act/launch/close/
+  screenshot when the active backend is not Linux, keeping the same policy,
+  approval and disabled checks.
+
+### 13. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

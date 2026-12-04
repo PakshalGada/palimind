@@ -133,6 +133,21 @@ def _envelope(method: str, params: dict[str, Any]) -> dict[str, Any]:
         }
 
 
+def _external_driver() -> Any | None:
+    """Return a non-Linux driver, or None when the native Linux client is used."""
+    try:
+        from .driver import get_driver
+
+        driver = get_driver()
+        return driver if str(getattr(driver, "backend", "")) != "linux-atspi" else None
+    except Exception:  # noqa: BLE001 - driver discovery must not break the tools
+        return None
+
+
+def _driver_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
 def _format(envelope: dict[str, Any], method: str) -> str:
     if not envelope.get("ok"):
         return schema.format_error(envelope)
@@ -321,6 +336,9 @@ def desktop_status() -> str:
     """Report platform, accessibility, input backend, policy and session."""
     # Status is intentionally available while disabled: it is the onboarding
     # probe and must explain *why* the feature cannot run yet.
+    driver = _external_driver()
+    if driver is not None:
+        return _driver_json(driver.status())
     envelope = _envelope("status", {})
     if not envelope.get("ok") and _disabled():
         return f"{_DISABLED}\n\n{schema.format_error(envelope)}"
@@ -341,6 +359,9 @@ def desktop_apps(
         return _DISABLED
     if kind not in ("apps", "windows", "displays"):
         return "Error: kind must be apps, windows or displays"
+    driver = _external_driver()
+    if driver is not None and kind == "apps":
+        return _driver_json({"apps": driver.list_apps()})
     envelope = _envelope("apps", {"kind": kind, "app": app})
     return _format(envelope, "apps")
 
@@ -370,6 +391,18 @@ def desktop_snapshot(
         return _DISABLED
     if not app and not window_id:
         return "Error: provide app or window_id"
+    driver = _external_driver()
+    if driver is not None:
+        return _driver_json(
+            driver.snapshot(
+                app or "",
+                window_id or "",
+                interactive_only=interactive_only,
+                full=full,
+                max_nodes=max_nodes,
+                max_depth=max_depth,
+            )
+        )
     params: dict[str, Any] = {
         "app": app,
         "window_id": window_id,
@@ -405,6 +438,18 @@ def desktop_find(
         return _DISABLED
     if not any((role, name, text)):
         return "Error: provide role, name or text"
+    driver = _external_driver()
+    if driver is not None:
+        return _driver_json(
+            driver.find(
+                app or "",
+                window_id or "",
+                role=role or "",
+                name=name or "",
+                text=text or "",
+                limit=max(1, min(int(limit or 20), 100)),
+            )
+        )
     params = {
         "app": app,
         "window_id": window_id,
@@ -542,6 +587,15 @@ def desktop_act(
         "confirm_destructive": bool(confirm_destructive),
         "timeout_ms": timeout_ms,
     }
+    driver = _external_driver()
+    if driver is not None:
+        if action in ("launch", "close"):
+            return _driver_json(
+                driver.launch(app or "") if action == "launch" else driver.close(app or "")
+            )
+        return _driver_json(
+            driver.act(action, **{key: value for key, value in params.items() if key != "action"})
+        )
     method = "launch" if action == "launch" else "act"
     envelope = _envelope(method, params)
     text = _format(envelope, "act" if method == "act" else "launch")
@@ -563,6 +617,15 @@ def desktop_launch(
     action = (action or "launch").strip().lower()
     if action not in ("launch", "focus", "close"):
         return "Error: action must be launch, focus or close"
+    driver = _external_driver()
+    if driver is not None:
+        if action == "focus":
+            return _driver_json(
+                {"ok": False, "app": app, "error": "focus is not supported by this driver"}
+            )
+        return _driver_json(
+            driver.launch(app) if action == "launch" else driver.close(app)
+        )
     if action == "launch":
         return _format(_envelope("launch", {"app": app}), "launch")
     mapped = "focus_window" if action == "focus" else "close"
@@ -593,6 +656,9 @@ def desktop_screenshot(
         return "Error: screenshots are disabled by PALIMIND_DESKTOP_SCREENSHOT=off"
     if not any((app, window_id, screen is not None)):
         return "Error: provide app, window_id or screen"
+    driver = _external_driver()
+    if driver is not None:
+        return _driver_json(driver.screenshot())
     envelope = _envelope(
         "screenshot",
         {"app": app, "window_id": window_id, "screen": screen, "annotate": False},
