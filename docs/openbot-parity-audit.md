@@ -32,7 +32,7 @@ outside PaliMind's local-first product boundary).
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
 | OB-110–121 routines/flows/waits/automation/webhooks/calendar | Partial | Legacy flows/webhooks/automation/calendar; v2 routines + waits now agent-facing |
 | OB-140–147 embedded browser | Partial | Playwright browser + profiles; no remote live view |
-| OB-160–163 computer use/remote desktop | Partial | Cross-platform drivers, remote desktop sessions, JPEG/WebP frame compression with pacing, PNG polling and binary WebSocket delivery with backpressure; no Moonlight/WebRTC video codec |
+| OB-160–163 computer use/remote desktop | Partial | Cross-platform drivers, sessions, JPEG/WebP frames, binary WebSocket backpressure and a VP8/H.264 codec track with SDP/ICE signaling; no DTLS/SRTP peer connection or SFU |
 | OB-180–187 skills/MCP/plugins/connectors | Done/Partial | Skills/MCP/plugins, GitHub device-flow/installation-token, 1Password/Bitwarden boundaries and a browser autofill bridge that never returns the password; no bundled OAuth app |
 | OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |
 | OB-220–223/226 Team API/remote roles | Done/Partial | `/api/remote/v1` contract, filtered SSE, per-agent roles, WebRTC signaling, local account service (invite/redeem/session/revoke) or pluggable HTTP account boundary; no bundled media engine |
@@ -42,8 +42,8 @@ outside PaliMind's local-first product boundary).
 
 ## Next highest-priority gap
 
-1. **Bundled media engine** (OB-221): relay, signaling and a local account
-   service exist; PaliMind still does not ship an SFU/video media engine.
+1. **DTLS/SRTP peer and SFU** (OB-221): a VP8/H.264 codec track and signaling
+   exist; PaliMind still does not bundle a full WebRTC peer/SFU.
 2. **Remote desktop media transport** (OB-163): sessions and PNG frame
    polling exist; Moonlight/WebRTC-style low-latency streaming does not.
 

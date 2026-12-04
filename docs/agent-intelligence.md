@@ -235,7 +235,19 @@ Full skill instructions are no longer concatenated into every prompt.
   and advertises the `connectors` capability.
 - `FakeHTTPTransport` and `FakeCLITransport` keep the contracts deterministic.
 
-### 16. Context and usage
+### 16. Codec video track
+
+- `agents/remote_media.py` encodes screenshots to VP8 (`libvpx`) or H.264
+  (`libx264`) with PyAV, low-latency options, and returns codec packets.
+- SDP offers containing `VP8/90000` or `H264/90000` select the session codec.
+- `POST /relay/session/{id}/video/start` starts the track;
+  `POST .../video/frame` encodes one image;
+  `GET .../video/packets?since=` polls packets.
+- The host WebSocket encodes binary images into video packets and broadcasts
+  them to viewers; the ready message advertises `video_codec`.
+- `FakeVideoEncoder` keeps packet tests deterministic.
+
+### 17. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

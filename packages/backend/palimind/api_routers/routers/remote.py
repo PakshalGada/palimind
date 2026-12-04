@@ -53,6 +53,7 @@ CAPABILITIES = (
     "relay-webrtc",
     "accounts",
     "connectors",
+    "video-track",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -166,6 +167,14 @@ class IceIn(BaseModel):
     sdpMid: str | None = None
     sdpMLineIndex: int | None = None
     source: str = Field(default="", alias="from")
+
+
+class VideoStartIn(BaseModel):
+    codec: str = ""
+    width: int = 1280
+    height: int = 720
+    fps: int = 15
+    bitrate: int = 1_500_000
 
 
 @router.get("/capabilities")
@@ -462,6 +471,61 @@ def relay_frames(
             for item in frames
         ]
     }
+
+
+@router.post("/relay/session/{session_id}/video/start")
+def relay_video_start(
+    request: Request, session_id: str, payload: VideoStartIn
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    try:
+        return {
+            "video": remote_relay.relay.start_video(
+                session_id,
+                codec=payload.codec,
+                width=payload.width,
+                height=payload.height,
+                fps=payload.fps,
+                bitrate=payload.bitrate,
+            )
+        }
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/video/frame")
+async def relay_video_frame(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    image = await request.body()
+    try:
+        packets = remote_relay.relay.encode_video(session_id, image)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    for peer in remote_relay.relay.peers_for(session_id):
+        try:
+            await peer.send_json({"type": "video", "packets": packets})
+        except Exception:  # noqa: BLE001
+            continue
+    return {"packets": packets}
+
+
+@router.get("/relay/session/{session_id}/video/packets")
+def relay_video_packets(
+    request: Request, session_id: str, since: int = 0
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return {"packets": remote_relay.relay.video_since(session_id, since)}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.websocket("/relay/session/{session_id}/ws")

@@ -57,12 +57,18 @@ class RelaySession:
     ice: list[dict[str, Any]] = None  # type: ignore[assignment]
     frames: list[dict[str, Any]] = None  # type: ignore[assignment]
     frame_seq: int = 0
+    video_codec: str = ""
+    video_encoder: Any | None = None
+    video_packets: list[dict[str, Any]] = None  # type: ignore[assignment]
+    video_seq: int = 0
 
     def __post_init__(self) -> None:
         if self.ice is None:
             self.ice = []
         if self.frames is None:
             self.frames = []
+        if self.video_packets is None:
+            self.video_packets = []
 
 
 def _secret() -> bytes:
@@ -237,7 +243,13 @@ class RelayGateway:
 
     def close(self, session_id: str) -> bool:
         self.peers.pop(str(session_id), None)
-        return self.sessions.pop(str(session_id), None) is not None
+        session = self.sessions.pop(str(session_id), None)
+        if session is not None and session.video_encoder is not None:
+            try:
+                session.video_encoder.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return session is not None
 
     def _live(self, session_id: str) -> RelaySession:
         session = self.get(session_id)
@@ -252,6 +264,14 @@ class RelayGateway:
             raise RelayError("offer is too large")
         session.offer = {"type": "offer", "sdp": text}
         session.offer_at = time.time()  # type: ignore[attr-defined]
+        try:
+            from palimind.agents.remote_media import codec_from_sdp
+
+            codec = codec_from_sdp(text)
+            if codec:
+                session.video_codec = codec
+        except Exception:  # noqa: BLE001 - SDP is opaque otherwise
+            pass
         return {"session_id": session.id, "offer": session.offer}
 
     def set_answer(self, session_id: str, sdp: dict[str, Any]) -> dict[str, Any]:
@@ -280,6 +300,68 @@ class RelayGateway:
     def ice_since(self, session_id: str, since: int = 0) -> list[dict[str, Any]]:
         session = self._live(session_id)
         return session.ice[max(0, int(since or 0)) :]
+
+    def start_video(
+        self,
+        session_id: str,
+        *,
+        codec: str = "",
+        width: int = 1280,
+        height: int = 720,
+        fps: int = 15,
+        bitrate: int = 1_500_000,
+        encoder: Any | None = None,
+    ) -> dict[str, Any]:
+        session = self._live(session_id)
+        selected = str(codec or session.video_codec or "vp8").lower()
+        if selected not in ("vp8", "h264"):
+            raise RelayError("video codec must be vp8 or h264")
+        if session.video_encoder is not None:
+            try:
+                session.video_encoder.close()
+            except Exception:  # noqa: BLE001
+                pass
+        if encoder is None:
+            from palimind.agents.remote_media import make_encoder
+
+            encoder = make_encoder(
+                selected, width=width, height=height, fps=fps, bitrate=bitrate
+            )
+        session.video_codec = selected
+        session.video_encoder = encoder
+        session.video_packets = []
+        session.video_seq = 0
+        return {
+            "session_id": session.id,
+            "codec": selected,
+            "width": int(getattr(encoder, "width", width)),
+            "height": int(getattr(encoder, "height", height)),
+            "fps": int(getattr(encoder, "fps", fps)),
+        }
+
+    def encode_video(self, session_id: str, image: bytes) -> list[dict[str, Any]]:
+        session = self._live(session_id)
+        if session.video_encoder is None:
+            raise RelayError("video track is not started")
+        packets = session.video_encoder.encode(bytes(image or b""))
+        out: list[dict[str, Any]] = []
+        for packet in packets:
+            session.video_seq += 1
+            item = packet.to_dict()
+            item["seq"] = session.video_seq
+            session.video_packets.append(item)
+            out.append(item)
+        if len(session.video_packets) > MAX_FRAMES:
+            session.video_packets = session.video_packets[-MAX_FRAMES:]
+        return out
+
+    def video_since(self, session_id: str, since: int = 0) -> list[dict[str, Any]]:
+        session = self._live(session_id)
+        return [
+            item
+            for item in session.video_packets
+            if int(item.get("seq") or 0) > max(0, int(since or 0))
+        ]
 
     def add_frame(self, session_id: str, data: bytes) -> dict[str, Any]:
         session = self._live(session_id)
