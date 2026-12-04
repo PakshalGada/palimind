@@ -279,6 +279,14 @@ class GroupMessageIn(BaseModel):
     agent_id: str = ""
 
 
+class GroupRouteIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    agent_id: str = ""
+    task_id: str = ""
+    reply_to: str = ""
+    text: str = ""
+
+
 class GroupMemberIn(BaseModel):
     agent_id: str
     role: str = "member"

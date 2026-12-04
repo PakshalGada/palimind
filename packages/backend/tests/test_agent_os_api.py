@@ -81,6 +81,56 @@ def test_agent_crud_routes(client) -> None:
     assert client.get(f"/api/v2/agents/{agent_id}").status_code == 404
 
 
+def test_group_routing_hidden_sections_and_side_question_routes(client) -> None:
+    first = client.post("/api/v2/agents", json=_payload("route-first")).json()["agent"]
+    second = client.post("/api/v2/agents", json=_payload("route-second")).json()["agent"]
+    group = client.post(
+        "/api/v2/groups",
+        json={
+            "kind": "channel",
+            "name": "Routing API",
+            "lead_agent_id": first["id"],
+            "members": [first["id"], second["id"]],
+        },
+    ).json()["group"]
+
+    routed = client.post(
+        f"/api/v2/groups/{group['id']}/route", json={"agent_id": second["id"]}
+    )
+    assert routed.status_code == 200
+    assert routed.json()["route"]["agent_id"] == second["id"]
+
+    sent = client.post(
+        f"/api/v2/groups/{group['id']}/messages",
+        json={"text": "Hello", "operation_id": "api-op"},
+    )
+    assert sent.status_code == 201
+    duplicate = client.post(
+        f"/api/v2/groups/{group['id']}/messages",
+        json={"text": "Hello", "operation_id": "api-op"},
+    )
+    assert duplicate.json()["message"]["id"] == sent.json()["message"]["id"]
+
+    section = client.post("/api/v2/agent-sections", json={"name": "Research"}).json()["section"]
+    assigned = client.post(
+        f"/api/v2/agents/{first['id']}/section", json={"section_id": section["id"]}
+    )
+    assert assigned.json()["agent"]["section_id"] == section["id"]
+
+    assert client.post(f"/api/v2/agents/{second['id']}/hide").status_code == 200
+    names = [item["id"] for item in client.get("/api/v2/agents").json()["agents"]]
+    assert second["id"] not in names
+    assert client.get("/api/v2/agents-hidden").json()["agents"]
+    assert client.post(f"/api/v2/agents/{second['id']}/unhide").status_code == 200
+
+    side = client.post(
+        f"/api/v2/agents/{first['id']}/side-questions",
+        json={"question": "Ready?"},
+    )
+    assert side.status_code == 200
+    assert side.json()["answer"]
+
+
 def test_duplicate_agent_name_is_a_conflict(client) -> None:
     assert client.post("/api/v2/agents", json=_payload()).status_code == 201
     duplicate = client.post("/api/v2/agents", json=_payload())

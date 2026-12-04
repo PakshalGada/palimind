@@ -677,7 +677,7 @@ def group_timeline(group_id: str, limit: int = 100) -> dict[str, Any]:
 
 
 @router.post("/groups/{group_id}/route")
-def route_group_message(group_id: str, payload: dto.GroupMessageIn) -> dict[str, Any]:
+def route_group_message(group_id: str, payload: dto.GroupRouteIn) -> dict[str, Any]:
     try:
         return {"route": group_service.route_message(group_id, dto.dump(payload))}
     except Exception as exc:  # noqa: BLE001
