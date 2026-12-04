@@ -59,19 +59,24 @@ def get_provider(provider_id: str) -> ProviderClient | None:
     key = str(provider_id or "").strip()
     if not key:
         return None
+    from palimind.agents.providers import accounts
+
+    account = accounts.current_account()
     factory = _factories.get(key)
     if factory is not None:
         try:
             client = factory()
             client.id = key
-            return client
+            return accounts.configure_client(client, account)
         except Exception as exc:  # noqa: BLE001 - one adapter must not break the API
             logger.warning("Agent OS provider %s failed to initialize: %s", key, exc)
             return None
     try:
         from palimind.agents.providers.registry import get_provider_registry
 
-        return get_provider_registry().get(key)
+        registry = get_provider_registry()
+        client = registry.create(key) if account else registry.get(key)
+        return accounts.configure_client(client, account)
     except Exception:  # noqa: BLE001
         return None
 

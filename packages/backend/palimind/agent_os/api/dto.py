@@ -254,6 +254,7 @@ class ProviderAccountIn(BaseModel):
     api_key: str = ""
     default_model: str = ""
     models: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
 
 
 class ProviderAccountUpdateIn(BaseModel):
@@ -262,6 +263,7 @@ class ProviderAccountUpdateIn(BaseModel):
     api_key: str | None = None
     default_model: str | None = None
     models: list[str] | None = None
+    env: dict[str, str] | None = None
 
 
 class SideQuestionIn(BaseModel):

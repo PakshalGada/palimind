@@ -113,6 +113,7 @@ def create_provider_account(payload: dto.ProviderAccountIn) -> dict[str, Any]:
             api_key=payload.api_key,
             default_model=payload.default_model,
             models=payload.models,
+            env=payload.env,
         )
     except Exception as exc:  # noqa: BLE001
         _raise(exc)

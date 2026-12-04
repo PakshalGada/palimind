@@ -293,13 +293,16 @@ class AgentEngine:
         run.started_at = run.started_at or _now(run)
         run.updated_at = run.started_at
         account_token = None
+        account: dict[str, Any] | None = None
         try:
             from palimind.agents.providers.accounts import activate, get_account
 
             account_id = str(agent.model.account_id or "")
-            account_token = activate(get_account(account_id) if account_id else None)
+            account = get_account(account_id) if account_id else None
+            account_token = activate(account)
         except Exception:  # noqa: BLE001 - an account must not break the turn
             account_token = None
+            account = None
         provider = self._provider_factory(str(agent.model.provider or "ollama"))
         if provider is None:
             # Backup models are an ordered list of {provider, model}.  Use the
@@ -347,6 +350,13 @@ class AgentEngine:
                         },
                     )
                     break
+        if provider is not None and account:
+            try:
+                from palimind.agents.providers.accounts import configure_client
+
+                configure_client(provider, account)
+            except Exception:  # noqa: BLE001 - account isolation is best effort
+                pass
         if provider is None:
             raise ProviderUnavailableError(
                 f"Provider '{agent.model.provider}' is not available. Install it or choose "

@@ -26,7 +26,7 @@ outside PaliMind's local-first product boundary).
 | OB-30 subagents | Partial | Legacy teams/orchestrator; no v2 in-turn child registry |
 | OB-31 shared agent data tables | Deferred | Not implemented |
 | OB-32 memories | Done | Essential/searchable split, editor, recall |
-| OB-40–56 providers, accounts, failover | Done/Partial | v2 adapters, per-provider accounts, agent account selection, merged model catalog, start/runtime fallback; no provider-specific multi-account subprocess isolation |
+| OB-40–56 providers, accounts, failover | Done | v2 adapters, per-provider accounts, agent account selection, merged model catalog, start/runtime fallback, isolated CLI config dirs/env for Codex/Claude/ACP |
 | OB-60–67 queue/mailbox/tasks/holds/recovery | Partial | Legacy mailbox/lanes; v2 tasks/failover but no delivery mailbox |
 | OB-80–85 agent messages/reactions/side questions | Partial | Side questions done; v2 reactions/delegation relay done; no mailbox reactions |
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
@@ -42,12 +42,10 @@ outside PaliMind's local-first product boundary).
 
 ## Next highest-priority gap
 
-1. **Provider isolation for account switching** (OB-52): accounts select
-   endpoint/key through a run-scoped context; CLI providers still share their
-   process-level config directory.
-2. **Remote host/Team API** (OB-220–226): deferred until a separate remote
+1. **Remote host/Team API** (OB-220–226): deferred until a separate remote
    design; mobile is out of scope.
-3. **Cross-platform Computer Use / remote desktop** (OB-160–163).
+2. **Cross-platform Computer Use / remote desktop** (OB-160–163).
+3. **Payment-card vault fields** (logins/contacts only).
 
 ## Verification
 

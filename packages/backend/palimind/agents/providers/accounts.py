@@ -48,6 +48,20 @@ def _key_path(account_id: str) -> Path:
     return _home() / "provider_accounts" / f"{account_id}.key"
 
 
+def _config_dir(account_id: str) -> Path:
+    return _home() / "provider_accounts" / str(account_id) / "config"
+
+
+def _ensure_config_dir(account_id: str) -> str:
+    path = _config_dir(account_id)
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return str(path)
+
+
 def _read() -> list[dict[str, Any]]:
     path = _meta_path()
     if not path.exists():
@@ -99,6 +113,7 @@ def create_account(
     api_key: str = "",
     default_model: str = "",
     models: list[str] | None = None,
+    env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     pid = str(provider or "").strip().lower()
     if pid not in _PROVIDERS:
@@ -123,6 +138,8 @@ def create_account(
         "base_url": str(base_url or "").strip().rstrip("/"),
         "default_model": str(default_model or "").strip(),
         "models": [str(model) for model in (models or []) if str(model).strip()],
+        "config_dir": _ensure_config_dir(account_id),
+        "env": {str(key): str(value) for key, value in (env or {}).items()},
         "has_key": bool(secret),
         "key_last4": secret[-4:] if secret else "",
         "created_at": time.time(),
@@ -160,6 +177,10 @@ def update_account(account_id: str, **fields: Any) -> dict[str, Any] | None:
                 item["key_last4"] = secret[-4:] if secret else ""
             if isinstance(fields.get("models"), list):
                 item["models"] = [str(model) for model in fields["models"] if str(model).strip()]
+            if isinstance(fields.get("env"), dict):
+                item["env"] = {
+                    str(key): str(value) for key, value in fields["env"].items()
+                }
             item["updated_at"] = time.time()
             items[index] = item
             _write(items)
@@ -175,6 +196,9 @@ def delete_account(account_id: str) -> bool:
             return False
         _write(remaining)
     _key_path(account_id).unlink(missing_ok=True)
+    import shutil
+
+    shutil.rmtree(_config_dir(account_id).parent, ignore_errors=True)
     return True
 
 
@@ -202,6 +226,59 @@ def reset(token: contextvars.Token) -> None:
         _current.set(None)
 
 
+def account_env(account: dict[str, Any] | None) -> dict[str, str]:
+    """Environment a CLI provider should receive for one account.
+
+    Codex and Claude Code honour dedicated config-directory variables; the
+    generic ACP family honours XDG_CONFIG_HOME.  Other adapters simply receive
+    the account marker and any explicit env the user configured.
+    """
+    if not account:
+        return {}
+    account_id = str(account.get("id") or "")
+    config_dir = str(account.get("config_dir") or _ensure_config_dir(account_id))
+    provider = str(account.get("provider") or "").lower()
+    env: dict[str, str] = {
+        "PALIMIND_PROVIDER_ACCOUNT": account_id,
+        "PALIMIND_PROVIDER_CONFIG_DIR": config_dir,
+    }
+    if provider == "codex":
+        env["CODEX_HOME"] = config_dir
+    elif provider in ("claude", "anthropic"):
+        env["CLAUDE_CONFIG_DIR"] = config_dir
+    elif provider in ("acp", "gemini", "grok", "cursor", "cline"):
+        env["XDG_CONFIG_HOME"] = config_dir
+    env.update({str(key): str(value) for key, value in (account.get("env") or {}).items()})
+    return env
+
+
+def configure_client(client: Any, account: dict[str, Any] | None) -> Any:
+    """Apply an account's isolated config directory and environment to a client."""
+    if client is None or not account:
+        return client
+    env = account_env(account)
+    if env:
+        current = getattr(client, "env", None)
+        if isinstance(current, dict):
+            current.update(env)
+        else:
+            try:
+                client.env = dict(env)
+            except Exception:  # noqa: BLE001 - some adapters are frozen
+                pass
+    config_dir = str(account.get("config_dir") or "")
+    if config_dir and hasattr(client, "config_dir"):
+        try:
+            client.config_dir = config_dir
+        except Exception:  # noqa: BLE001
+            pass
+    return client
+
+
+def current_account() -> dict[str, Any] | None:
+    return _current.get()
+
+
 def account_value(key: str, default: str = "") -> str:
     account = _current.get()
     if not account:
@@ -211,8 +288,11 @@ def account_value(key: str, default: str = "") -> str:
 
 
 __all__ = [
+    "account_env",
     "account_value",
     "activate",
+    "configure_client",
+    "current_account",
     "create_account",
     "delete_account",
     "get_account",

@@ -41,6 +41,8 @@ export interface ProviderAccountV2 {
   base_url: string;
   default_model: string;
   models: string[];
+  config_dir?: string;
+  env?: Record<string, string>;
   has_key: boolean;
   key_last4: string;
   created_at: number;

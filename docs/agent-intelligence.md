@@ -136,7 +136,12 @@ Full skill instructions are no longer concatenated into every prompt.
 - `AgentModel.account_id` selects an account per agent; the engine activates it
   in a run-scoped context so concurrent runs do not mutate environment.
 - Ollama and OpenAI-compatible adapters read the account endpoint/key from that
-  context; other adapters record the selection and keep their process config.
+  context.
+- CLI accounts are isolated: each account gets a `0700` config directory, and
+  the adapter environment receives `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, or
+  `XDG_CONFIG_HOME` plus `PALIMIND_PROVIDER_ACCOUNT` and any account env.
+  Account-backed providers are instantiated fresh instead of sharing a cached
+  process.
 - `GET /api/v2/models` merges live models from every available adapter with
   account-declared models.
 - `GET/POST/PATCH/DELETE /api/v2/provider-accounts` manage accounts; responses

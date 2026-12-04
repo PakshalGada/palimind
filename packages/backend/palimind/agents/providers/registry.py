@@ -64,6 +64,26 @@ class ProviderRegistry:
             logger.warning("Provider %s failed to initialize: %s", provider_id, exc)
             return None
 
+    def create(self, provider_id: str) -> ProviderClient | None:
+        """Instantiate a fresh adapter instead of returning the cached one.
+
+        Account isolation needs its own process/config environment; sharing a
+        cached CLI process between accounts would leak one account's state into
+        another.
+        """
+        provider_id = str(provider_id or "").strip()
+        factory = self._factories.get(provider_id)
+        if factory is None:
+            return None
+        try:
+            instance = factory()
+            instance.id = provider_id
+            return instance
+        except Exception as exc:  # noqa: BLE001
+            self._errors[provider_id] = str(exc)
+            logger.warning("Provider %s failed to initialize: %s", provider_id, exc)
+            return None
+
     def status(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for provider_id in self.ids():

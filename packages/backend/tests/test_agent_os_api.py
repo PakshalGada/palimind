@@ -183,12 +183,15 @@ def test_provider_accounts_and_merged_model_catalog(client) -> None:
             "api_key": "secret-key",
             "models": ["gpt-one"],
             "default_model": "gpt-one",
+            "env": {"CUSTOM_FLAG": "1"},
         },
     )
     assert created.status_code == 201
     account = created.json()["account"]
     assert "api_key" not in account
     assert account["has_key"] is True
+    assert account["env"] == {"CUSTOM_FLAG": "1"}
+    assert account["config_dir"]
 
     listed = client.get("/api/v2/provider-accounts?provider=openai").json()["accounts"]
     assert [item["id"] for item in listed] == [account["id"]]

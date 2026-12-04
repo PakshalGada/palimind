@@ -83,6 +83,50 @@ def test_merged_catalog_includes_account_models() -> None:
     assert any(item["id"] == account["id"] for item in payload["accounts"])
 
 
+def test_cli_accounts_get_isolated_config_dirs_and_env() -> None:
+    codex = accounts.create_account("codex", "Work Codex")
+    claude = accounts.create_account("claude", "Work Claude")
+    acp = accounts.create_account("acp", "Work ACP")
+
+    assert codex["config_dir"] and claude["config_dir"] and acp["config_dir"]
+    assert codex["config_dir"] != claude["config_dir"]
+    assert Path(codex["config_dir"]).is_dir()
+
+    assert accounts.account_env(accounts.get_account(codex["id"]))["CODEX_HOME"] == codex["config_dir"]
+    assert (
+        accounts.account_env(accounts.get_account(claude["id"]))["CLAUDE_CONFIG_DIR"]
+        == claude["config_dir"]
+    )
+    assert (
+        accounts.account_env(accounts.get_account(acp["id"]))["XDG_CONFIG_HOME"]
+        == acp["config_dir"]
+    )
+
+
+def test_account_environment_reaches_a_cli_provider_client() -> None:
+    from palimind.agent_os.engine import provider as provider_module
+
+    class Dummy:
+        id = "acp"
+        capabilities = None
+
+        def __init__(self) -> None:
+            self.env: dict[str, str] = {}
+
+    account = accounts.create_account("acp", "Isolated", env={"CUSTOM_FLAG": "1"})
+    provider_module.register_provider("acp", Dummy, replace=True)
+    token = accounts.activate(accounts.get_account(account["id"]))
+    try:
+        client = provider_module.get_provider("acp")
+        assert client is not None
+        assert client.env["XDG_CONFIG_HOME"] == account["config_dir"]
+        assert client.env["CUSTOM_FLAG"] == "1"
+        assert client.env["PALIMIND_PROVIDER_ACCOUNT"] == account["id"]
+    finally:
+        accounts.reset(token)
+        provider_module.unregister_provider("acp")
+
+
 def test_account_context_reaches_the_openai_adapter() -> None:
     account = accounts.create_account(
         "openai",
