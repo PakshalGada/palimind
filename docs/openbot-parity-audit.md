@@ -37,7 +37,7 @@ outside PaliMind's local-first product boundary).
 | OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |
 | OB-220–223/226 Team API/remote roles | Partial | Versioned `/api/remote/v1` host contract with capability negotiation, agents/status, sessions, messages, SSE events, tasks and approvals; no WebRTC/account service or roles |
 | OB-240–246 security/ops | Done/Adapted | Approval gate, sandbox, redaction, audit; no telemetry |
-| — native Vault | Done (logins/contacts) | AES-GCM local vault, metadata-only agent reads, browser fill; cards deferred |
+| — native Vault | Done | AES-GCM local vault for logins, contacts and cards; masked reads; login/card fill never returns secrets |
 | — turn traces | Partial | Run trace captured; no OpenBot-style trace waterfall UI |
 
 ## Next highest-priority gap
@@ -45,7 +45,6 @@ outside PaliMind's local-first product boundary).
 1. **Remote transport and roles** (OB-221–226): the versioned HTTP/SSE host
    contract exists; WebRTC, account service, per-agent roles and mobile remain.
 2. **Cross-platform Computer Use / remote desktop** (OB-160–163).
-3. **Payment-card vault fields** (logins/contacts only).
 
 ## Verification
 

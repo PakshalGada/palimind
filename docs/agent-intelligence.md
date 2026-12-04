@@ -109,8 +109,11 @@ Full skill instructions are no longer concatenated into every prompt.
 
 ### 8. Local credential vault
 
-- `security/vault.py` stores logins, contacts and notes in one AES-GCM
-  envelope under `~/.palimind/vault.json`, with a `0600` key file.
+- `security/vault.py` stores logins, contacts, notes and payment cards in one
+  AES-GCM envelope under `~/.palimind/vault.json`, with a `0600` key file.
+- Cards are Luhn-validated, derive brand/last4/expiry, and are masked in every
+  list/get response. `browser_fill_card` types number, expiry, CVV and name and
+  returns only the last four digits.
 - `vault_list` returns labels, sites and usernames only; a password is never a
   tool result.
 - `browser_fill_login` types a saved username/password into refs from a fresh

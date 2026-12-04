@@ -41,6 +41,10 @@ def vault_list(kind: str = "") -> str:
                     "username": item.get("username"),
                     "name": item.get("name"),
                     "email": item.get("email"),
+                    "name_on_card": item.get("name_on_card"),
+                    "brand": item.get("brand"),
+                    "last4": item.get("last4"),
+                    "expiry": item.get("expiry"),
                 }
                 for item in items
             ]
@@ -106,6 +110,46 @@ def browser_fill_login(
     return f"Filled the saved login for {login.get('site') or 'this site'}; the password was not shown."
 
 
+def browser_fill_card(
+    card_id: str,
+    number_ref: int = 0,
+    expiry_ref: int = 0,
+    cvv_ref: int = 0,
+    name_ref: int = 0,
+    submit: bool = False,
+) -> str:
+    """Fill a saved card into the current page without exposing number or CVV."""
+    card = vault.get_card_for_fill(card_id)
+    if card is None:
+        return "Error: saved card not found"
+    if not int(number_ref or 0):
+        return "Error: provide number_ref from a fresh snapshot"
+    from palimind.agents.tools.browser.tool import browser_type
+
+    result = browser_type(int(number_ref), str(card.get("number") or ""))
+    if result.startswith("Error"):
+        return result
+    if int(expiry_ref or 0) and card.get("expiry"):
+        result = browser_type(int(expiry_ref), str(card["expiry"]))
+        if result.startswith("Error"):
+            return result
+    if int(cvv_ref or 0) and card.get("security_code"):
+        result = browser_type(int(cvv_ref), str(card["security_code"]))
+        if result.startswith("Error"):
+            return result
+    if int(name_ref or 0) and card.get("name_on_card"):
+        result = browser_type(int(name_ref), str(card["name_on_card"]))
+        if result.startswith("Error"):
+            return result
+    if submit:
+        from palimind.agents.tools.browser.tool import browser_press
+
+        result = browser_press("Enter")
+        if result.startswith("Error"):
+            return result
+    return f"Filled the saved card ending {card.get('last4') or '****'}; the number and CVV were not shown."
+
+
 TOOLS: dict[str, dict[str, Any]] = {
     "vault_status": {
         "fn": vault_status,
@@ -143,6 +187,23 @@ TOOLS: dict[str, dict[str, Any]] = {
         "fn": vault_delete_item,
         "description": "Delete a vault item that this agent created.",
         "parameters": {"item_id": {"type": "string"}},
+        "tier": 2,
+        "requires_approval": True,
+    },
+    "browser_fill_card": {
+        "fn": browser_fill_card,
+        "description": (
+            "Fill a saved card into refs from a fresh browser snapshot. The number "
+            "and CVV are typed by the tool and never returned to you."
+        ),
+        "parameters": {
+            "card_id": {"type": "string"},
+            "number_ref": {"type": "integer"},
+            "expiry_ref": {"type": "integer", "required": False},
+            "cvv_ref": {"type": "integer", "required": False},
+            "name_ref": {"type": "integer", "required": False},
+            "submit": {"type": "boolean", "required": False},
+        },
         "tier": 2,
         "requires_approval": True,
     },

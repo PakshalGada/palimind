@@ -44,6 +44,82 @@ def test_vault_encrypts_at_rest_and_never_returns_the_password() -> None:
     assert vault.list_items() == []
 
 
+def test_cards_are_encrypted_masked_and_fillable() -> None:
+    card = vault.create_item(
+        "card",
+        {
+            "label": "Work card",
+            "name_on_card": "Ada Lovelace",
+            "number": "4242 4242 4242 4242",
+            "expiry_month": "12",
+            "expiry_year": "2030",
+            "security_code": "123",
+        },
+        created_by="user",
+    )
+    assert "number" not in card
+    assert "security_code" not in card
+    assert card["last4"] == "4242"
+    assert card["brand"] == "visa"
+    assert card["expiry"] == "12/30"
+    raw = vault._data_path().read_bytes()
+    assert b"4242424242424242" not in raw
+    assert b"123" not in raw
+
+    listed = vault.list_items("card")[0]
+    assert "number" not in listed and "security_code" not in listed
+    secret = vault.get_card_for_fill(card["id"])
+    assert secret and secret["number"] == "4242424242424242"
+    assert secret["security_code"] == "123"
+
+
+def test_card_validation_rejects_bad_numbers() -> None:
+    with pytest.raises(vault.VaultError):
+        vault.create_item(
+            "card",
+            {
+                "number": "1234 5678 9012 3456",
+                "expiry_month": "12",
+                "expiry_year": "2030",
+                "security_code": "123",
+            },
+            created_by="user",
+        )
+
+
+def test_card_fill_never_returns_number_or_cvv(monkeypatch) -> None:
+    from palimind.agents import vault_tools
+
+    card = vault.create_item(
+        "card",
+        {
+            "number": "4242424242424242",
+            "expiry_month": "12",
+            "expiry_year": "2030",
+            "security_code": "987",
+            "name_on_card": "Ada",
+        },
+        created_by="user",
+    )
+    typed: list[tuple[int, str]] = []
+
+    def fake_type(ref: int, text: str, submit: bool = False) -> str:
+        typed.append((ref, text))
+        return "Typed."
+
+    monkeypatch.setattr("palimind.agents.tools.browser.tool.browser_type", fake_type)
+    monkeypatch.setattr(
+        "palimind.agents.tools.browser.tool.browser_press", lambda key: "Pressed."
+    )
+    result = vault_tools.browser_fill_card(
+        card["id"], number_ref=1, expiry_ref=2, cvv_ref=3, name_ref=4
+    )
+    assert "4242424242424242" not in result
+    assert "987" not in result
+    assert ("4242424242424242" in [text for _, text in typed]) is True
+    assert ("987" in [text for _, text in typed]) is True
+
+
 def test_vault_rejects_a_non_https_login() -> None:
     with pytest.raises(vault.VaultError):
         vault.create_item(

@@ -4,8 +4,8 @@ The vault is intentionally small and local-first:
 
 * one AES-GCM envelope in ``~/.palimind/vault.json``;
 * a 32-byte key in ``~/.palimind/vault.key`` with mode ``0600``;
-* logins, contacts and notes only (no payment cards);
-* reads for agents never include a password.
+* logins, contacts, notes and payment cards;
+* reads for agents never include a password, card number or security code.
 
 This is not an OS keyring.  A key file next to the envelope gives the same
 protection as a ``0600`` secrets file; the encryption prevents a copied JSON
@@ -27,6 +27,14 @@ _lock = threading.RLock()
 
 LOGIN_FIELDS = ("label", "site", "username", "password")
 CONTACT_FIELDS = ("label", "name", "email", "phone", "address")
+CARD_FIELDS = (
+    "label",
+    "name_on_card",
+    "number",
+    "expiry_month",
+    "expiry_year",
+    "security_code",
+)
 
 
 class VaultError(RuntimeError):
@@ -114,7 +122,11 @@ def _save(payload: dict[str, Any]) -> None:
 
 
 def _public(item: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in item.items() if key not in ("password",)}
+    return {
+        key: value
+        for key, value in item.items()
+        if key not in ("password", "number", "security_code")
+    }
 
 
 def list_items(kind: str = "") -> list[dict[str, Any]]:
@@ -150,11 +162,63 @@ def get_login_for_fill(item_id: str = "", site: str = "") -> dict[str, Any] | No
     return None
 
 
+def get_card_for_fill(card_id: str) -> dict[str, Any] | None:
+    """Internal lookup that may return the number/CVV. Never expose over a tool."""
+    with _lock:
+        items = _load().get("items") or []
+    for item in items:
+        if isinstance(item, dict) and item.get("kind") == "card" and item.get("id") == str(card_id):
+            return dict(item)
+    return None
+
+
+def _luhn(number: str) -> bool:
+    digits = [int(char) for char in number if char.isdigit()]
+    if len(digits) < 12 or len(digits) > 19:
+        return False
+    checksum = 0
+    parity = len(digits) % 2
+    for index, digit in enumerate(digits):
+        if index % 2 == parity:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        checksum += digit
+    return checksum % 10 == 0
+
+
+def card_brand(number: str) -> str:
+    digits = "".join(char for char in str(number or "") if char.isdigit())
+    if digits.startswith("4"):
+        return "visa"
+    if digits.startswith(("34", "37")):
+        return "amex"
+    if digits.startswith(("6011", "65")):
+        return "discover"
+    if digits[:2] in {"51", "52", "53", "54", "55"}:
+        return "mastercard"
+    try:
+        prefix = int(digits[:4])
+        if 2221 <= prefix <= 2720:
+            return "mastercard"
+    except ValueError:
+        pass
+    return "card"
+
+
 def _validate(kind: str, fields: dict[str, Any]) -> dict[str, Any]:
     kind = str(kind or "").strip().lower()
-    if kind not in ("login", "contact", "note"):
-        raise VaultError("kind must be login, contact or note")
-    allowed = LOGIN_FIELDS if kind == "login" else CONTACT_FIELDS if kind == "contact" else ("label", "text")
+    if kind not in ("login", "contact", "note", "card"):
+        raise VaultError("kind must be login, contact, note or card")
+    allowed = (
+        LOGIN_FIELDS
+        if kind == "login"
+        else CONTACT_FIELDS
+        if kind == "contact"
+        else CARD_FIELDS
+        if kind == "card"
+        else ("label", "text")
+    )
     clean = {
         key: str(fields.get(key) or "").strip()
         for key in allowed
@@ -166,6 +230,37 @@ def _validate(kind: str, fields: dict[str, Any]) -> dict[str, Any]:
             raise VaultError("a login site must start with https://")
         if not clean.get("password"):
             raise VaultError("a login needs a password")
+    if kind == "card":
+        number = "".join(char for char in str(clean.get("number") or "") if char.isdigit())
+        if not _luhn(number):
+            raise VaultError("card number is invalid")
+        try:
+            month = int(clean.get("expiry_month") or 0)
+            year = int(clean.get("expiry_year") or 0)
+        except (TypeError, ValueError) as exc:
+            raise VaultError("expiry must be numeric") from exc
+        if not 1 <= month <= 12:
+            raise VaultError("expiry month must be 1-12")
+        if year < 100:
+            year += 2000
+        if year < 2000 or year > 2100:
+            raise VaultError("expiry year is out of range")
+        code = "".join(
+            char for char in str(clean.get("security_code") or "") if char.isdigit()
+        )
+        if len(code) not in (3, 4):
+            raise VaultError("security code must be 3 or 4 digits")
+        clean.update(
+            {
+                "number": number,
+                "brand": card_brand(number),
+                "last4": number[-4:],
+                "expiry_month": str(month),
+                "expiry_year": str(year),
+                "expiry": f"{month:02d}/{str(year)[-2:]}",
+                "security_code": code,
+            }
+        )
     return clean
 
 
@@ -229,6 +324,7 @@ __all__ = [
     "VaultError",
     "create_item",
     "delete_item",
+    "get_card_for_fill",
     "get_item",
     "get_login_for_fill",
     "list_items",

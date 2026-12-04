@@ -170,6 +170,26 @@ def test_vault_routes_never_return_the_password(client) -> None:
     assert "password" not in listed[0]
     updated = client.patch(f"/api/vault/items/{item['id']}", json={"username": "ada2"})
     assert updated.json()["item"]["username"] == "ada2"
+
+    card = client.post(
+        "/api/vault/items",
+        json={
+            "kind": "card",
+            "label": "Work card",
+            "name_on_card": "Ada",
+            "number": "4242424242424242",
+            "expiry_month": "12",
+            "expiry_year": "2030",
+            "security_code": "123",
+        },
+    ).json()["item"]
+    assert "number" not in card and "security_code" not in card
+    assert card["last4"] == "4242"
+    assert card["brand"] == "visa"
+    cards = client.get("/api/vault/items?kind=card").json()["items"]
+    assert cards[0]["last4"] == "4242"
+    assert "number" not in cards[0]
+
     assert client.delete(f"/api/vault/items/{item['id']}").json()["deleted"] is True
 
 

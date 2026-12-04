@@ -28,6 +28,11 @@ class VaultItemIn(BaseModel):
     phone: str = ""
     address: str = ""
     text: str = ""
+    name_on_card: str = ""
+    number: str = ""
+    expiry_month: str = ""
+    expiry_year: str = ""
+    security_code: str = ""
 
 
 class VaultUpdateIn(BaseModel):
@@ -41,6 +46,11 @@ class VaultUpdateIn(BaseModel):
     phone: str | None = None
     address: str | None = None
     text: str | None = None
+    name_on_card: str | None = None
+    number: str | None = None
+    expiry_month: str | None = None
+    expiry_year: str | None = None
+    security_code: str | None = None
 
 
 def _dump(model: BaseModel) -> dict[str, Any]:
