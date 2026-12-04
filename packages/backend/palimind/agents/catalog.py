@@ -42,6 +42,8 @@ ALWAYS_AVAILABLE_TOOLS: tuple[str, ...] = (
     "interrupt_agent",
     "attach_files_to_response",
     "react_to_user_message",
+    "html_render",
+    "html_preview",
 )
 
 # Named tool bundles. An agent's ``tool_pack`` narrows (and documents) the

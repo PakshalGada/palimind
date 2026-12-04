@@ -6,6 +6,17 @@ import ReviewCard from '../components/ReviewCard';
 import { openThread, sendMessage, stopRun } from '../store/agentsStore';
 import type { LiveRunV2, MessageV2, ReviewV2, ThreadV2 } from '../types';
 
+function visualsOf(message: MessageV2): { url: string; title: string; height: number }[] {
+  return message.attachments.flatMap((item) => {
+    if (item.kind !== 'visual' || typeof item.url !== 'string') return [];
+    return [{
+      url: item.url,
+      title: typeof item.title === 'string' ? item.title : 'Visual reply',
+      height: typeof item.height === 'number' ? item.height : 600,
+    }];
+  });
+}
+
 const SUGGESTIONS = [
   'Summarize what is in my workspace.',
   'Draft a short plan for today.',
@@ -121,6 +132,18 @@ export default function AgentChatV2({
               </time>
             </div>
             <div className="a2-msg__body">{message.content}</div>
+            {visualsOf(message).map((visual) => (
+              <figure className="a2-visual" key={visual.url}>
+                <iframe
+                  className="a2-visual__frame"
+                  title={visual.title}
+                  src={visual.url}
+                  sandbox="allow-scripts allow-forms"
+                  style={{ height: `${Math.max(120, Math.min(visual.height, 1200))}px` }}
+                />
+                <figcaption>{visual.title}</figcaption>
+              </figure>
+            ))}
           </article>
         ))}
 

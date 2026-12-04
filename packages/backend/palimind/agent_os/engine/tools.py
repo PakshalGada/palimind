@@ -42,6 +42,8 @@ _TEAM_TOOLS: tuple[str, ...] = (
     "interrupt_agent",
     "attach_files_to_response",
     "react_to_user_message",
+    "html_render",
+    "html_preview",
 )
 
 

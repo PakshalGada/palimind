@@ -119,7 +119,17 @@ Full skill instructions are no longer concatenated into every prompt.
   the API never returns the password.
 - Payment cards are deliberately out of scope for this pass.
 
-### 9. Context and usage
+### 9. Visual replies in v2
+
+- `html_render` is available to every agent. Its result is parsed by the engine
+  and stored as a `kind: "visual"` attachment on the assistant message with the
+  title, height and tokenized `/api/visuals/...` URL.
+- The v2 chat renders the visual in the same opaque-origin sandbox as the
+  legacy shell (`allow-scripts allow-forms`), with a clamped height and caption.
+- An answer that only contains a visual still saves a message, using the visual
+  title as content.
+
+### 10. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

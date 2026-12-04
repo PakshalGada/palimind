@@ -489,6 +489,49 @@ def test_attachments_reach_the_model_as_paths() -> None:
     assert "/tmp/brief.pdf" in sent
 
 
+def test_html_render_becomes_a_visual_attachment_on_the_answer() -> None:
+    agent = agent_service.create_agent(
+        {
+            "name": f"visual-{_SEQ + 1}",
+            "display_name": "Visual",
+            "model": {"provider": "fake", "model": "fake-large"},
+            "capabilities": {"tool_packs": ["custom"]},
+            "policy": {"autonomy": "act"},
+        }
+    )
+    provider = ScriptedProvider(
+        [
+            [
+                ProviderEvent(
+                    "tool_call",
+                    {
+                        "name": "html_render",
+                        "arguments": {
+                            "html": "<h1>Release</h1><p>All green.</p>",
+                            "title": "Release board",
+                            "height": 320,
+                        },
+                    },
+                )
+            ],
+            [ProviderEvent("message", {"text": "Here is the board."})],
+        ]
+    )
+    engine = AgentEngine(
+        provider_factory=lambda _pid: provider,
+        tool_executor=ToolExecutor(),
+    )
+    result = asyncio.run(chat.send_and_wait(agent.id, "show the release board", engine=engine))
+    assert result["run"].status is RunStatus.COMPLETED
+    answer = result["messages"][-1]
+    assert answer.content == "Here is the board."
+    visuals = [item for item in answer.attachments if item.get("kind") == "visual"]
+    assert len(visuals) == 1
+    assert visuals[0]["title"] == "Release board"
+    assert visuals[0]["height"] == 320
+    assert visuals[0]["url"].startswith("/api/visuals/")
+
+
 def test_compact_messages_keeps_system_and_newest() -> None:
     messages = [{"role": "system", "content": "system"}] + [
         {

@@ -34,7 +34,7 @@ outside PaliMind's local-first product boundary).
 | OB-140–147 embedded browser | Partial | Playwright browser + profiles; no remote live view |
 | OB-160–163 computer use/remote desktop | Partial | Linux AT-SPI; no cross-platform driver or remote desktop |
 | OB-180–187 skills/MCP/plugins/connectors | Partial | Skills folders/library, MCP, plugins; no 1Password/Bitwarden/GitHub connectors |
-| OB-200–204 visual replies/attachments | Partial | Legacy visual replies; v2 passes attachment paths/metadata to the model, but does not render `html_render` output |
+| OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |
 | OB-220–223/226 Team API/remote roles | Deferred | No remote host/roles |
 | OB-240–246 security/ops | Done/Adapted | Approval gate, sandbox, redaction, audit; no telemetry |
 | — native Vault | Done (logins/contacts) | AES-GCM local vault, metadata-only agent reads, browser fill; cards deferred |
@@ -42,13 +42,11 @@ outside PaliMind's local-first product boundary).
 
 ## Next highest-priority gap
 
-1. **Visual replies in v2** (OB-200): `html_render` artifacts are still only
-   rendered by the legacy shell. Attachments are now passed to the model as
-   paths/metadata.
-2. **Provider accounts/model catalog** (OB-52/55): v2 supports one provider
+1. **Provider accounts/model catalog** (OB-52/55): v2 supports one provider
    selection per agent; account switching and a merged catalog are missing.
-3. **Remote host/Team API** (OB-220–226): deferred until a separate remote
+2. **Remote host/Team API** (OB-220–226): deferred until a separate remote
    design; mobile is out of scope.
+3. **Cross-platform Computer Use / remote desktop** (OB-160–163).
 
 ## Verification
 

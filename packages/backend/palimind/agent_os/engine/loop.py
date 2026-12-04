@@ -366,6 +366,7 @@ class AgentEngine:
             pass
 
         partial = ""
+        visuals: list[dict[str, Any]] = []
         session_id = ""
         run_allow: set[str] = set()
         started_monotonic = time.monotonic()
@@ -895,6 +896,23 @@ class AgentEngine:
                             "error": _preview(result.error, 1000),
                         },
                     )
+                    if result.ok and name == "html_render":
+                        try:
+                            parsed = json.loads(result.output)
+                            visual = parsed.get("visual") if isinstance(parsed, dict) else None
+                            if isinstance(visual, dict) and visual.get("url"):
+                                visuals.append(
+                                    {
+                                        "kind": "visual",
+                                        "id": visual.get("id"),
+                                        "url": visual.get("url"),
+                                        "title": visual.get("title") or "Visual reply",
+                                        "height": int(visual.get("height") or 600),
+                                        "created_at": visual.get("created_at"),
+                                    }
+                                )
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            pass
                     body = result.output if result.ok else (result.error or result.output)
                     messages.append(
                         {
@@ -905,7 +923,7 @@ class AgentEngine:
                 continue
 
             self._check_cancel(control)
-            message = self._save_assistant(agent, thread, run, answer)
+            message = self._save_assistant(agent, thread, run, answer, attachments=visuals)
             run.status = RunStatus.COMPLETED
             run.output = answer
             run.finished_at = _now(run)
@@ -924,7 +942,7 @@ class AgentEngine:
                 },
             )
         except (RunCancelled, asyncio.CancelledError):
-            message = self._save_assistant(agent, thread, run, partial)
+            message = self._save_assistant(agent, thread, run, partial, attachments=visuals)
             run.status = RunStatus.CANCELLED
             run.output = partial
             run.finished_at = _now(run)
@@ -1102,17 +1120,28 @@ class AgentEngine:
         return text, [call for call in calls if call.get("name")], usage
 
     def _save_assistant(
-        self, agent: Agent, thread: Thread, run: Run, text: str
+        self,
+        agent: Agent,
+        thread: Thread,
+        run: Run,
+        text: str,
+        *,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> Message | None:
-        if not str(text or "").strip():
+        visual = list(attachments or [])
+        if not str(text or "").strip() and not visual:
             return None
+        content = str(text or "").strip()
+        if not content and visual:
+            content = str(visual[0].get("title") or "Visual reply")
         message = Message(
             id=ids.message_id(),
             thread_id=thread.id,
             author_kind="agent",
             author_id=agent.id,
             role="assistant",
-            content=str(text),
+            content=content,
+            attachments=visual,
         )
         thread_store.append_message(message)
         return message
