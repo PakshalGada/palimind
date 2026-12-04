@@ -22,6 +22,9 @@ import type {
   RunV2,
   TaskV2,
   TeachSessionV2,
+  TransferPreviewV2,
+  TransferPullV2,
+  TransferPushV2,
   TurnTraceV2,
   ThreadV2,
   TriggerV2,
@@ -349,4 +352,35 @@ export const agentsV2Api = {
     request<{ providers: { id: string; available: boolean; error?: string }[] }>('/providers'),
   importLegacy: (dryRun = true) =>
     post<Record<string, unknown>>('/agents/import-legacy', { dry_run: dryRun }),
+  exportAgentArchive: async (agentIds: string[]): Promise<Blob> => {
+    const query = agentIds.length ? `?ids=${encodeURIComponent(agentIds.join(','))}` : '';
+    const response = await fetch(`${BASE}/agents/export${query}`, { credentials: 'include' });
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    return response.blob();
+  },
+  previewAgentImport: (data: Blob, conflict: string) =>
+    request<TransferPreviewV2>(`/agents/import/preview?conflict=${encodeURIComponent(conflict)}`, {
+      method: 'POST',
+      body: data,
+      headers: { 'Content-Type': 'application/zip' },
+    }),
+  importAgentArchive: (data: Blob, conflict: string) =>
+    request<Record<string, unknown>>(`/agents/import?conflict=${encodeURIComponent(conflict)}`, {
+      method: 'POST',
+      body: data,
+      headers: { 'Content-Type': 'application/zip' },
+    }),
+  pullAgents: (payload: {
+    url: string;
+    token: string;
+    agent_ids?: string[];
+    conflict?: string;
+    dry_run?: boolean;
+  }) => post<TransferPullV2>('/agents/transfer/pull', payload),
+  pushAgents: (payload: {
+    url: string;
+    token: string;
+    agent_ids?: string[];
+    conflict?: string;
+  }) => post<TransferPushV2>('/agents/transfer/push', payload),
 };

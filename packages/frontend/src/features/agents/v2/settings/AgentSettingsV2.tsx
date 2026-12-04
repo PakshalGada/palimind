@@ -20,6 +20,7 @@ import {
   useAgentsV2,
 } from '../store/agentsStore';
 import { agentsV2Api } from '../api/agentsApi';
+import TransferPanelV2 from './TransferPanelV2';
 import type {
   AgentSettingsV2,
   MemoryItemV2,
@@ -472,6 +473,8 @@ export default function AgentSettingsV2({
           </ul>
         )}
       </section>
+
+      <TransferPanelV2 agentId={agentId} agentName={displayName || agentId} />
 
       <section className="a2-settings__section a2-settings__danger">
         <h3 className="a2-panel__title">Danger zone</h3>

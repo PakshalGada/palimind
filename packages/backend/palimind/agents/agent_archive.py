@@ -230,6 +230,78 @@ def validate_archive(data: bytes, *, template: bool = False) -> dict[str, Any]:
     return manifest
 
 
+def _secret_count(value: Any, *, depth: int = 0) -> int:
+    if depth > 8:
+        return 0
+    if isinstance(value, dict):
+        total = 0
+        for key, item in value.items():
+            name = str(key).lower()
+            if name in _SECRET_KEYS or name.endswith("_token"):
+                total += 1
+            else:
+                total += _secret_count(item, depth=depth + 1)
+        return total
+    if isinstance(value, list):
+        return sum(_secret_count(item, depth=depth + 1) for item in value[:200])
+    return 0
+
+
+def preview_import(
+    data: bytes,
+    *,
+    conflict: str = "rename",
+    template: bool = False,
+) -> dict[str, Any]:
+    """Validate an archive and show the planned actions without creating agents."""
+    from palimind.agent_os.services import agents as agent_service
+
+    manifest = validate_archive(data, template=template)
+    conflict = str(conflict or "rename").lower()
+    if conflict not in ("rename", "skip", "overwrite"):
+        raise ArchiveError("conflict must be rename, skip or overwrite")
+    existing = {
+        str(item.get("name")): item
+        for item in agent_service.list_agents(include_archived=True)
+    }
+    names = set(existing)
+    planned: list[dict[str, Any]] = []
+    for item in manifest["agents"]:
+        profile = item["profile"]
+        name = str(profile.get("name") or "").strip()
+        target = name
+        action = "created"
+        if name in existing:
+            if conflict == "skip":
+                action = "skipped"
+            elif conflict == "rename":
+                target = _unique_name(name, names)
+                action = "renamed"
+            else:
+                action = "updated"
+        names.add(target)
+        planned.append(
+            {
+                "name": name,
+                "target_name": target,
+                "id": str(existing[name]["id"]) if conflict == "overwrite" and name in existing else "",
+                "action": action,
+                "triggers": len(item.get("triggers") or []),
+                "memories": len(item.get("memories") or []),
+                "secrets_removed": _secret_count(profile)
+                + _secret_count(item.get("triggers") or []),
+            }
+        )
+    return {
+        "format": manifest.get("format"),
+        "version": manifest.get("version"),
+        "conflict": conflict,
+        "agents": planned,
+        "count": len(planned),
+        "secrets_removed": sum(item["secrets_removed"] for item in planned),
+    }
+
+
 def _unique_name(name: str, existing: set[str], suffix: str = "copy") -> str:
     candidate = f"{name}-{suffix}"
     index = 2
@@ -328,5 +400,6 @@ __all__ = [
     "export_agents",
     "export_template",
     "import_agents",
+    "preview_import",
     "validate_archive",
 ]

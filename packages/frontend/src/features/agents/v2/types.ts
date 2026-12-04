@@ -200,6 +200,39 @@ export interface TurnTraceV2 {
   items: TraceItemV2[];
 }
 
+export interface TransferPlanAgentV2 {
+  name: string;
+  target_name: string;
+  id: string;
+  action: 'created' | 'updated' | 'renamed' | 'skipped' | string;
+  triggers: number;
+  memories: number;
+  secrets_removed: number;
+}
+
+export interface TransferPreviewV2 {
+  format: string;
+  version: number;
+  conflict: string;
+  agents: TransferPlanAgentV2[];
+  count: number;
+  secrets_removed: number;
+}
+
+export interface TransferPullV2 {
+  status: string;
+  remote: string;
+  preview: TransferPreviewV2;
+  result?: Record<string, unknown>;
+}
+
+export interface TransferPushV2 {
+  status: string;
+  remote: string;
+  bytes: number;
+  result: Record<string, unknown>;
+}
+
 export interface AgentEventV2 {
   type: string;
   ts: number;

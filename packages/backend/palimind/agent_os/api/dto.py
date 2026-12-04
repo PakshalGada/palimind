@@ -100,6 +100,15 @@ class MultiRecipientIn(BaseModel):
     recipients: list[dict[str, str]] = Field(default_factory=list)
 
 
+class TransferIn(BaseModel):
+    url: str
+    token: str
+    agent_ids: list[str] = Field(default_factory=list)
+    conflict: str = "rename"
+    dry_run: bool = True
+    include_memories: bool = True
+
+
 class RuntimeUpdateIn(BaseModel):
     dry_run: bool = True
 

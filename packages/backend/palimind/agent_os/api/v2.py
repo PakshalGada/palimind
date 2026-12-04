@@ -1236,6 +1236,64 @@ async def import_agents_route(
     return {}
 
 
+@router.post("/agents/import/preview")
+async def preview_import_route(
+    request: Request,
+    conflict: str = "rename",
+    template: bool = False,
+) -> dict[str, Any]:
+    from palimind.agents import agent_archive
+
+    try:
+        payload = await request.body()
+        return agent_archive.preview_import(
+            payload, conflict=conflict, template=template
+        )
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, agent_archive.ArchiveError):
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/transfer/pull")
+def transfer_pull(payload: dto.TransferIn) -> dict[str, Any]:
+    from palimind.agent_os.services import transfer
+
+    try:
+        return transfer.pull(
+            payload.url,
+            payload.token,
+            agent_ids=payload.agent_ids,
+            conflict=payload.conflict,
+            dry_run=payload.dry_run,
+        )
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, transfer.TransferError):
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/transfer/push")
+def transfer_push(payload: dto.TransferIn) -> dict[str, Any]:
+    from palimind.agent_os.services import transfer
+
+    try:
+        return transfer.push(
+            payload.url,
+            payload.token,
+            agent_ids=payload.agent_ids,
+            conflict=payload.conflict,
+            include_memories=payload.include_memories,
+        )
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, transfer.TransferError):
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise(exc)
+    return {}
+
+
 @router.post("/agents", status_code=201)
 def create_agent(payload: dto.AgentCreateIn) -> dict[str, Any]:
     try:

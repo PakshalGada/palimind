@@ -460,7 +460,26 @@ Full skill instructions are no longer concatenated into every prompt.
 - Runtimes with no safe generic installer return `manual` with the exact
   environment variable to set instead of guessing a package.
 
-### 33. Context and usage
+### 33. Instance transfer
+
+- `agent_archive.preview_import` validates an archive and reports the planned
+  created/updated/renamed/skipped actions, routine and memory counts, and the
+  number of secret keys that will be stripped, without creating anything.
+- `POST /api/v2/agents/import/preview` and the settings transfer panel expose
+  the preview before the existing import route commits.
+- `services/transfer.py` pulls an archive from another instance
+  (`GET /agents/export` with a bearer token), validates it locally and imports
+  with the chosen conflict policy.
+- Push exports the selected agents and `POST`s the zip to the remote
+  `/agents/import` route; the remote instance still performs its own
+  validation and rollback.
+- Remote URLs must be http(s), cannot contain credentials, and cannot resolve
+  to cloud metadata or link-local addresses. Tokens are sent only in the
+  Authorization header.
+- The agent settings panel offers export, file import with preview, remote
+  preview/pull, and push.
+
+### 34. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context
