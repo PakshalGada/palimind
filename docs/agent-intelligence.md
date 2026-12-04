@@ -442,7 +442,25 @@ Full skill instructions are no longer concatenated into every prompt.
 - `tests/test_packaging.py` validates the files, probe and deployment rules
   without starting a container.
 
-### 32. Context and usage
+### 32. Provider runtime updates
+
+- `services/runtime_updates.py` detects Codex, Claude, OpenCode, Gemini,
+  Ollama, Grok, Cursor, Cline, Pi, Muse, Inception and ACP commands from their
+  documented environment variables plus `PATH`.
+- Each probe runs the runtime's own `--version`, parses the version, checks an
+  optional `PALIMIND_<ID>_MIN_VERSION`, and marks health from exit code and
+  output.
+- `GET /api/v2/providers/runtimes` lists runtimes; `POST .../{id}/check`
+  re-probes; `POST .../{id}/update` defaults to a dry run.
+- Real updates are refused unless `PALIMIND_ALLOW_RUNTIME_UPDATES=1`. The
+  command comes from a fixed table or an explicit
+  `PALIMIND_<ID>_UPDATE_COMMAND`; request bodies cannot supply commands.
+- After an update the runtime is probed again; the result reports
+  `updated`, `up-to-date` or `failed` with the new version and health.
+- Runtimes with no safe generic installer return `manual` with the exact
+  environment variable to set instead of guessing a package.
+
+### 33. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

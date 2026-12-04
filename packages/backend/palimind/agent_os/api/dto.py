@@ -100,6 +100,10 @@ class MultiRecipientIn(BaseModel):
     recipients: list[dict[str, str]] = Field(default_factory=list)
 
 
+class RuntimeUpdateIn(BaseModel):
+    dry_run: bool = True
+
+
 class ReactionIn(BaseModel):
     emoji: str
     actor_kind: str = "user"

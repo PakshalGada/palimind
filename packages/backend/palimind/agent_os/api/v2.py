@@ -84,6 +84,38 @@ def providers() -> dict[str, Any]:
     return {"providers": provider_status(), "accounts": model_catalog.accounts.list_accounts()}
 
 
+@router.get("/providers/runtimes")
+def provider_runtimes() -> dict[str, Any]:
+    from palimind.agent_os.services import runtime_updates
+
+    return {"runtimes": runtime_updates.status()}
+
+
+@router.post("/providers/runtimes/{provider_id}/check")
+def check_provider_runtime(provider_id: str) -> dict[str, Any]:
+    from palimind.agent_os.services import runtime_updates
+
+    try:
+        return {"runtime": runtime_updates.probe(provider_id)}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/providers/runtimes/{provider_id}/update")
+def update_provider_runtime(
+    provider_id: str, payload: dto.RuntimeUpdateIn
+) -> dict[str, Any]:
+    from palimind.agent_os.services import runtime_updates
+
+    try:
+        result = runtime_updates.update(provider_id, dry_run=payload.dry_run)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return {"result": result}
+
+
 @router.get("/models")
 async def models(provider: str = "") -> dict[str, Any]:
     from palimind.agent_os.services import model_catalog

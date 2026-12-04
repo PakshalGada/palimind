@@ -78,3 +78,10 @@ container bind on loopback or the private network, and never set
 
 Back up the data directory or the `palimind-data` volume; it contains the
 state database, credentials/vault keys and agent workspaces.
+
+Provider runtimes (Codex, Claude, OpenCode, Gemini, …) are detected from
+`PATH` or their `PALIMIND_*_COMMAND` variables and exposed under
+`/api/v2/providers/runtimes`. Updates are dry-run by default; set
+`PALIMIND_ALLOW_RUNTIME_UPDATES=1` to allow the fixed installer commands, or
+set `PALIMIND_<ID>_UPDATE_COMMAND` for a custom one. The API never accepts a
+command from the request body.

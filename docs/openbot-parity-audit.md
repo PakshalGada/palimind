@@ -14,7 +14,7 @@ outside PaliMind's local-first product boundary).
 | OB-08 status page/webhooks | Rejected | Project operations, not a product feature |
 | OB-09 usage analytics | Done | Per-run token/cost usage plus CPU milliseconds and peak RSS, surfaced in the usage summary, run timeline and settings |
 | OB-10 i18n | Deferred | English UI |
-| OB-11 release/update | Partial | Tauri release flow; no provider-runtime updater |
+| OB-11 release/update | Done | Tauri release flow plus provider-runtime detection, version/minimum checks, health probes, dry-run planning and opt-in fixed update commands for Codex, Claude, OpenCode and Gemini |
 | OB-20 persistent agents | Done | Legacy + v2 agents, threads, workspaces, memory |
 | OB-21 prompt-driven profiles | Done | Legacy tools + v2 `agent_list/read/create/update`, restriction-only |
 | OB-22 sections | Done | v2 section CRUD/assignment |
