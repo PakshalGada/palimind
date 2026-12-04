@@ -29,6 +29,21 @@ _NAME_RE = re.compile(r"^[\w-]{1,64}$")
 
 DEFAULT_MAX_ITERATIONS = 15
 
+# Collaboration and self-description tools belong to the agent contract, not
+# to a single tool pack.  They stay visible so delegation works in every pack.
+ALWAYS_AVAILABLE_TOOLS: tuple[str, ...] = (
+    "tool_search",
+    "tool_describe",
+    "read_skill",
+    "list_agents_compact",
+    "read_agent",
+    "send_message",
+    "start_task",
+    "interrupt_agent",
+    "attach_files_to_response",
+    "react_to_user_message",
+)
+
 # Named tool bundles. An agent's ``tool_pack`` narrows (and documents) the
 # tools it may use; ``auto`` means "all tier-appropriate tools".
 TOOL_PACKS: dict[str, list[str]] = {
@@ -169,6 +184,7 @@ def resolve_effective_tools(
                 *(getattr(definition, "tools", None) or []),
                 *pack_tools,
                 *desktop_tools,
+                *ALWAYS_AVAILABLE_TOOLS,
                 *skill_tools,
                 *extra_tools,
             ]

@@ -36,6 +36,38 @@ def _resolve_agent(ref: str) -> Any:
     return registry.get_by_id(ref) or registry.get(ref)
 
 
+def _v2_agent(ref: str) -> Any:
+    """Find an Agent OS v2 agent by id or name (legacy agents live elsewhere)."""
+    try:
+        from palimind.agent_os.store import agents as v2_store
+
+        return v2_store.get_agent(ref) or v2_store.get_agent_by_name(ref)
+    except Exception:  # noqa: BLE001 - v2 may be disabled
+        return None
+
+
+def _v2_delegate(target: Any, text: str) -> str:
+    """Queue a durable v2 task for an agent that has no legacy runtime."""
+    from palimind.agent_os.services import work as work_service
+
+    task = work_service.create_task(
+        target.id,
+        {
+            "title": (text or "Delegated task").strip().splitlines()[0][:120],
+            "brief": text,
+            "origin": "agent",
+        },
+    )
+    return _json(
+        {
+            "delegated": True,
+            "agent_id": target.id,
+            "task_id": task["id"],
+            "note": "Task queued. The result appears in the target agent's task board.",
+        }
+    )
+
+
 def _run_async(coro: Any) -> Any:
     try:
         asyncio.get_running_loop()
@@ -58,6 +90,9 @@ def start_task(task: str, context: str = "") -> str:
 
     defn = get_registry().get_by_id(caller)
     if defn is None:
+        v2 = _v2_agent(caller)
+        if v2 is not None:
+            return _v2_delegate(v2, task if not context else f"{task}\n\nContext:\n{context}")
         return f"Error: agent not found: {caller}"
     ok, reason = tasks.can_start_task(caller, defn)
     if not ok:
@@ -102,6 +137,9 @@ def send_message(
     caller = _caller_id()
     target = _resolve_agent(str(agent or ""))
     if target is None:
+        v2 = _v2_agent(str(agent or ""))
+        if v2 is not None:
+            return _v2_delegate(v2, text)
         return f"Error: agent not found: {agent}"
     if task_id:
         task = tasks.get_task(task_id)
@@ -150,7 +188,25 @@ def interrupt_agent(agent: str, reason: str = "") -> str:
     caller = _caller_id()
     target = _resolve_agent(str(agent or ""))
     if target is None:
-        return f"Error: agent not found: {agent}"
+        v2 = _v2_agent(str(agent or ""))
+        if v2 is None:
+            return f"Error: agent not found: {agent}"
+        if caller and v2.id == caller:
+            return "Error: an agent cannot interrupt itself"
+        try:
+            from palimind.agent_os.services import run_manager as v2_runs
+            from palimind.agent_os.store import runs as v2_run_store
+
+            stopped: list[str] = []
+            for run in v2_run_store.list_runs(v2.id, status="running,waiting", limit=20):
+                try:
+                    v2_runs.stop(run.id)
+                    stopped.append(run.id)
+                except Exception:  # noqa: BLE001 - already finished
+                    continue
+            return _json({"agent_id": v2.id, "cancelled_runs": len(stopped), "reason": reason})
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: could not interrupt {v2.name}: {exc}"
     if caller and target.id == caller:
         return "Error: an agent cannot interrupt itself"
     if _ctx().get("team_id") or _ctx().get("team_run_id"):
@@ -189,6 +245,29 @@ def list_agents() -> str:
                 "enabled": defn.enabled,
             }
         )
+    try:
+        from palimind.agent_os.store import agents as v2_store
+
+        for v2 in v2_store.list_agents():
+            out.append(
+                {
+                    "id": v2.id,
+                    "name": v2.label,
+                    "title": v2.role,
+                    "description": v2.description,
+                    "provider": v2.model.provider,
+                    "model": v2.model.model,
+                    "status": str(getattr(v2.status, "value", v2.status)),
+                    "running": 1 if str(getattr(v2.status, "value", v2.status)) == "working" else 0,
+                    "open_tasks": 0,
+                    "queued_messages": 0,
+                    "hidden": False,
+                    "enabled": v2.archived_at is None,
+                    "runtime": "v2",
+                }
+            )
+    except Exception:  # noqa: BLE001 - v2 may be disabled
+        pass
     return _json({"agents": out})
 
 

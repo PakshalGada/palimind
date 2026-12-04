@@ -292,6 +292,21 @@ class AgentEngine:
         run.updated_at = run.started_at
         provider = self._provider_factory(str(agent.model.provider or "ollama"))
         if provider is None:
+            # Backup models are an ordered list of {provider, model}.  Use the
+            # first one that is actually installed instead of failing the run.
+            for fallback in agent.model.fallback:
+                if not isinstance(fallback, dict):
+                    continue
+                pid = str(fallback.get("provider") or agent.model.provider or "ollama")
+                candidate = self._provider_factory(pid)
+                if candidate is None:
+                    continue
+                provider = candidate
+                agent.model.provider = pid
+                if fallback.get("model"):
+                    agent.model.model = str(fallback["model"])
+                break
+        if provider is None:
             raise ProviderUnavailableError(
                 f"Provider '{agent.model.provider}' is not available. Install it or choose "
                 "another provider in Settings."

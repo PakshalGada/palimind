@@ -77,6 +77,22 @@ _GUIDANCE: dict[str, str] = {
         "a complete standalone brief; tasks share the workspace, so avoid two "
         "tasks editing the same files."
     ),
+    "list_agents_compact": (
+        "Check teammates before failing or asking the user. Match the work to "
+        "each agent's title and description, not only its name."
+    ),
+    "read_agent": (
+        "Read an agent before changing or delegating to it. Use it to compare "
+        "skills, tools and access."
+    ),
+    "attach_files_to_response": (
+        "Attach the deliverable you created so the user can open it. Use a "
+        "workspace-relative or absolute path."
+    ),
+    "react_to_user_message": (
+        "Use for a clear emotional moment, not every turn. A reaction never "
+        "replaces or shortens the answer."
+    ),
     "send_message": (
         "Reply with Status, Result, Evidence and (when blocked) Unblock. Set "
         "expects_reply false for information, true for a request. End the turn "

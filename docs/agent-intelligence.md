@@ -46,7 +46,16 @@ for the legacy runtime and Agent OS v2. It covers:
 - waits and routines instead of polling; quiet completion;
 - stop/cancel behaviour.
 
-### 3. Progressive skills
+### 3. Collaboration tools in every pack
+
+`list_agents_compact`, `read_agent`, `send_message`, `start_task`,
+`interrupt_agent`, `attach_files_to_response` and `react_to_user_message` are
+now available in every tool pack. Agent OS v2 agents appear in the agent list,
+and a message or task aimed at a v2 agent becomes a durable v2 task instead of
+silently failing. `interrupt_agent` stops the target's running v2 runs when it
+is a v2 agent.
+
+### 4. Progressive skills
 
 - `agents/skills.py` now has `skill_index()` and `read_skill()`.
 - The prompt carries only `id — name — description`.
@@ -56,7 +65,7 @@ for the legacy runtime and Agent OS v2. It covers:
 
 Full skill instructions are no longer concatenated into every prompt.
 
-### 4. Essential vs searchable memory
+### 5. Essential vs searchable memory
 
 - `append_memory(..., essential=True)` and `essential_memories()` split stable
   context from recall.
@@ -65,7 +74,7 @@ Full skill instructions are no longer concatenated into every prompt.
 - Agent OS v2 agents (which live in the state database, not the legacy catalog)
   now get a stable per-agent memory file instead of silently having no memory.
 
-### 5. Tool discovery and guidance
+### 6. Tool discovery and guidance
 
 - v2 exposes `tool_search`, `tool_describe`, `tool_call` and `read_skill` as
   virtual tools.
@@ -77,7 +86,7 @@ Full skill instructions are no longer concatenated into every prompt.
 - v2 caps the visible schema set at `PALIMIND_AGENT_SCHEMA_LIMIT` (default 24)
   and selects by the current request. Discovery still reaches the rest.
 
-### 6. Context and usage
+### 7. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context
@@ -99,7 +108,8 @@ in the prompt, skill index vs body, essential memory, tool discovery, the
 
 ## Remaining gaps (deliberately not in this pass)
 
-- v2 model fallback/failover is still not wired to `AgentModel.fallback`.
+- v2 uses `AgentModel.fallback` when the primary provider is not installed, but
+  it does not yet retry a turn after a runtime provider error.
 - v2 groups are collaboration records; deterministic channel routing and
   agent-to-agent reply aggregation still live in the legacy runtime.
 - v2 hidden-agent semantics, sections and side questions are legacy-only.

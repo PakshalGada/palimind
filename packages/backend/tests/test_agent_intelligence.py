@@ -187,6 +187,20 @@ def test_v2_tool_call_reaches_an_unlisted_tool() -> None:
     assert provider.calls[1][-1]["content"].startswith("Tool 'echo' returned:")
 
 
+def test_v2_agents_can_be_seen_and_delegated_to(tmp_path) -> None:
+    from palimind.agents import task_tools
+    from palimind.llm.mixture_of_expert.tools import set_tool_context
+
+    caller = _agent()
+    target = _agent()
+    set_tool_context(tmp_path, agent_id=caller.id, run_id="run-1", write_access=True)
+    listed = task_tools.list_agents()
+    assert target.label in listed
+    delegated = task_tools.send_message(target.name, "Summarize the release notes.")
+    assert '"delegated": true' in delegated
+    assert target.id in delegated
+
+
 def test_compact_messages_keeps_system_and_newest() -> None:
     messages = [{"role": "system", "content": "system"}] + [
         {

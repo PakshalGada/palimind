@@ -30,6 +30,16 @@ from palimind.agent_os.domain.policy import (
 
 ToolDecision = PolicyEvaluation
 
+_TEAM_TOOLS: tuple[str, ...] = (
+    "list_agents_compact",
+    "read_agent",
+    "send_message",
+    "start_task",
+    "interrupt_agent",
+    "attach_files_to_response",
+    "react_to_user_message",
+)
+
 
 @dataclass
 class ToolExecution:
@@ -85,6 +95,9 @@ def allowed_tool_names(agent: Agent, registry: dict[str, Any] | None = None) -> 
         for pack in packs:
             names.update(_pack_tools(pack))
     names.update(explicit)
+    # Collaboration and self-description tools are part of the agent contract,
+    # not a pack-specific capability.  Keep them available in every pack.
+    names.update(name for name in _TEAM_TOOLS if name in registry)
     # A skill can ship the tools its procedure needs.  Without this, read_skill
     # would load instructions that reference tools the agent cannot see.
     try:
