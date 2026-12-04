@@ -337,7 +337,17 @@ Full skill instructions are no longer concatenated into every prompt.
 - `/api/automation/v2` is a loopback-only API for agents, idempotent messages,
   deliveries and routine runs. It still uses the per-install bearer token.
 
-### 24. Context and usage
+### 24. Persistent browser and remote live view
+
+- The Playwright host keeps stable tab ids and `browser_profiles.sync_tabs`
+  persists them per profile/agent; closed tabs are removed from the store.
+- `/api/remote/v1/agents/{id}/browser/state`, `/frame`, `/takeover`,
+  `/release` and `/action` expose the persistent browser to remote viewers.
+- `/browser/live` streams JPEG frames over WebSocket at 1–10 fps for viewers
+  with `view`; actions/takeover remain `manage`.
+- Takeover pauses agent mutations; release returns control.
+
+### 25. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

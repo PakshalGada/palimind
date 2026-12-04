@@ -20,6 +20,7 @@ import queue
 import socket
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -117,6 +118,8 @@ class _BrowserWorker:
         self._start_error: Exception | None = None
         self._page: Any = None
         self._browser: Any = None
+        self._tab_ids: dict[Any, str] = {}
+        self.profile = ""
         self._thread = threading.Thread(target=self._run, name="palimind-browser", daemon=True)
         self._thread.start()
 
@@ -132,6 +135,7 @@ class _BrowserWorker:
             )
             or "shared"
         )
+        self.profile = profile
         user_data = Path.home() / ".palimind" / "browser" / "profiles" / profile
         user_data.mkdir(parents=True, exist_ok=True)
         try:
@@ -148,6 +152,7 @@ class _BrowserWorker:
                 self._browser = context
                 pages = context.pages
                 self._page = pages[0] if pages else context.new_page()
+                self._tab_ids = {page: uuid.uuid4().hex for page in context.pages}
                 self._ready.set()
                 while True:
                     item = self._q.get()
@@ -316,9 +321,17 @@ class _BrowserWorker:
             "viewport": self.op_viewport(),
         }
 
+    def _tab_id(self, page: Any) -> str:
+        tab_id = self._tab_ids.get(page)
+        if not tab_id:
+            tab_id = uuid.uuid4().hex
+            self._tab_ids[page] = tab_id
+        return tab_id
+
     def op_tabs(self) -> list[dict[str, Any]]:
         return [
             {
+                "id": self._tab_id(pg),
                 "index": i,
                 "url": pg.url,
                 "title": pg.title(),
@@ -332,23 +345,33 @@ class _BrowserWorker:
         if url:
             page.goto(url, wait_until="domcontentloaded")
         self._page = page
-        return {"index": len(self._page.context.pages) - 1, "url": page.url}
+        return {
+            "id": self._tab_id(page),
+            "index": len(self._page.context.pages) - 1,
+            "url": page.url,
+        }
 
     def op_select_tab(self, index: int) -> dict[str, Any]:
         pages = self._page.context.pages
         if index < 0 or index >= len(pages):
             raise IndexError("tab index out of range")
         self._page = pages[index]
-        return {"index": index, "url": self._page.url, "title": self._page.title()}
+        return {
+            "id": self._tab_id(self._page),
+            "index": index,
+            "url": self._page.url,
+            "title": self._page.title(),
+        }
 
     def op_close_tab(self, index: int) -> dict[str, Any]:
         pages = self._page.context.pages
         if index < 0 or index >= len(pages):
             raise IndexError("tab index out of range")
         page = pages[index]
+        tab_id = self._tab_ids.pop(page, "")
         page.close()
         self._page = self._page.context.pages[0]
-        return {"closed": index, "url": self._page.url}
+        return {"closed": index, "closed_id": tab_id, "url": self._page.url}
 
 
 _worker_lock = threading.Lock()
@@ -442,6 +465,25 @@ def _run(fn_name: str, *args: Any, timeout: float = 90.0) -> str:
 # ── tools ─────────────────────────────────────────────────────────────────
 
 
+def _sync_tabs(agent_id: str = "") -> list[dict[str, Any]]:
+    """Persist the live tab list to the profile store; best-effort."""
+    try:
+        from palimind.agents import browser_profiles
+        from palimind.llm.mixture_of_expert.tools import _get_context
+
+        with _worker_lock:
+            worker = _worker
+        if worker is None:
+            return []
+        tabs = worker.call(worker.op_tabs, timeout=10)
+        agent = agent_id or str(_get_context().get("agent_id") or "")
+        return browser_profiles.sync_tabs(
+            getattr(worker, "profile", "shared"), tabs, agent_id=agent
+        )
+    except Exception:  # noqa: BLE001 - persistence is best-effort
+        return []
+
+
 def browser_open(url: str, wait_until: str = "domcontentloaded") -> str:
     """Navigate to *url* and return the title, final URL and a numbered list
     of interactive elements that can be clicked/typed into by ref."""
@@ -461,6 +503,7 @@ def browser_open(url: str, wait_until: str = "domcontentloaded") -> str:
         items = worker.call(worker.op_snapshot)
     except Exception as e:  # noqa: BLE001
         return f"Error: could not open {url}: {e}"
+    _sync_tabs()
     head = f"Title: {info.get('title', '')}\nURL: {info.get('url', url)}\n"
     if info.get("status"):
         head += f"Status: {info['status']}\n"
@@ -583,6 +626,7 @@ def browser_screenshot() -> str:
 
 def browser_tabs() -> str:
     """List the open tabs (index + URL)."""
+    _sync_tabs()
     return _run("op_tabs")
 
 
@@ -595,7 +639,9 @@ def browser_new_tab(url: str = "") -> str:
         err = _check_url(url)
         if err:
             return f"Error: {err}"
-    return _run("op_new_tab", str(url))
+    out = _run("op_new_tab", str(url))
+    _sync_tabs()
+    return out
 
 
 def browser_select_tab(index: int) -> str:
@@ -603,7 +649,9 @@ def browser_select_tab(index: int) -> str:
     blocked = _ensure_agent_control()
     if blocked:
         return blocked
-    return _run("op_select_tab", int(index))
+    out = _run("op_select_tab", int(index))
+    _sync_tabs()
+    return out
 
 
 def browser_close_tab(index: int) -> str:
@@ -611,7 +659,9 @@ def browser_close_tab(index: int) -> str:
     blocked = _ensure_agent_control()
     if blocked:
         return blocked
-    return _run("op_close_tab", int(index))
+    out = _run("op_close_tab", int(index))
+    _sync_tabs()
+    return out
 
 
 def browser_close() -> str:
@@ -660,7 +710,7 @@ def live_frame_jpeg(quality: int = 70) -> bytes | None:
         return None
 
 
-def live_state() -> dict[str, Any]:
+def live_state(agent_id: str = "") -> dict[str, Any]:
     """Current browser state for the dock. Best-effort; never starts a browser."""
     state = control_state()
     if not _PLAYWRIGHT_AVAILABLE:
@@ -674,6 +724,7 @@ def live_state() -> dict[str, Any]:
         tabs = worker.call(worker.op_tabs, timeout=10)
     except Exception as exc:  # noqa: BLE001
         return {"open": True, **state, "tabs": [], "error": str(exc)}
+    persisted = _sync_tabs(agent_id)
     return {
         "open": True,
         **state,
@@ -683,6 +734,8 @@ def live_state() -> dict[str, Any]:
         "can_go_forward": info.get("can_go_forward", False),
         "viewport": info.get("viewport") or {"width": 1280, "height": 800},
         "tabs": tabs if isinstance(tabs, list) else [],
+        "persisted_tabs": persisted,
+        "profile": getattr(worker, "profile", "shared"),
         "error": None,
     }
 

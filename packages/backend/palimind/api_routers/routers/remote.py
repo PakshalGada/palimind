@@ -56,6 +56,7 @@ CAPABILITIES = (
     "video-track",
     "webrtc-peer",
     "sfu",
+    "browser-live-view",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -867,6 +868,99 @@ def validate_account(request: Request, payload: AccountTokenIn) -> dict[str, Any
         return {"session": remote_relay.accounts.validate(payload.token)}
     except remote_relay.AccountError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.get("/agents/{agent_id}/browser/state")
+def remote_browser_state(request: Request, agent_id: str) -> dict[str, Any]:
+    from palimind.agents import browser_profiles
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    _require(request, agent_id, "view")
+    state = browser_tool.live_state(agent_id)
+    profile = str(state.get("profile") or "shared")
+    return {
+        "browser": state,
+        "profile": profile,
+        "profiles": browser_profiles.list_profiles(),
+        "tabs": browser_profiles.list_tabs(profile_id=profile, agent_id=agent_id),
+        "takeovers": browser_profiles.list_takeovers(agent_id, status="pending"),
+    }
+
+
+@router.get("/agents/{agent_id}/browser/frame")
+def remote_browser_frame(request: Request, agent_id: str) -> Response:
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    _require(request, agent_id, "view")
+    frame = browser_tool.live_frame_jpeg(70)
+    if not frame:
+        return Response(status_code=204)
+    return Response(
+        content=frame,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/agents/{agent_id}/browser/takeover")
+def remote_browser_takeover(
+    request: Request, agent_id: str, reason: str = ""
+) -> dict[str, Any]:
+    from palimind.agents import browser_profiles
+
+    _require(request, agent_id, "view")
+    takeover = browser_profiles.request_takeover(agent_id, reason=reason)
+    return {"takeover": takeover}
+
+
+@router.post("/agents/{agent_id}/browser/release")
+def remote_browser_release(request: Request, agent_id: str) -> dict[str, Any]:
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    _require(request, agent_id, "view")
+    return {"control": browser_tool.release_control()}
+
+
+@router.post("/agents/{agent_id}/browser/action")
+async def remote_browser_action(
+    request: Request, agent_id: str
+) -> dict[str, Any]:
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    _require(request, agent_id, "manage")
+    payload = await request.json()
+    action = str(payload.pop("action", "") or "")
+    return await asyncio.to_thread(browser_tool.human_action, action, payload)
+
+
+@router.websocket("/agents/{agent_id}/browser/live")
+async def remote_browser_live(websocket: WebSocket, agent_id: str, fps: int = 3) -> None:
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    member = str(websocket.query_params.get("member") or "").strip()
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception:  # noqa: BLE001
+        await websocket.close(code=4404)
+        return
+    role = _role_for(agent, member)
+    level = 99 if role == "owner" else ROLE_LEVELS.get(role, 0)
+    if level < ROLE_LEVELS["view"]:
+        await websocket.close(code=4403)
+        return
+    await websocket.accept()
+    await websocket.send_json(
+        {"type": "ready", "mode": "browser", "agent_id": agent_id, "role": role}
+    )
+    interval = 1.0 / max(1, min(int(fps or 3), 10))
+    try:
+        while True:
+            frame = await asyncio.to_thread(browser_tool.live_frame_jpeg, 70)
+            if frame:
+                await websocket.send_bytes(frame)
+            await asyncio.sleep(interval)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
 
 
 @router.get("/desktop/status")

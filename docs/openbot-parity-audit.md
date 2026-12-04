@@ -31,7 +31,7 @@ outside PaliMind's local-first product boundary).
 | OB-80–85 agent messages/reactions/side questions | Partial | Side questions done; v2 reactions/delegation relay done; no mailbox reactions |
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
 | OB-110–121 routines/flows/waits/automation/webhooks/calendar | Done/Partial | v2 routines with run history, handoff flows, signed webhook receipts, loopback automation API; legacy calendar/scripts remain; v2 waits are agent tools |
-| OB-140–147 embedded browser | Partial | Playwright browser + profiles; no remote live view |
+| OB-140–147 embedded browser | Done/Partial | Persistent Playwright host with durable tab sync, profiles, takeover and remote JPEG/WebSocket live view; no per-tab remote isolation beyond takeover |
 | OB-160–163 computer use/remote desktop | Done | Cross-platform drivers, sessions, JPEG/WebP frames, binary WebSocket backpressure, VP8/H.264 track, a real aiortc DTLS/SRTP peer and a multi-viewer SFU with per-viewer backpressure |
 | OB-180–187 skills/MCP/plugins/connectors | Done/Partial | Skills/MCP/plugins, GitHub device-flow/installation-token, 1Password/Bitwarden boundaries and a browser autofill bridge that never returns the password; no bundled OAuth app |
 | OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |

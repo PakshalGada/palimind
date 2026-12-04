@@ -100,6 +100,32 @@ def delete_profile(profile_id: str) -> bool:
         conn.close()
 
 
+def sync_tabs(
+    profile_id: str,
+    tabs: list[dict[str, Any]],
+    *,
+    agent_id: str = "",
+) -> list[dict[str, Any]]:
+    """Persist the live tab list and remove tabs that closed."""
+    profile = str(profile_id or "shared")
+    keep: set[str] = set()
+    for index, tab in enumerate(tabs):
+        tab_id = str(tab.get("id") or f"{profile}:{index}")
+        keep.add(tab_id)
+        save_tab(
+            profile,
+            agent_id=str(tab.get("agent_id") or agent_id or ""),
+            url=str(tab.get("url") or ""),
+            title=str(tab.get("title") or ""),
+            tab_id=tab_id,
+            state={"active": bool(tab.get("active")), "index": index},
+        )
+    for existing in list_tabs(profile_id=profile):
+        if str(existing.get("id")) not in keep:
+            delete_tab(str(existing["id"]))
+    return list_tabs(profile_id=profile)
+
+
 def save_tab(
     profile_id: str,
     *,
