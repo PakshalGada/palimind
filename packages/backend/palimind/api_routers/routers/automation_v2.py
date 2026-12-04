@@ -76,10 +76,15 @@ def delivery(request: Request, delivery_id: str) -> dict[str, Any]:
 
 
 @router.post("/routines/{routine_id}/run", status_code=202)
-def run_routine(request: Request, routine_id: str) -> dict[str, Any]:
+def run_routine(request: Request, routine_id: str, source: str = "script") -> dict[str, Any]:
+    """Run a routine on behalf of a local script.
+
+    ``source`` defaults to ``script`` so routine history shows where a run came
+    from; bridges may pass ``webhook`` or ``test`` instead.
+    """
     _loopback(request)
     try:
-        task = routine_service.run_now(routine_id)
+        task = routine_service.run_now(routine_id, source=source)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if task is None:

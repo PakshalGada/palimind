@@ -371,7 +371,21 @@ Full skill instructions are no longer concatenated into every prompt.
 - A unique batch claim prevents duplicate parent turns under concurrent
   completions. `/api/v2/messages/multi` and its status route expose the flow.
 
-### 27. Context and usage
+### 27. Routine calendar feed and run sources
+
+- Every trigger fire records `source` (`test`, `script`, `webhook`, or empty
+  for scheduled runs); `GET /api/v2/routines/{id}/runs` returns it.
+- The v2 "run now" action records `test`; the loopback automation API defaults
+  to `script` so local scripts appear correctly in history.
+- `GET /api/v2/routines/feed` reports the private feed URL, `POST` creates or
+  rotates it, and `DELETE` turns it off. The token lives in
+  `~/.palimind/automation/routine_calendar_token` with mode `0600`.
+- `GET /routines/calendar.ics?token=...` serves the feed outside `/api` so
+  calendar clients need no install bearer token; wrong tokens return 404.
+  Active routines are `CONFIRMED`, paused ones `TENTATIVE`, and each event has
+  a five-minute block, description, refresh hint and stable UID.
+
+### 28. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

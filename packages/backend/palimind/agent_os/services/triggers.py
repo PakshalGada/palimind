@@ -285,13 +285,21 @@ def fire(
     engine: Any | None = None,
     force: bool = False,
     origin: str = "schedule",
+    source: str = "",
 ) -> dict[str, Any] | None:
     now = datetime.now(UTC)
     scheduled_for = scheduled_for or _iso(now)
+    source = str(source or "").strip().lower()
+    if not source and origin in ("manual", "webhook"):
+        source = "test" if origin == "manual" else "webhook"
     priority = str(trigger.filter.get("priority") or "").lower()
     if _in_quiet_hours(trigger.quiet_hours, now) and priority != "high":
         trigger_store.record_fire(
-            trigger.id, scheduled_for, status="skipped", detail="quiet hours"
+            trigger.id,
+            scheduled_for,
+            status="skipped",
+            detail="quiet hours",
+            source=source,
         )
         trigger.next_fire_at = _next_after(trigger, now)
         trigger_store.update_trigger(trigger)
@@ -317,6 +325,7 @@ def fire(
     metadata = {
         "trigger_id": trigger.id,
         "trigger_origin": origin,
+        "trigger_source": source,
         "scheduled_for": scheduled_for,
         "priority": priority,
         "auto_run": bool(trigger.filter.get("auto_run", True)),
@@ -348,13 +357,22 @@ def fire(
         )
     except Exception as exc:  # noqa: BLE001
         trigger_store.record_fire(
-            trigger.id, scheduled_for, status="failed", detail=str(exc)
+            trigger.id,
+            scheduled_for,
+            status="failed",
+            detail=str(exc),
+            source=source,
         )
         _publish(ev.TRIGGER_FAILED, {"trigger_id": trigger.id, "error": str(exc)})
         return None
 
     trigger_store.record_fire(
-        trigger.id, scheduled_for, task_id=task["id"], status="fired", detail=origin
+        trigger.id,
+        scheduled_for,
+        task_id=task["id"],
+        status="fired",
+        detail=origin,
+        source=source,
     )
     trigger.last_fire_at = utc_now()
     trigger.next_fire_at = _next_after(trigger, now)
@@ -398,9 +416,21 @@ def fire(
     return task
 
 
-def run_now(trigger_id: str, *, engine: Any | None = None) -> dict[str, Any] | None:
+def run_now(
+    trigger_id: str,
+    *,
+    engine: Any | None = None,
+    source: str = "test",
+) -> dict[str, Any] | None:
     trigger = trigger_store.require_trigger(trigger_id)
-    return fire(trigger, scheduled_for=_iso(datetime.now(UTC)), engine=engine, force=True, origin="manual")
+    return fire(
+        trigger,
+        scheduled_for=_iso(datetime.now(UTC)),
+        engine=engine,
+        force=True,
+        origin="manual",
+        source=source,
+    )
 
 
 def tick(now: datetime | None = None, *, engine: Any | None = None) -> list[dict[str, Any]]:

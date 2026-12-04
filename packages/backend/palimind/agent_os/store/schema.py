@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 _ready: set[str] = set()
 
@@ -324,6 +324,10 @@ _V5 = """
 ALTER TABLE agent_os_memory ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
 """
 
+_V14 = """
+ALTER TABLE agent_os_trigger_fires ADD COLUMN source TEXT NOT NULL DEFAULT '';
+"""
+
 _V13 = """
 CREATE TABLE IF NOT EXISTS agent_os_delivery_meta (
     delivery_id     TEXT PRIMARY KEY,
@@ -537,6 +541,9 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 13:
             conn.executescript(_V13)
             current = 13
+        if current < 14:
+            conn.executescript(_V14)
+            current = 14
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

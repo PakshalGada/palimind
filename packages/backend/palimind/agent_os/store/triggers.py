@@ -221,6 +221,7 @@ def record_fire(
     task_id: str = "",
     status: str = "fired",
     detail: str = "",
+    source: str = "",
 ) -> bool:
     """Insert a dedupe row.  False means this occurrence already fired."""
     conn = schema.ensure_schema()
@@ -228,9 +229,17 @@ def record_fire(
         with conn:
             cursor = conn.execute(
                 "INSERT OR IGNORE INTO agent_os_trigger_fires "
-                "(trigger_id, scheduled_for, fired_at, task_id, status, detail) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (str(trigger_id), str(scheduled_for), utc_now(), task_id, status, detail),
+                "(trigger_id, scheduled_for, fired_at, task_id, status, detail, source) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    str(trigger_id),
+                    str(scheduled_for),
+                    utc_now(),
+                    task_id,
+                    status,
+                    detail,
+                    str(source or ""),
+                ),
             )
             return cursor.rowcount > 0
     finally:

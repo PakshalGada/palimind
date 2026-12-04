@@ -35,6 +35,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from palimind import config as _palimind_config
+from palimind.agent_os.api.feed import router as routine_feed_router
 from palimind.agent_os.api.v2 import router as agent_os_router
 from palimind.agents.api import router as agents_router
 from palimind.agents.browser_profiles_api import router as browser_profiles_router
@@ -342,6 +343,7 @@ app.add_middleware(MetricsMiddleware)
 app.include_router(teams_router)
 if _os.environ.get("PALIMIND_AGENTS_V2", "1").strip().lower() not in ("0", "false", "off"):
     app.include_router(agent_os_router)
+    app.include_router(routine_feed_router)
 app.include_router(agents_router)
 app.include_router(agent_tasks_router)
 app.include_router(channels_router)

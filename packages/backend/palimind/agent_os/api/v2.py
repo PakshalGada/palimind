@@ -396,6 +396,24 @@ def create_routine(agent_id: str, payload: dto.TriggerCreateIn) -> dict[str, Any
     return {}
 
 
+@router.get("/routines/feed")
+def routine_feed(request: Request) -> dict[str, Any]:
+    base = str(request.base_url).rstrip("/")
+    return {"url": routine_service.feed_url(base)}
+
+
+@router.post("/routines/feed")
+def create_routine_feed(request: Request, rotate: bool = False) -> dict[str, Any]:
+    base = str(request.base_url).rstrip("/")
+    routine_service.feed_token(rotate=rotate)
+    return {"url": routine_service.feed_url(base)}
+
+
+@router.delete("/routines/feed")
+def remove_routine_feed() -> dict[str, Any]:
+    return {"url": None, "removed": routine_service.clear_feed_token()}
+
+
 @router.get("/routines/{routine_id}")
 def get_routine(routine_id: str) -> dict[str, Any]:
     try:
@@ -424,9 +442,9 @@ def delete_routine(routine_id: str) -> dict[str, Any]:
 
 
 @router.post("/routines/{routine_id}/run", status_code=202)
-def run_routine(routine_id: str) -> dict[str, Any]:
+def run_routine(routine_id: str, source: str = "test") -> dict[str, Any]:
     try:
-        task = routine_service.run_now(routine_id)
+        task = routine_service.run_now(routine_id, source=source)
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     if task is None:
