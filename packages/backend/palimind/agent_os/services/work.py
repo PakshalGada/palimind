@@ -496,6 +496,13 @@ def _finalize_task(task_id: str, run: Run, thread: Thread, agent: Any) -> Task:
             group_service.on_task_finalized(task, run)
         except Exception:  # noqa: BLE001 - channel delivery is best effort
             pass
+    if task.metadata.get("trigger_id"):
+        try:
+            from palimind.agent_os.services import routines as routine_service
+
+            routine_service.on_task_finalized(task, run)
+        except Exception:  # noqa: BLE001 - flow handoff is best effort
+            pass
     view = task_view(task)
     _publish(ev.TASK_UPDATED, view)
     _publish(ev.WORK_CHANGED, {"scope": "task", "id": task.id})

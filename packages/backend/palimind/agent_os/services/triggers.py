@@ -560,8 +560,11 @@ def handle_webhook(
         if not provided or not hmac.compare_digest(expected, provided):
             return 401, {"error": "Invalid signature"}
     marker = delivery_id or hashlib.sha256(body).hexdigest()[:32]
-    if trigger_store.has_fire(trigger.id, f"webhook:{marker}"):
-        return 200, {"status": "duplicate"}
+    from palimind.agent_os.store import routines as routine_store
+
+    existing = routine_store.get_webhook_receipt(trigger.id, marker)
+    if existing is not None or trigger_store.has_fire(trigger.id, f"webhook:{marker}"):
+        return 200, {"status": "duplicate", "receipt": existing}
     task = fire(
         trigger,
         scheduled_for=f"webhook:{marker}",
@@ -569,7 +572,14 @@ def handle_webhook(
         origin="webhook",
         force=True,
     )
-    return (202 if task else 200), {"status": "fired" if task else "ignored", "task": task}
+    status = "fired" if task else "ignored"
+    routine_store.record_webhook_receipt(
+        trigger.id,
+        marker,
+        status=status,
+        task_id=str((task or {}).get("id") or ""),
+    )
+    return (202 if task else 200), {"status": status, "task": task, "receipt_id": marker}
 
 
 def tick_once(engine: Any | None = None) -> list[dict[str, Any]]:

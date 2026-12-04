@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 _ready: set[str] = set()
 
@@ -324,6 +324,27 @@ _V5 = """
 ALTER TABLE agent_os_memory ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
 """
 
+_V12 = """
+CREATE TABLE IF NOT EXISTS agent_os_routine_flows (
+    id              TEXT PRIMARY KEY,
+    routine_id      TEXT NOT NULL,
+    target_agent_id TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    UNIQUE(routine_id, target_agent_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_os_routine_flows_routine
+    ON agent_os_routine_flows(routine_id);
+
+CREATE TABLE IF NOT EXISTS agent_os_webhook_receipts (
+    route_id    TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'fired',
+    task_id     TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY(route_id, delivery_id)
+);
+"""
+
 _V11 = """
 CREATE TABLE IF NOT EXISTS agent_os_subagents (
     id              TEXT PRIMARY KEY,
@@ -489,6 +510,9 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 11:
             conn.executescript(_V11)
             current = 11
+        if current < 12:
+            conn.executescript(_V12)
+            current = 12
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

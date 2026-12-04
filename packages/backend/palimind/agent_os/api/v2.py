@@ -31,6 +31,7 @@ from palimind.agent_os.services import memory as memory_service
 from palimind.agent_os.services import policy as policy_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.services import routines as routine_service
 from palimind.agent_os.services import sections as section_service
 from palimind.agent_os.services import teach as teach_service
 from palimind.agent_os.services import triggers as trigger_service
@@ -375,6 +376,107 @@ def create_agent_trigger(agent_id: str, payload: dto.TriggerCreateIn) -> dict[st
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     return {"trigger": trigger}
+
+
+@router.get("/agents/{agent_id}/routines")
+def list_routines(agent_id: str) -> dict[str, Any]:
+    try:
+        return {"routines": routine_service.list_routines(agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/routines", status_code=201)
+def create_routine(agent_id: str, payload: dto.TriggerCreateIn) -> dict[str, Any]:
+    try:
+        return {"routine": routine_service.create_routine(agent_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/routines/{routine_id}")
+def get_routine(routine_id: str) -> dict[str, Any]:
+    try:
+        return {"routine": routine_service.get_routine(routine_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/routines/{routine_id}")
+def update_routine(routine_id: str, payload: dto.TriggerUpdateIn) -> dict[str, Any]:
+    try:
+        return {"routine": routine_service.update_routine(routine_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/routines/{routine_id}")
+def delete_routine(routine_id: str) -> dict[str, Any]:
+    try:
+        return routine_service.delete_routine(routine_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/routines/{routine_id}/run", status_code=202)
+def run_routine(routine_id: str) -> dict[str, Any]:
+    try:
+        task = routine_service.run_now(routine_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    if task is None:
+        raise HTTPException(status_code=409, detail="Routine is paused or already running")
+    return {"task": task}
+
+
+@router.post("/routines/{routine_id}/pause")
+def pause_routine(routine_id: str) -> dict[str, Any]:
+    return {"routine": routine_service.set_paused(routine_id, True)}
+
+
+@router.post("/routines/{routine_id}/resume")
+def resume_routine(routine_id: str) -> dict[str, Any]:
+    return {"routine": routine_service.set_paused(routine_id, False)}
+
+
+@router.get("/routines/{routine_id}/runs")
+def routine_runs(routine_id: str, limit: int = 50) -> dict[str, Any]:
+    try:
+        return {"runs": routine_service.run_history(routine_id, limit=limit)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/routines/{routine_id}/flows")
+def routine_flows(routine_id: str) -> dict[str, Any]:
+    return {"flows": routine_service.list_flows(routine_id)}
+
+
+@router.post("/routines/{routine_id}/flows", status_code=201)
+def add_routine_flow(routine_id: str, payload: dto.RoutineFlowIn) -> dict[str, Any]:
+    try:
+        return {"flow": routine_service.add_flow(routine_id, payload.target_agent_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/routines/{routine_id}/flows/{target_agent_id}")
+def remove_routine_flow(routine_id: str, target_agent_id: str) -> dict[str, Any]:
+    return routine_service.remove_flow(routine_id, target_agent_id)
+
+
+@router.get("/triggers/{trigger_id}/receipts")
+def trigger_receipts(trigger_id: str, limit: int = 100) -> dict[str, Any]:
+    from palimind.agent_os.store import routines as routine_store
+
+    return {"receipts": routine_store.list_webhook_receipts(trigger_id, limit=limit)}
 
 
 @router.get("/triggers/upcoming")

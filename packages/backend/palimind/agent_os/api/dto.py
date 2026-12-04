@@ -201,6 +201,10 @@ class TriggerCreateIn(BaseModel):
     missed_run_policy: str = "skip"
 
 
+class RoutineFlowIn(BaseModel):
+    target_agent_id: str
+
+
 class TriggerUpdateIn(BaseModel):
     model_config = ConfigDict(extra="allow")
     kind: str | None = None

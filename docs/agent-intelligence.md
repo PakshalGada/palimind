@@ -324,7 +324,20 @@ Full skill instructions are no longer concatenated into every prompt.
   and writes/DDL require approval.
 - Treat rows as untrusted data and never store secrets there.
 
-### 23. Context and usage
+### 23. v2 routines, flows, webhooks and automation
+
+- `services/routines.py` wraps v2 triggers as routines: create/list/update,
+  pause/resume, run-now and enriched run history (`task_status`, `answer`,
+  `error`).
+- Flow links (`/routines/{id}/flows`) hand a completed routine result to another
+  agent as a queued task; depth is capped at 3.
+- Webhook triggers verify `sha256=HMAC-SHA256(secret, body)`, dedupe by
+  `delivery_id`, and record `agent_os_webhook_receipts`; receipts are readable
+  at `/triggers/{id}/receipts`.
+- `/api/automation/v2` is a loopback-only API for agents, idempotent messages,
+  deliveries and routine runs. It still uses the per-install bearer token.
+
+### 24. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

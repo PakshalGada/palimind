@@ -30,7 +30,7 @@ outside PaliMind's local-first product boundary).
 | OB-60–67 queue/mailbox/tasks/holds/recovery | Done/Partial | Legacy mailbox/lanes plus v2 durable deliveries: client-message idempotency, agent-busy/hidden/archived holds, task deliveries, retry and crash recovery; no multi-recipient reply batching in v2 |
 | OB-80–85 agent messages/reactions/side questions | Partial | Side questions done; v2 reactions/delegation relay done; no mailbox reactions |
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
-| OB-110–121 routines/flows/waits/automation/webhooks/calendar | Partial | Legacy flows/webhooks/automation/calendar; v2 routines + waits now agent-facing |
+| OB-110–121 routines/flows/waits/automation/webhooks/calendar | Done/Partial | v2 routines with run history, handoff flows, signed webhook receipts, loopback automation API; legacy calendar/scripts remain; v2 waits are agent tools |
 | OB-140–147 embedded browser | Partial | Playwright browser + profiles; no remote live view |
 | OB-160–163 computer use/remote desktop | Done | Cross-platform drivers, sessions, JPEG/WebP frames, binary WebSocket backpressure, VP8/H.264 track, a real aiortc DTLS/SRTP peer and a multi-viewer SFU with per-viewer backpressure |
 | OB-180–187 skills/MCP/plugins/connectors | Done/Partial | Skills/MCP/plugins, GitHub device-flow/installation-token, 1Password/Bitwarden boundaries and a browser autofill bridge that never returns the password; no bundled OAuth app |

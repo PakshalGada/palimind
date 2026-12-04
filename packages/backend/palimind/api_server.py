@@ -48,6 +48,7 @@ from palimind.agents.teams_api import router as teams_router
 from palimind.agents.usage_api import router as usage_router
 from palimind.agents.visuals_api import router as visuals_router
 from palimind.agents.webhooks_api import router as webhooks_router
+from palimind.api_routers.routers.automation_v2 import router as automation_v2_router
 from palimind.api_routers.routers.backup import router as backup_router
 from palimind.api_routers.routers.capture import router as capture_router
 from palimind.api_routers.routers.chat_intel import router as chat_intel_router
@@ -362,6 +363,7 @@ app.include_router(uploads_router)
 app.include_router(vault_router)
 app.include_router(remote_router)
 app.include_router(connectors_router)
+app.include_router(automation_v2_router)
 app.include_router(tasks_router)
 app.include_router(research_router)
 app.include_router(search_router)
