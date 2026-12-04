@@ -95,6 +95,8 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
         model.get("model") or ("" if isinstance(raw_model, dict) else raw_model) or ""
     ).strip()
     effort = str(model.get("effort") or data.get("reasoning_effort") or "auto").strip() or "auto"
+    raw_fallback = model.get("fallback") or data.get("backup_models") or []
+    fallback = [dict(item) for item in raw_fallback if isinstance(item, dict)] if isinstance(raw_fallback, list) else []
     autonomy = _normalise_autonomy(
         policy.get("autonomy") or data.get("autonomy") or data.get("autonomy_level")
     )
@@ -128,6 +130,7 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
         provider=provider,
         model=model_name,
         effort=effort,
+        fallback=fallback,
         autonomy=autonomy,
         tool_packs=[str(item) for item in (packs or []) if str(item).strip()] or ["research"],
         tools=[str(item) for item in (tools or []) if str(item).strip()],

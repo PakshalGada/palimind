@@ -348,6 +348,7 @@ class Agent:
         provider: str = "ollama",
         model: str = "",
         effort: str = "auto",
+        fallback: list[dict[str, Any]] | None = None,
         autonomy: str = "ask",
         tool_packs: list[str] | None = None,
         tools: list[str] | None = None,
@@ -365,7 +366,12 @@ class Agent:
             avatar=dict(avatar or {"type": "bot"}),
             status=AgentStatus.IDLE,
             charter=AgentCharter(instructions, personality, success_criteria),
-            model=AgentModel(provider=provider or "ollama", model=model, effort=effort or "auto"),
+            model=AgentModel(
+                provider=provider or "ollama",
+                model=model,
+                effort=effort or "auto",
+                fallback=[dict(item) for item in (fallback or []) if isinstance(item, dict)],
+            ),
             capabilities=AgentCapabilities(
                 tool_packs=list(tool_packs or ["research"]),
                 tools=list(tools or []),

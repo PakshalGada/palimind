@@ -30,7 +30,7 @@ from palimind.agent_os.store import schema as schema_store
 from palimind.agents import memory, skills
 from palimind.agents.catalog import TOOL_PACKS
 from palimind.agents.conduct import AGENT_CONDUCT
-from palimind.agents.providers.base import ProviderEvent
+from palimind.agents.providers.base import ProviderCapabilities, ProviderEvent
 from palimind.agents.tools import get_registry
 from palimind.agents.tools.base import Tool, ToolContext, ToolResult
 from palimind.storage import state_store
@@ -229,6 +229,39 @@ def test_delegated_v2_result_is_relayed_to_the_caller(tmp_path) -> None:
     assert messages
     assert "Teammate" in messages[-1].content
     assert "completed" in messages[-1].content
+
+
+def test_backup_provider_takes_over_when_primary_is_unavailable() -> None:
+    class BrokenProvider:
+        id = "broken"
+        capabilities = ProviderCapabilities(tools=True, streaming=True)
+
+        async def list_models(self):
+            raise RuntimeError("provider is not running")
+
+    agent = agent_service.create_agent(
+        {
+            "name": f"fallback-{_SEQ + 1}",
+            "display_name": "Fallback",
+            "model": {
+                "provider": "broken",
+                "model": "missing",
+                "fallback": [{"provider": "fake", "model": "fake-large"}],
+            },
+            "capabilities": {"tool_packs": ["custom"]},
+        }
+    )
+    provider = ScriptedProvider([[ProviderEvent("message", {"text": "from backup"})]])
+    broken = BrokenProvider()
+
+    def factory(pid: str):
+        return broken if pid == "broken" else (provider if pid == "fake" else None)
+
+    engine = AgentEngine(provider_factory=factory)
+    result = asyncio.run(chat.send_and_wait(agent.id, "hi", engine=engine))
+    assert result["run"].status is RunStatus.COMPLETED
+    assert result["run"].output == "from backup"
+    assert result["run"].model == "fake-large"
 
 
 def test_compact_messages_keeps_system_and_newest() -> None:

@@ -306,6 +306,37 @@ class AgentEngine:
                 if fallback.get("model"):
                     agent.model.model = str(fallback["model"])
                 break
+        if provider is not None and agent.model.fallback:
+            # A provider can be registered but its CLI/server not running.
+            # Probe before the turn starts so a configured backup can take
+            # over without failing a message.
+            try:
+                await asyncio.wait_for(provider.list_models(), 3.0)
+            except Exception:  # noqa: BLE001 - probe failure means try a backup
+                for fallback in agent.model.fallback:
+                    if not isinstance(fallback, dict):
+                        continue
+                    pid = str(fallback.get("provider") or "")
+                    candidate = self._provider_factory(pid) if pid else None
+                    if candidate is None:
+                        continue
+                    try:
+                        await asyncio.wait_for(candidate.list_models(), 3.0)
+                    except Exception:  # noqa: BLE001 - try the next backup
+                        continue
+                    provider = candidate
+                    agent.model.provider = pid
+                    if fallback.get("model"):
+                        agent.model.model = str(fallback["model"])
+                    await self._publish(
+                        ev.SYSTEM_WARNING,
+                        {
+                            "agent_id": agent.id,
+                            "code": "model_fallback",
+                            "message": f"Primary provider is unavailable; using {pid}.",
+                        },
+                    )
+                    break
         if provider is None:
             raise ProviderUnavailableError(
                 f"Provider '{agent.model.provider}' is not available. Install it or choose "
