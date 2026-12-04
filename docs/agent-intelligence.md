@@ -499,7 +499,21 @@ Full skill instructions are no longer concatenated into every prompt.
 - Register `http://127.0.0.1:8000/api/connectors/oauth/callback` (or the
   current server origin) as the redirect URI with the provider.
 
-### 35. Context and usage
+### 35. Bundled media engine
+
+- `agents/media_engine.py` is the dependency-light path for remote media: an
+  in-process MJPEG video track (Pillow + stdlib) and a deterministic mono
+  16-bit PCM/WAV tone track. It works without aiortc or PyAV.
+- Relay sessions advertise `media.engine = "bundled"`, `media.video_url`,
+  `media.audio_url`, `media.frame_url` and `media.status_url`.
+- `POST /api/remote/v1/relay/session/{id}/media/frame` accepts an image
+  (manager), `GET .../media.mjpeg` streams multipart JPEG, `GET .../media.wav`
+  returns a bounded tone, and `GET .../media/status` reports track state.
+- Frames are latest-wins with a bounded queue; audio is generated on demand
+  and clamped to ten seconds per request.
+- The engine is isolated per relay session and closed with the session.
+
+### 36. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

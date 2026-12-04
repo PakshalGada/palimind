@@ -58,6 +58,7 @@ CAPABILITIES = (
     "sfu",
     "browser-live-view",
     "browser-tab-control",
+    "bundled-media",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -721,6 +722,59 @@ async def peer_frame(request: Request, session_id: str) -> dict[str, Any]:
         return {"track": remote_relay.relay.push_peer_image(session_id, image)}
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/media/frame")
+async def bundled_media_frame(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import media_engine
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    image = await request.body()
+    try:
+        return {"published": media_engine.engine.push_video(session_id, image)}
+    except media_engine.MediaEngineError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/relay/session/{session_id}/media/status")
+def bundled_media_status(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import media_engine
+
+    _relay_session(request, session_id)
+    return {"media": media_engine.engine.status(session_id)}
+
+
+@router.get("/relay/session/{session_id}/media.mjpeg")
+def bundled_media_mjpeg(
+    request: Request, session_id: str, after: int = 0, timeout: float = 1.0
+) -> StreamingResponse:
+    from palimind.agents import media_engine
+
+    _relay_session(request, session_id)
+    track = media_engine.engine.video(session_id)
+    return StreamingResponse(
+        track.stream(after=max(0, int(after or 0)), timeout=max(0.1, min(timeout, 5.0))),
+        media_type=f"multipart/x-mixed-replace; boundary={media_engine.MJPEG_BOUNDARY}",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.get("/relay/session/{session_id}/media.wav")
+def bundled_media_wav(
+    request: Request, session_id: str, seconds: float = 1.0
+) -> Response:
+    from palimind.agents import media_engine
+
+    _relay_session(request, session_id)
+    body = media_engine.engine.audio(session_id).wav(
+        max(0.1, min(float(seconds or 1.0), 10.0))
+    )
+    return Response(
+        content=body,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/relay/session/{session_id}/peer/status")

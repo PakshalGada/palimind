@@ -214,11 +214,21 @@ class RelayGateway:
             metadata={**payload, "signature": _sign(session_id, token)},
         )
         self.sessions[session_id] = session
+        base = f"/api/remote/v1/relay/session/{session.id}"
         return {
             "session_id": session.id,
             "token": session.token,
             "expires_at": session.expires_at,
             "signature": session.metadata["signature"],
+            "media": {
+                "engine": "bundled",
+                "video_url": f"{base}/media.mjpeg",
+                "audio_url": f"{base}/media.wav",
+                "frame_url": f"{base}/media/frame",
+                "status_url": f"{base}/media/status",
+                "video_format": "image/jpeg",
+                "audio_format": "audio/wav",
+            },
             **payload,
         }
 
@@ -245,6 +255,12 @@ class RelayGateway:
 
     def close(self, session_id: str) -> bool:
         self.peers.pop(str(session_id), None)
+        try:
+            from palimind.agents.media_engine import engine as media_engine
+
+            media_engine.close(session_id)
+        except Exception:  # noqa: BLE001 - closing media is best effort
+            pass
         session = self.sessions.pop(str(session_id), None)
         if session is not None and session.video_encoder is not None:
             try:
@@ -528,6 +544,11 @@ class RelayGateway:
             "active_sessions": sum(
                 1 for session in self.sessions.values() if session.expires_at >= time.time()
             ),
+            "media": {
+                "bundled": True,
+                "video": "mjpeg",
+                "audio": "pcm_s16le/wav",
+            },
         }
 
 
