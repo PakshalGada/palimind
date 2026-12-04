@@ -204,7 +204,21 @@ Full skill instructions are no longer concatenated into every prompt.
   invites and validates sessions only; it never receives chat, files or paths.
   `FakeAccountTransport` keeps tests deterministic.
 
-### 15. Context and usage
+### 15. Connectors
+
+- `agents/connectors.py` is one provider boundary for:
+  - **GitHub**: device-flow start/poll, 0600 token store, repository search,
+    installation-token helper.
+  - **1Password**: `op` CLI status, login metadata, internal password read.
+  - **Bitwarden**: `bw` CLI status, login metadata, internal password read.
+- Agent/API reads return metadata only; secrets stay in the connector store or
+  CLI session. `redact()` scrubs GitHub tokens and bearer values from errors.
+- `GET /api/connectors` reports capabilities/status; device-flow, search and
+  vault-login routes are separate. `/api/remote/v1/connectors` is owner-only
+  and advertises the `connectors` capability.
+- `FakeHTTPTransport` and `FakeCLITransport` keep the contracts deterministic.
+
+### 16. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

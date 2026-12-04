@@ -52,6 +52,7 @@ CAPABILITIES = (
     "relay-http",
     "relay-webrtc",
     "accounts",
+    "connectors",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -522,6 +523,17 @@ async def relay_socket(websocket: WebSocket, session_id: str) -> None:
         pass
     finally:
         remote_relay.relay.remove_peer(session_id, websocket)
+
+
+@router.get("/connectors")
+def remote_connectors(request: Request) -> dict[str, Any]:
+    from palimind.agents import connectors
+
+    _require_owner(request)
+    return {
+        "capabilities": connectors.registry.capabilities(),
+        "connectors": connectors.registry.status(),
+    }
 
 
 @router.get("/accounts/status")

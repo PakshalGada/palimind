@@ -91,6 +91,7 @@ from palimind.api_routers.routers.chat_stream import (
     compare_stream as compare_stream,
 )
 from palimind.api_routers.routers.chat_stream import router as chat_stream_router
+from palimind.api_routers.routers.connectors import router as connectors_router
 from palimind.api_routers.routers.config import (
     moe_hardware_check as moe_hardware_check,  # noqa: F401
 )
@@ -360,6 +361,7 @@ app.include_router(workflows_router)
 app.include_router(uploads_router)
 app.include_router(vault_router)
 app.include_router(remote_router)
+app.include_router(connectors_router)
 app.include_router(tasks_router)
 app.include_router(research_router)
 app.include_router(search_router)
