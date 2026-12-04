@@ -57,6 +57,7 @@ CAPABILITIES = (
     "webrtc-peer",
     "sfu",
     "browser-live-view",
+    "browser-tab-control",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -885,6 +886,118 @@ def remote_browser_state(request: Request, agent_id: str) -> dict[str, Any]:
         "tabs": browser_profiles.list_tabs(profile_id=profile, agent_id=agent_id),
         "takeovers": browser_profiles.list_takeovers(agent_id, status="pending"),
     }
+
+
+def _remote_tab(request: Request, agent_id: str, tab_id: str) -> dict[str, Any]:
+    from palimind.agents import browser_profiles
+
+    _require(request, agent_id, "view")
+    tab = browser_profiles.get_tab(tab_id)
+    if tab is None:
+        raise HTTPException(status_code=404, detail="Browser tab not found")
+    return tab
+
+
+@router.get("/agents/{agent_id}/browser/tabs/{tab_id}")
+def remote_tab_state(request: Request, agent_id: str, tab_id: str) -> dict[str, Any]:
+    from palimind.agents import browser_profiles
+
+    tab = _remote_tab(request, agent_id, tab_id)
+    return {"tab": tab, "control": browser_profiles.tab_controller(tab_id)}
+
+
+@router.post("/agents/{agent_id}/browser/tabs/{tab_id}/claim")
+def remote_tab_claim(request: Request, agent_id: str, tab_id: str) -> dict[str, Any]:
+    from palimind.agents import browser_profiles
+
+    _remote_tab(request, agent_id, tab_id)
+    _require(request, agent_id, "manage")
+    controller = _member(request) or "owner"
+    control = browser_profiles.claim_tab_control(
+        tab_id, controller, agent_id=agent_id
+    )
+    if control is None:
+        raise HTTPException(status_code=409, detail="Tab is controlled by another viewer")
+    return {"control": control}
+
+
+@router.post("/agents/{agent_id}/browser/tabs/{tab_id}/release")
+def remote_tab_release(request: Request, agent_id: str, tab_id: str) -> dict[str, Any]:
+    from palimind.agents import browser_profiles
+
+    _remote_tab(request, agent_id, tab_id)
+    _require(request, agent_id, "manage")
+    return {
+        "released": browser_profiles.release_tab_control(
+            tab_id, _member(request) or "owner"
+        )
+    }
+
+
+@router.get("/agents/{agent_id}/browser/tabs/{tab_id}/frame")
+def remote_tab_frame(request: Request, agent_id: str, tab_id: str) -> Response:
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    _remote_tab(request, agent_id, tab_id)
+    frame = browser_tool.live_frame_jpeg_tab(tab_id, 70)
+    if not frame:
+        return Response(status_code=204)
+    return Response(
+        content=frame,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/agents/{agent_id}/browser/tabs/{tab_id}/action")
+async def remote_tab_action(
+    request: Request, agent_id: str, tab_id: str
+) -> dict[str, Any]:
+    from palimind.agents import browser_profiles
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    _remote_tab(request, agent_id, tab_id)
+    _require(request, agent_id, "manage")
+    control = browser_profiles.tab_controller(tab_id)
+    caller = _member(request) or "owner"
+    if control is not None and str(control.get("controller_id")) != caller:
+        raise HTTPException(status_code=403, detail="This tab is controlled by another viewer")
+    payload = await request.json()
+    action = str(payload.pop("action", "") or "")
+    return await asyncio.to_thread(browser_tool.human_action_tab, tab_id, action, payload)
+
+
+@router.websocket("/agents/{agent_id}/browser/tabs/{tab_id}/live")
+async def remote_tab_live(
+    websocket: WebSocket, agent_id: str, tab_id: str, fps: int = 3
+) -> None:
+    from palimind.agents import browser_profiles
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    member = str(websocket.query_params.get("member") or "").strip()
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception:  # noqa: BLE001
+        await websocket.close(code=4404)
+        return
+    role = _role_for(agent, member)
+    level = 99 if role == "owner" else ROLE_LEVELS.get(role, 0)
+    if level < ROLE_LEVELS["view"] or browser_profiles.get_tab(tab_id) is None:
+        await websocket.close(code=4403)
+        return
+    await websocket.accept()
+    await websocket.send_json(
+        {"type": "ready", "mode": "tab", "tab_id": tab_id, "role": role}
+    )
+    interval = 1.0 / max(1, min(int(fps or 3), 10))
+    try:
+        while True:
+            frame = await asyncio.to_thread(browser_tool.live_frame_jpeg_tab, tab_id, 70)
+            if frame:
+                await websocket.send_bytes(frame)
+            await asyncio.sleep(interval)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
 
 
 @router.get("/agents/{agent_id}/browser/frame")

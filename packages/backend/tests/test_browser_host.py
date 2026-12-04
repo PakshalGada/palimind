@@ -43,6 +43,99 @@ def _client(tmp_path: Path, monkeypatch):
     return TestClient(server.app)
 
 
+def test_remote_per_tab_frame_claim_and_control(tmp_path, monkeypatch) -> None:
+    from palimind.agents.tools.browser import tool as browser_tool
+
+    monkeypatch.setattr(
+        browser_tool, "live_frame_jpeg_tab", lambda tab_id, quality=70: b"\xff\xd8\xfftab"
+    )
+    monkeypatch.setattr(
+        browser_tool,
+        "human_action_tab",
+        lambda tab_id, action, payload=None: {"ok": True, "tab_id": tab_id, "action": action},
+    )
+    profile = browser_profiles.create_profile("Remote tabs")
+    browser_profiles.sync_tabs(
+        profile["id"],
+        [{"id": "tab-remote", "url": "https://example.com", "title": "Remote"}],
+        agent_id="agent-tab",
+    )
+    client = _client(tmp_path, monkeypatch)
+    with client:
+        agent = client.post(
+            "/api/v2/agents",
+            json={
+                "name": "tab-agent",
+                "display_name": "Tabs",
+                "model": {"provider": "fake", "model": "fake-large"},
+                "capabilities": {"tool_packs": ["custom"]},
+            },
+        ).json()["agent"]
+        client.put(
+            f"/api/remote/v1/agents/{agent['id']}/roles",
+            json={
+                "roles": {
+                    "viewer": "view",
+                    "manager": "manage",
+                    "manager2": "manage",
+                }
+            },
+        )
+        state = client.get(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote",
+            headers={"X-PaliMind-Member": "viewer"},
+        )
+        assert state.status_code == 200
+        assert state.json()["tab"]["id"] == "tab-remote"
+
+        frame = client.get(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/frame",
+            headers={"X-PaliMind-Member": "viewer"},
+        )
+        assert frame.status_code == 200
+        assert frame.content == b"\xff\xd8\xfftab"
+
+        with client.websocket_connect(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/live?member=viewer"
+        ) as viewer:
+            assert viewer.receive_json()["mode"] == "tab"
+            assert viewer.receive()["bytes"] == b"\xff\xd8\xfftab"
+
+        denied = client.post(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/claim",
+            headers={"X-PaliMind-Member": "viewer"},
+        )
+        assert denied.status_code == 403
+        claim = client.post(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/claim",
+            headers={"X-PaliMind-Member": "manager"},
+        )
+        assert claim.status_code == 200
+        conflict = client.post(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/claim",
+            headers={"X-PaliMind-Member": "manager2"},
+        )
+        assert conflict.status_code == 409
+        foreign_action = client.post(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/action",
+            json={"action": "reload"},
+            headers={"X-PaliMind-Member": "manager2"},
+        )
+        assert foreign_action.status_code == 403
+        action = client.post(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/action",
+            json={"action": "reload"},
+            headers={"X-PaliMind-Member": "manager"},
+        )
+        assert action.status_code == 200
+        assert action.json()["ok"] is True
+        released = client.post(
+            f"/api/remote/v1/agents/{agent['id']}/browser/tabs/tab-remote/release",
+            headers={"X-PaliMind-Member": "manager"},
+        )
+        assert released.json()["released"] is True
+
+
 def test_remote_browser_state_frame_and_live_socket(tmp_path, monkeypatch) -> None:
     from palimind.agents.tools.browser import tool as browser_tool
 

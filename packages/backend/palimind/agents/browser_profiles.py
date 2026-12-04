@@ -201,6 +201,66 @@ def delete_tab(tab_id: str) -> bool:
         conn.close()
 
 
+def get_tab(tab_id: str) -> dict[str, Any] | None:
+    conn = state_store.state_connection()
+    try:
+        row = conn.execute("SELECT * FROM browser_tabs WHERE id=?", (str(tab_id),)).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row is not None else None
+
+
+def claim_tab_control(
+    tab_id: str, controller_id: str, *, agent_id: str = ""
+) -> dict[str, Any] | None:
+    """Claim one tab; a different controller cannot steal it."""
+    existing = tab_controller(tab_id)
+    if existing is not None and str(existing.get("controller_id")) != str(controller_id):
+        return None
+    conn = state_store.state_connection()
+    try:
+        conn.execute(
+            "INSERT INTO browser_tab_controls(tab_id, controller_id, agent_id, claimed_at) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(tab_id) DO UPDATE SET controller_id=excluded.controller_id, "
+            "agent_id=excluded.agent_id, claimed_at=excluded.claimed_at",
+            (str(tab_id), str(controller_id), str(agent_id or ""), _now()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return tab_controller(tab_id)
+
+
+def tab_controller(tab_id: str) -> dict[str, Any] | None:
+    conn = state_store.state_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM browser_tab_controls WHERE tab_id=?", (str(tab_id),)
+        ).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row is not None else None
+
+
+def release_tab_control(tab_id: str, controller_id: str = "") -> bool:
+    conn = state_store.state_connection()
+    try:
+        if controller_id:
+            cursor = conn.execute(
+                "DELETE FROM browser_tab_controls WHERE tab_id=? AND controller_id=?",
+                (str(tab_id), str(controller_id)),
+            )
+        else:
+            cursor = conn.execute(
+                "DELETE FROM browser_tab_controls WHERE tab_id=?", (str(tab_id),)
+            )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
 def request_takeover(agent_id: str, *, tab_id: str = "", reason: str = "") -> dict[str, Any]:
     takeover_id = str(uuid.uuid4())
     conn = state_store.state_connection()

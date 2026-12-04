@@ -441,6 +441,13 @@ def _init_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_browser_tabs_profile
             ON browser_tabs(profile_id, updated_at);
 
+        CREATE TABLE IF NOT EXISTS browser_tab_controls (
+            tab_id        TEXT PRIMARY KEY,
+            controller_id TEXT NOT NULL,
+            agent_id      TEXT NOT NULL DEFAULT '',
+            claimed_at    REAL NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS browser_takeovers (
             id         TEXT PRIMARY KEY,
             agent_id   TEXT NOT NULL,

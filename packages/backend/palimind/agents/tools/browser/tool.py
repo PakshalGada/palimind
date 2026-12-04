@@ -328,6 +328,27 @@ class _BrowserWorker:
             self._tab_ids[page] = tab_id
         return tab_id
 
+    def _page_for(self, tab_id: str) -> Any:
+        for page, value in self._tab_ids.items():
+            if value == str(tab_id):
+                return page
+        raise IndexError(f"tab not found: {tab_id}")
+
+    def op_frame_tab(self, tab_id: str, quality: int = 70) -> bytes:
+        page = self._page_for(tab_id)
+        return page.screenshot(
+            type="jpeg", quality=max(10, min(int(quality or 70), 95)), timeout=20000
+        )
+
+    def op_select_tab_id(self, tab_id: str) -> dict[str, Any]:
+        page = self._page_for(tab_id)
+        self._page = page
+        return {
+            "id": self._tab_id(page),
+            "url": page.url,
+            "title": page.title(),
+        }
+
     def op_tabs(self) -> list[dict[str, Any]]:
         return [
             {
@@ -708,6 +729,48 @@ def live_frame_jpeg(quality: int = 70) -> bytes | None:
         return worker.call(worker.op_screenshot_jpeg, int(quality), timeout=20)
     except Exception:  # noqa: BLE001
         return None
+
+
+def live_frame_jpeg_tab(tab_id: str, quality: int = 70) -> bytes | None:
+    """Return one tab as a JPEG without changing the active tab."""
+    if not _PLAYWRIGHT_AVAILABLE:
+        return None
+    with _worker_lock:
+        worker = _worker
+    if worker is None:
+        return None
+    try:
+        worker.call(worker._guard, timeout=10)
+        return worker.call(worker.op_frame_tab, str(tab_id), int(quality), timeout=20)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def human_action_tab(
+    tab_id: str, action: str, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Apply a human action to one tab, restoring the previously active tab."""
+    if not _PLAYWRIGHT_AVAILABLE:
+        return {"error": "Playwright is not installed"}
+    try:
+        worker = _get_worker()
+        current = None
+        tabs = worker.call(worker.op_tabs, timeout=10)
+        for tab in tabs:
+            if tab.get("active"):
+                current = str(tab.get("id") or "")
+                break
+        worker.call(worker.op_select_tab_id, str(tab_id), timeout=10)
+        try:
+            result = human_action(action, payload)
+        finally:
+            if current and current != str(tab_id):
+                worker.call(worker.op_select_tab_id, current, timeout=10)
+        result["tab_id"] = str(tab_id)
+        result["previous_tab_id"] = current or ""
+        return result
+    except Exception as exc:  # noqa: BLE001
+        return {"error": str(exc)}
 
 
 def live_state(agent_id: str = "") -> dict[str, Any]:

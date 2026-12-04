@@ -345,6 +345,9 @@ Full skill instructions are no longer concatenated into every prompt.
   `/release` and `/action` expose the persistent browser to remote viewers.
 - `/browser/live` streams JPEG frames over WebSocket at 1–10 fps for viewers
   with `view`; actions/takeover remain `manage`.
+- Per-tab control: `/browser/tabs/{id}/frame|live` streams one tab,
+  `claim`/`release` gives one controller, and `action` is refused for another
+  viewer. Actions select the target tab and restore the previous active tab.
 - Takeover pauses agent mutations; release returns control.
 
 ### 25. Turn-trace UI
