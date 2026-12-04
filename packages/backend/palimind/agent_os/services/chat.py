@@ -189,6 +189,17 @@ def send_message(
     }
 
 
+def _mailbox_notice(delivery_id: str) -> None:
+    if not delivery_id:
+        return
+    try:
+        from palimind.agent_os.services import mailbox
+
+        mailbox.on_delivery_terminal(delivery_id)
+    except Exception:  # noqa: BLE001 - batching must not break the run
+        pass
+
+
 async def _run(
     engine: AgentEngine,
     agent: Any,
@@ -205,10 +216,12 @@ async def _run(
     except asyncio.CancelledError:
         if delivery_id:
             delivery_store.mark_terminal(delivery_id, "cancelled", error="Cancelled")
+            _mailbox_notice(delivery_id)
         raise
     except Exception as exc:  # noqa: BLE001 - engine already records run.failed
         if delivery_id:
             delivery_store.mark_terminal(delivery_id, "failed", error=str(exc))
+            _mailbox_notice(delivery_id)
     else:
         final = run_store.get_run(run.id) or run
         if delivery_id:
@@ -220,6 +233,7 @@ async def _run(
                 error=final.error or "",
                 run_id=final.id,
             )
+            _mailbox_notice(delivery_id)
 
 
 async def send_and_wait(

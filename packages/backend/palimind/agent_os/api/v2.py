@@ -1603,6 +1603,40 @@ def run_events(run_id: str) -> dict[str, Any]:
 # ── events ───────────────────────────────────────────────────────────────
 
 
+@router.post("/messages/multi", status_code=202)
+def send_multi_message(payload: dto.MultiRecipientIn) -> dict[str, Any]:
+    from palimind.agent_os.services import mailbox
+
+    try:
+        result = mailbox.send_many(
+            payload.request_id,
+            payload.recipients,
+            parent_agent_id=payload.parent_agent_id,
+            parent_thread_id=payload.parent_thread_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {
+        "request_id": result["request_id"],
+        "deliveries": [
+            {
+                "agent_id": item["agent_id"],
+                "delivery_id": item["delivery_id"],
+                "run_id": item.get("run_id", ""),
+                "error": item.get("error", ""),
+            }
+            for item in result["deliveries"]
+        ],
+    }
+
+
+@router.get("/messages/multi/{request_id}")
+def multi_message_status(request_id: str) -> dict[str, Any]:
+    from palimind.agent_os.services import mailbox
+
+    return mailbox.status(request_id)
+
+
 @router.get("/deliveries")
 def list_deliveries(
     agent_id: str = "", status: str = "", thread_id: str = "", limit: int = 100

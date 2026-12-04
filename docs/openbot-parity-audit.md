@@ -27,7 +27,7 @@ outside PaliMind's local-first product boundary).
 | OB-31 shared agent data tables | Done | Owner-scoped shared SQLite tables with validated identifiers, structured read/write tools, approval-gated mutations and legacy-table adoption |
 | OB-32 memories | Done | Essential/searchable split, editor, recall |
 | OB-40–56 providers, accounts, failover | Done | v2 adapters, per-provider accounts, agent account selection, merged model catalog, start/runtime fallback, isolated CLI config dirs/env for Codex/Claude/ACP |
-| OB-60–67 queue/mailbox/tasks/holds/recovery | Done/Partial | Legacy mailbox/lanes plus v2 durable deliveries: client-message idempotency, agent-busy/hidden/archived holds, task deliveries, retry and crash recovery; no multi-recipient reply batching in v2 |
+| OB-60–67 queue/mailbox/tasks/holds/recovery | Done | Legacy mailbox/lanes plus v2 durable deliveries: idempotency, holds, task deliveries, retry, crash recovery and multi-recipient reply batching |
 | OB-80–85 agent messages/reactions/side questions | Partial | Side questions done; v2 reactions/delegation relay done; no mailbox reactions |
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
 | OB-110–121 routines/flows/waits/automation/webhooks/calendar | Done/Partial | v2 routines with run history, handoff flows, signed webhook receipts, loopback automation API; legacy calendar/scripts remain; v2 waits are agent tools |

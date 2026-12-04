@@ -93,6 +93,13 @@ class ThreadCreateIn(BaseModel):
     kind: str = "chat"
 
 
+class MultiRecipientIn(BaseModel):
+    request_id: str
+    parent_agent_id: str
+    parent_thread_id: str = ""
+    recipients: list[dict[str, str]] = Field(default_factory=list)
+
+
 class MessageIn(BaseModel):
     text: str
     thread_id: str = ""

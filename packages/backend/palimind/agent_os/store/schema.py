@@ -18,7 +18,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 _ready: set[str] = set()
 
@@ -324,6 +324,27 @@ _V5 = """
 ALTER TABLE agent_os_memory ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
 """
 
+_V13 = """
+CREATE TABLE IF NOT EXISTS agent_os_delivery_meta (
+    delivery_id     TEXT PRIMARY KEY,
+    request_id      TEXT NOT NULL DEFAULT '',
+    parent_agent_id TEXT NOT NULL DEFAULT '',
+    parent_thread_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_agent_os_delivery_meta_request
+    ON agent_os_delivery_meta(request_id);
+
+CREATE TABLE IF NOT EXISTS agent_os_delivery_batches (
+    request_id       TEXT PRIMARY KEY,
+    parent_agent_id  TEXT NOT NULL,
+    parent_thread_id TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'waiting',
+    parent_run_id    TEXT NOT NULL DEFAULT '',
+    created_at       TEXT NOT NULL,
+    aggregated_at    TEXT
+);
+"""
+
 _V12 = """
 CREATE TABLE IF NOT EXISTS agent_os_routine_flows (
     id              TEXT PRIMARY KEY,
@@ -513,6 +534,9 @@ def ensure_schema(conn: sqlite3.Connection | None = None) -> sqlite3.Connection:
         if current < 12:
             conn.executescript(_V12)
             current = 12
+        if current < 13:
+            conn.executescript(_V13)
+            current = 13
         conn.execute("DELETE FROM agent_os_schema_version")
         conn.execute("INSERT INTO agent_os_schema_version(version) VALUES (?)", (current,))
         conn.commit()

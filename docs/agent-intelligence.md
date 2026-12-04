@@ -359,7 +359,16 @@ Full skill instructions are no longer concatenated into every prompt.
 - Live steps remain the streaming view; the trace is the durable view after
   completion.
 
-### 26. Context and usage
+### 26. Multi-recipient mailbox batching
+
+- `services/mailbox.py` sends one request to several agents and stores each as
+  a durable delivery with `request_id`, parent agent/thread.
+- The parent wakes only after the last sibling delivery is terminal; the
+  combined message lists every recipient, status and answer/error.
+- A unique batch claim prevents duplicate parent turns under concurrent
+  completions. `/api/v2/messages/multi` and its status route expose the flow.
+
+### 27. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context
