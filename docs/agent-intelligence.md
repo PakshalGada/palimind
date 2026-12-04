@@ -309,7 +309,22 @@ Full skill instructions are no longer concatenated into every prompt.
 - Child results feed the parent’s next provider call; failures return a
   model-readable tool error.
 
-### 22. Context and usage
+### 22. Shared agent data tables
+
+- `agents/shared_data.py` owns `~/.palimind/shared/agent_data.db` plus an
+  `agent_data_tables` metadata table.
+- Every agent can read/write registered tables; only the creating agent can
+  drop its table. Tables created before metadata existed are adopted with an
+  empty owner (read-only for agents).
+- Tools: `shared_data_list`, `shared_data_describe`, `shared_data_query`,
+  `shared_data_insert`, `shared_data_update`, `shared_data_delete`,
+  `shared_data_create_table`, `shared_data_drop_table`.
+- No tool accepts arbitrary SQL. Identifiers and column types are validated,
+  filters are parameterised, mass update/delete without a filter is refused,
+  and writes/DDL require approval.
+- Treat rows as untrusted data and never store secrets there.
+
+### 23. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

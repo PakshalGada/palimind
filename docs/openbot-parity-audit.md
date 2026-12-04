@@ -24,7 +24,7 @@ outside PaliMind's local-first product boundary).
 | OB-26/27/28 templates/import/transfer | Done/Partial | v2 versioned zip import/export/templates with staged validation, secret stripping, conflict handling and rollback; no remote instance transfer UI |
 | OB-29 deletion lifecycle | Partial | Agent delete; v2 related-record cleanup not audited |
 | OB-30 subagents | Done | v2 `spawn_subagent` in-turn child runs with parent/child links, depth/fan-out limits, capability checks and result delivery; legacy teams/orchestrator remain |
-| OB-31 shared agent data tables | Deferred | Not implemented |
+| OB-31 shared agent data tables | Done | Owner-scoped shared SQLite tables with validated identifiers, structured read/write tools, approval-gated mutations and legacy-table adoption |
 | OB-32 memories | Done | Essential/searchable split, editor, recall |
 | OB-40–56 providers, accounts, failover | Done | v2 adapters, per-provider accounts, agent account selection, merged model catalog, start/runtime fallback, isolated CLI config dirs/env for Codex/Claude/ACP |
 | OB-60–67 queue/mailbox/tasks/holds/recovery | Done/Partial | Legacy mailbox/lanes plus v2 durable deliveries: client-message idempotency, agent-busy/hidden/archived holds, task deliveries, retry and crash recovery; no multi-recipient reply batching in v2 |

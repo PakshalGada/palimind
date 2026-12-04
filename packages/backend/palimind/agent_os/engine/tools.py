@@ -52,6 +52,14 @@ _TEAM_TOOLS: tuple[str, ...] = (
     "browser_fill_card",
     "browser_list_connector_logins",
     "browser_fill_connector_login",
+    "shared_data_list",
+    "shared_data_describe",
+    "shared_data_query",
+    "shared_data_insert",
+    "shared_data_update",
+    "shared_data_delete",
+    "shared_data_create_table",
+    "shared_data_drop_table",
 )
 
 
