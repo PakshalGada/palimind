@@ -71,8 +71,8 @@ def test_remote_desktop_api_start_frame_stop(client, monkeypatch) -> None:
 
     monkeypatch.setattr(
         stream_module,
-        "DriverFrameTransport",
-        lambda: stream_module.FakeStreamTransport([b"\x89PNG\r\n\x1a\nframe"]),
+        "CompressedFrameTransport",
+        lambda: stream_module.FakeCompressedTransport([b"\xff\xd8\xffjpeg-frame"]),
     )
     agent = _agent(client, "screen-api")
     client.put(
@@ -83,7 +83,8 @@ def test_remote_desktop_api_start_frame_stop(client, monkeypatch) -> None:
     created = client.post(f"/api/remote/v1/agents/{agent['id']}/desktop/stream")
     assert created.status_code == 201
     session = created.json()["session"]
-    assert session["transport"] == "fake"
+    assert session["transport"] == "fake-compressed"
+    assert session["format"] == "jpeg"
 
     viewer_start = client.post(
         f"/api/remote/v1/agents/{agent['id']}/desktop/stream",
@@ -98,7 +99,7 @@ def test_remote_desktop_api_start_frame_stop(client, monkeypatch) -> None:
 
     frame = client.get(f"/api/remote/v1/desktop/stream/{session['id']}/frame")
     assert frame.status_code == 200
-    assert frame.headers["content-type"] == "image/png"
+    assert frame.headers["content-type"] == "image/jpeg"
     assert frame.content.endswith(b"frame")
     view_frame = client.get(
         f"/api/remote/v1/desktop/stream/{session['id']}/frame",
@@ -110,6 +111,54 @@ def test_remote_desktop_api_start_frame_stop(client, monkeypatch) -> None:
     assert stopped.status_code == 200
     assert stopped.json()["session"]["status"] == "stopped"
     assert client.get(f"/api/remote/v1/desktop/stream/{session['id']}/frame").status_code == 204
+
+
+def test_jpeg_compression_and_frame_pacing(tmp_path) -> None:
+    from PIL import Image
+
+    from palimind.agents import remote_desktop as module
+
+    source = tmp_path / "source.png"
+    Image.new("RGB", (320, 200), (20, 80, 160)).save(source, format="PNG")
+    raw = source.read_bytes()
+    jpeg = module.compress_frame(raw, format="jpeg", quality=60)
+    assert jpeg.startswith(b"\xff\xd8\xff")
+    assert jpeg != raw
+    webp = module.compress_frame(raw, format="webp", quality=60)
+    assert webp[8:12] == b"WEBP"
+
+    ticks = iter([0.0, 0.02, 0.11, 0.22])
+    pacer = module.FramePacer(10, clock=lambda: next(ticks))
+    assert pacer.allow() is True
+    assert pacer.allow() is False
+    assert pacer.allow() is True
+    assert pacer.allow() is True
+
+
+def test_compressed_driver_transport_caches_between_frames(tmp_path) -> None:
+    from PIL import Image
+
+    from palimind.agents import remote_desktop as module
+
+    calls: list[str] = []
+
+    class Driver:
+        def screenshot(self, path: str) -> dict:
+            calls.append(path)
+            Image.new("RGB", (64, 48), (200, 10, 10)).save(path, format="PNG")
+            return {"ok": True, "path": path}
+
+    ticks = iter([0.0, 0.01, 0.2])
+    transport = module.DriverFrameTransport(
+        Driver(), format="jpeg", quality=50, fps=10, clock=lambda: next(ticks)
+    )
+    first = transport.capture()
+    second = transport.capture()
+    third = transport.capture()
+    assert first and first.startswith(b"\xff\xd8\xff")
+    assert second == first
+    assert third and third.startswith(b"\xff\xd8\xff")
+    assert len(calls) == 2
 
 
 def test_desktop_frame_hub_backpressure_and_limits(gateway) -> None:

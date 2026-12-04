@@ -187,9 +187,14 @@ Full skill instructions are no longer concatenated into every prompt.
 - `/api/remote/v1/agents/{id}/desktop/stream` starts one session (manage),
   `/desktop/stream/{id}/frame` returns a PNG (view), and DELETE stops it.
 - `/desktop/stream/{id}/ws?mode=host|viewer` is the binary transport: a host
-  publishes PNG frames, viewers subscribe, and each viewer has a bounded queue
+  publishes frames, viewers subscribe, and each viewer has a bounded queue
   (oldest frame dropped under backpressure). `mode=host` needs `manage`;
   `mode=viewer` needs `view`.
+- Frames are compressed to JPEG by default (WebP optional) and paced at
+  `PALIMIND_DESKTOP_FRAME_FPS` (default 10) with
+  `PALIMIND_DESKTOP_FRAME_FORMAT` and `PALIMIND_DESKTOP_FRAME_QUALITY`. The
+  binary socket and `/frame` endpoint advertise the codec via the session
+  `format` and `Content-Type`.
 - Computer Use must be enabled; the frame transport is the active driver's
   screenshot path. Tests inject `FakeStreamTransport` and use the fake driver.
 

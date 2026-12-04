@@ -8,6 +8,8 @@ tests use deterministic frames.
 
 from __future__ import annotations
 
+import io
+import os
 import tempfile
 import threading
 import time
@@ -30,19 +32,93 @@ class StreamTransport(Protocol):
     def close(self) -> None: ...
 
 
+def compress_frame(data: bytes, *, format: str = "jpeg", quality: int = 75) -> bytes:
+    """Compress a screenshot for the media channel.
+
+    JPEG is the default because it is available everywhere and small enough for
+    a low-latency viewer. WebP is used when explicitly selected. Invalid input
+    is returned unchanged so a test/demo frame cannot crash a session.
+    """
+    fmt = str(format or "jpeg").lower()
+    if fmt not in ("jpeg", "jpg", "webp", "png"):
+        fmt = "jpeg"
+    if fmt == "png":
+        return data
+    try:
+        from PIL import Image
+
+        image = Image.open(io.BytesIO(data)).convert("RGB")
+        out = io.BytesIO()
+        if fmt == "webp":
+            image.save(out, format="WEBP", quality=max(20, min(int(quality), 95)), method=4)
+        else:
+            image.save(
+                out,
+                format="JPEG",
+                quality=max(20, min(int(quality), 95)),
+                optimize=True,
+                progressive=True,
+            )
+        return out.getvalue()
+    except Exception:  # noqa: BLE001 - keep the frame usable
+        return data
+
+
+class FramePacer:
+    """Allow at most one capture per interval; injected clock for tests."""
+
+    def __init__(self, fps: float = 10.0, *, clock: Any | None = None) -> None:
+        fps = max(0.1, float(fps or 10.0))
+        self.interval = 1.0 / fps
+        self.clock = clock or time.monotonic
+        self.last = -self.interval
+
+    def allow(self) -> bool:
+        now = float(self.clock())
+        if now - self.last < self.interval:
+            return False
+        self.last = now
+        return True
+
+
 class DriverFrameTransport:
     """Capture one frame at a time from the active Computer Use driver."""
 
     name = "driver"
 
-    def __init__(self, driver: Any | None = None) -> None:
+    def __init__(
+        self,
+        driver: Any | None = None,
+        *,
+        format: str | None = None,
+        quality: int | None = None,
+        fps: float | None = None,
+        clock: Any | None = None,
+    ) -> None:
         if driver is None:
             from palimind.agents.tools.desktop.driver import get_driver
 
             driver = get_driver()
         self.driver = driver
+        self.format = str(
+            format or os.environ.get("PALIMIND_DESKTOP_FRAME_FORMAT", "jpeg")
+        ).lower()
+        if self.format not in ("jpeg", "jpg", "webp", "png"):
+            self.format = "jpeg"
+        self.quality = int(
+            quality
+            if quality is not None
+            else os.environ.get("PALIMIND_DESKTOP_FRAME_QUALITY", "75")
+        )
+        self.pacer = FramePacer(
+            float(fps if fps is not None else os.environ.get("PALIMIND_DESKTOP_FRAME_FPS", "10")),
+            clock=clock,
+        )
+        self.last_frame: bytes | None = None
 
     def capture(self) -> bytes | None:
+        if not self.pacer.allow() and self.last_frame is not None:
+            return self.last_frame
         tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
         tmp.close()
         path = Path(tmp.name)
@@ -52,7 +128,13 @@ class DriverFrameTransport:
                 return None
             actual = Path(str(result.get("path") or path))
             data = actual.read_bytes()
-            return data[:8_000_000] if data else None
+            if not data:
+                return None
+            frame = compress_frame(
+                data[:8_000_000], format=self.format, quality=self.quality
+            )
+            self.last_frame = frame
+            return frame
         except Exception:  # noqa: BLE001 - a frame failure is not a session failure
             return None
         finally:
@@ -60,6 +142,34 @@ class DriverFrameTransport:
 
     def close(self) -> None:
         return None
+
+
+class CompressedFrameTransport(DriverFrameTransport):
+    """Explicit compressed transport used by new sessions."""
+
+    name = "driver-compressed"
+
+
+class FakeCompressedTransport:
+    """Deterministic compressed transport for tests."""
+
+    name = "fake-compressed"
+
+    def __init__(self, frames: list[bytes] | None = None, *, format: str = "jpeg") -> None:
+        self.frames = list(frames or [b"\xff\xd8\xfffake-jpeg"])
+        self.format = format
+        self.index = 0
+        self.closed = False
+
+    def capture(self) -> bytes | None:
+        if self.closed or not self.frames:
+            return None
+        frame = self.frames[self.index % len(self.frames)]
+        self.index += 1
+        return frame
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class FakeStreamTransport:
@@ -99,6 +209,7 @@ class StreamSession:
             "id": self.id,
             "agent_id": self.agent_id,
             "transport": getattr(self.transport, "name", "unknown"),
+            "format": getattr(self.transport, "format", "png"),
             "actor": self.actor,
             "created_at": self.created_at,
             "last_frame_at": self.last_frame_at,
@@ -129,7 +240,7 @@ class RemoteDesktopGateway:
             session = StreamSession(
                 id=f"stream_{uuid.uuid4().hex[:16]}",
                 agent_id=str(agent_id),
-                transport=transport or DriverFrameTransport(),
+                transport=transport or CompressedFrameTransport(),
                 actor=str(actor),
             )
             self._sessions[session.id] = session
@@ -283,12 +394,16 @@ desktop_hub = DesktopFrameHub()
 
 __all__ = [
     "DesktopFrameHub",
+    "CompressedFrameTransport",
     "DriverFrameTransport",
+    "FakeCompressedTransport",
     "FakeStreamTransport",
+    "FramePacer",
     "RemoteDesktopError",
     "RemoteDesktopGateway",
     "StreamSession",
     "StreamTransport",
+    "compress_frame",
     "desktop_hub",
     "gateway",
 ]

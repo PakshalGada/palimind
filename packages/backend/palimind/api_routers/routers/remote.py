@@ -636,9 +636,17 @@ def desktop_frame(request: Request, session_id: str) -> Response:
     frame = remote_desktop.gateway.capture(session_id)
     if not frame:
         return Response(status_code=204)
+    fmt = str(session.to_dict().get("format") or "png").lower()
+    media_type = (
+        "image/webp"
+        if fmt == "webp"
+        else "image/jpeg"
+        if fmt in ("jpeg", "jpg")
+        else "image/png"
+    )
     return Response(
         content=frame,
-        media_type="image/png",
+        media_type=media_type,
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
 
@@ -672,7 +680,12 @@ async def desktop_socket(
     await websocket.accept()
     if desired == "host":
         await websocket.send_json(
-            {"type": "ready", "mode": "host", "session_id": session_id}
+            {
+                "type": "ready",
+                "mode": "host",
+                "session_id": session_id,
+                "format": session.to_dict().get("format", "png"),
+            }
         )
         try:
             while True:
@@ -682,6 +695,9 @@ async def desktop_socket(
                 data = message.get("bytes")
                 if data is not None:
                     try:
+                        fmt = str(session.to_dict().get("format") or "png").lower()
+                        if fmt != "png":
+                            data = remote_desktop.compress_frame(data, format=fmt)
                         stats = remote_desktop.desktop_hub.publish(session_id, data)
                     except remote_desktop.RemoteDesktopError as exc:
                         await websocket.send_json(
@@ -698,7 +714,12 @@ async def desktop_socket(
 
     queue = remote_desktop.desktop_hub.subscribe(session_id)
     await websocket.send_json(
-        {"type": "ready", "mode": "viewer", "session_id": session_id}
+        {
+            "type": "ready",
+            "mode": "viewer",
+            "session_id": session_id,
+            "format": session.to_dict().get("format", "png"),
+        }
     )
     try:
         while True:
