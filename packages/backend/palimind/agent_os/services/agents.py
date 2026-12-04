@@ -144,6 +144,7 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
     )
     agent.hidden_at = str(data.get("hidden_at") or "")
     agent.section_id = str(data.get("section_id") or "")
+    agent.model.account_id = str(model.get("account_id") or data.get("account_id") or "")
     agent.capabilities.mcp_servers = [
         str(item)
         for item in (capabilities.get("mcp_servers") or data.get("mcp_servers") or [])

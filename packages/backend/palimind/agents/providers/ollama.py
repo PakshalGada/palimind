@@ -22,7 +22,11 @@ from palimind.agents.providers.base import (
 
 
 def _ollama_url() -> str:
-    return os.environ.get("PALIMIND_OLLAMA_URL", "http://localhost:11434").rstrip("/")
+    from palimind.agents.providers.accounts import account_value
+
+    return account_value("base_url") or os.environ.get(
+        "PALIMIND_OLLAMA_URL", "http://localhost:11434"
+    ).rstrip("/")
 
 
 class OllamaProvider:

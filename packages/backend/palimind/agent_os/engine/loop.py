@@ -292,6 +292,14 @@ class AgentEngine:
         run.status = RunStatus.RUNNING
         run.started_at = run.started_at or _now(run)
         run.updated_at = run.started_at
+        account_token = None
+        try:
+            from palimind.agents.providers.accounts import activate, get_account
+
+            account_id = str(agent.model.account_id or "")
+            account_token = activate(get_account(account_id) if account_id else None)
+        except Exception:  # noqa: BLE001 - an account must not break the turn
+            account_token = None
         provider = self._provider_factory(str(agent.model.provider or "ollama"))
         if provider is None:
             # Backup models are an ordered list of {provider, model}.  Use the
@@ -975,6 +983,13 @@ class AgentEngine:
                 },
             )
         finally:
+            if account_token is not None:
+                try:
+                    from palimind.agents.providers.accounts import reset
+
+                    reset(account_token)
+                except Exception:  # noqa: BLE001
+                    pass
             agent.status = AgentStatus.IDLE
             try:
                 set_agent_status(agent.id, AgentStatus.IDLE)

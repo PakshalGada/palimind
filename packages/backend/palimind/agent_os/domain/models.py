@@ -203,6 +203,7 @@ class AgentModel:
     provider: str = "ollama"
     model: str = ""
     effort: str = "auto"
+    account_id: str = ""
     fallback: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -210,6 +211,7 @@ class AgentModel:
             "provider": self.provider,
             "model": self.model,
             "effort": self.effort,
+            "account_id": self.account_id,
             "fallback": [dict(item) for item in self.fallback],
         }
 
@@ -221,6 +223,7 @@ class AgentModel:
             provider=_str(data.get("provider"), "ollama") or "ollama",
             model=_str(data.get("model")),
             effort=_str(data.get("effort"), "auto") or "auto",
+            account_id=_str(data.get("account_id")),
             fallback=fallback,
         )
 

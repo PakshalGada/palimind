@@ -15,6 +15,7 @@ import type {
   MemoryItemV2,
   NewAgentPayloadV2,
   PolicyMatrixRowV2,
+  ProviderAccountV2,
   ReadinessV2,
   ReviewV2,
   RunV2,
@@ -76,6 +77,10 @@ export const agentsV2Api = {
     request<{ deleted: boolean }>(`/agents/${agentId}`, { method: 'DELETE' }),
   home: (agentId: string) =>
     request<AgentHomeV2>(`/agents/${agentId}/home`),
+  providerAccounts: (provider = '') =>
+    request<{ accounts: ProviderAccountV2[] }>(
+      `/provider-accounts?provider=${encodeURIComponent(provider)}`,
+    ),
   controlRoom: () => request<ControlRoomV2>('/control-room'),
   inbox: () => request<{ reviews: ReviewV2[] }>('/inbox'),
   reviews: (status = '', agentId = '', kind = '') =>

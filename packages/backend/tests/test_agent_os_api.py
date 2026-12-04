@@ -173,6 +173,33 @@ def test_vault_routes_never_return_the_password(client) -> None:
     assert client.delete(f"/api/vault/items/{item['id']}").json()["deleted"] is True
 
 
+def test_provider_accounts_and_merged_model_catalog(client) -> None:
+    created = client.post(
+        "/api/v2/provider-accounts",
+        json={
+            "provider": "openai",
+            "label": "Gateway",
+            "base_url": "https://api.example.com/v1",
+            "api_key": "secret-key",
+            "models": ["gpt-one"],
+            "default_model": "gpt-one",
+        },
+    )
+    assert created.status_code == 201
+    account = created.json()["account"]
+    assert "api_key" not in account
+    assert account["has_key"] is True
+
+    listed = client.get("/api/v2/provider-accounts?provider=openai").json()["accounts"]
+    assert [item["id"] for item in listed] == [account["id"]]
+    catalog = client.get("/api/v2/models?provider=openai").json()
+    assert any(
+        item["id"] == "gpt-one" and item.get("account_id") == account["id"]
+        for item in catalog["models"]
+    )
+    assert client.delete(f"/api/v2/provider-accounts/{account['id']}").json()["deleted"] is True
+
+
 def test_duplicate_agent_name_is_a_conflict(client) -> None:
     assert client.post("/api/v2/agents", json=_payload()).status_code == 201
     duplicate = client.post("/api/v2/agents", json=_payload())

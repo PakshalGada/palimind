@@ -247,6 +247,23 @@ class SectionAssignIn(BaseModel):
     section_id: str = ""
 
 
+class ProviderAccountIn(BaseModel):
+    provider: str
+    label: str
+    base_url: str = ""
+    api_key: str = ""
+    default_model: str = ""
+    models: list[str] = Field(default_factory=list)
+
+
+class ProviderAccountUpdateIn(BaseModel):
+    label: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
+    default_model: str | None = None
+    models: list[str] | None = None
+
+
 class SideQuestionIn(BaseModel):
     question: str
     earlier: list[dict[str, Any]] = Field(default_factory=list)

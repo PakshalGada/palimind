@@ -78,7 +78,69 @@ def migration_status() -> dict[str, Any]:
 
 @router.get("/providers")
 def providers() -> dict[str, Any]:
-    return {"providers": provider_status()}
+    from palimind.agent_os.services import model_catalog
+
+    return {"providers": provider_status(), "accounts": model_catalog.accounts.list_accounts()}
+
+
+@router.get("/models")
+async def models(provider: str = "") -> dict[str, Any]:
+    from palimind.agent_os.services import model_catalog
+
+    try:
+        return await model_catalog.catalog(provider)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.get("/provider-accounts")
+def provider_accounts(provider: str = "") -> dict[str, Any]:
+    from palimind.agent_os.services import model_catalog
+
+    return {"accounts": model_catalog.accounts.list_accounts(provider)}
+
+
+@router.post("/provider-accounts", status_code=201)
+def create_provider_account(payload: dto.ProviderAccountIn) -> dict[str, Any]:
+    from palimind.agent_os.services import model_catalog
+
+    try:
+        account = model_catalog.accounts.create_account(
+            payload.provider,
+            payload.label,
+            base_url=payload.base_url,
+            api_key=payload.api_key,
+            default_model=payload.default_model,
+            models=payload.models,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"account": account}
+
+
+@router.patch("/provider-accounts/{account_id}")
+def update_provider_account(
+    account_id: str, payload: dto.ProviderAccountUpdateIn
+) -> dict[str, Any]:
+    from palimind.agent_os.services import model_catalog
+
+    account = model_catalog.accounts.update_account(
+        account_id, **{key: value for key, value in dto.dump(payload).items() if value is not None}
+    )
+    if account is None:
+        raise HTTPException(status_code=404, detail=f"Account not found: {account_id}")
+    return {"account": account}
+
+
+@router.delete("/provider-accounts/{account_id}")
+def delete_provider_account(account_id: str) -> dict[str, Any]:
+    from palimind.agent_os.services import model_catalog
+
+    return {
+        "deleted": model_catalog.accounts.delete_account(account_id),
+        "account_id": account_id,
+    }
 
 
 # ── control room and inbox ───────────────────────────────────────────────

@@ -129,7 +129,21 @@ Full skill instructions are no longer concatenated into every prompt.
 - An answer that only contains a visual still saves a message, using the visual
   title as content.
 
-### 10. Context and usage
+### 10. Provider accounts and model catalog
+
+- `agents/providers/accounts.py` stores account metadata in
+  `~/.palimind/provider_accounts.json` and each key in a `0600` file.
+- `AgentModel.account_id` selects an account per agent; the engine activates it
+  in a run-scoped context so concurrent runs do not mutate environment.
+- Ollama and OpenAI-compatible adapters read the account endpoint/key from that
+  context; other adapters record the selection and keep their process config.
+- `GET /api/v2/models` merges live models from every available adapter with
+  account-declared models.
+- `GET/POST/PATCH/DELETE /api/v2/provider-accounts` manage accounts; responses
+  never include the key.
+- The agent settings UI has an Account selector next to provider/model/effort.
+
+### 11. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

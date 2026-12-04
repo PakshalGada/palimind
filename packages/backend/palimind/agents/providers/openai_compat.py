@@ -20,11 +20,15 @@ from palimind.agents.providers.base import (
 
 
 def _base_url() -> str:
-    return os.environ.get("PALIMIND_OPENAI_BASE_URL", "").rstrip("/")
+    from palimind.agents.providers.accounts import account_value
+
+    return account_value("base_url") or os.environ.get("PALIMIND_OPENAI_BASE_URL", "").rstrip("/")
 
 
 def _api_key() -> str:
-    return os.environ.get("PALIMIND_OPENAI_API_KEY", "").strip()
+    from palimind.agents.providers.accounts import account_value
+
+    return account_value("api_key") or os.environ.get("PALIMIND_OPENAI_API_KEY", "").strip()
 
 
 def _headers() -> dict[str, str]:

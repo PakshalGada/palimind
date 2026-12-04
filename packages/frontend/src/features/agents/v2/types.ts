@@ -30,7 +30,21 @@ export interface AgentModelV2 {
   provider: string;
   model: string;
   effort: string;
+  account_id?: string;
   fallback?: { provider?: string; model?: string }[];
+}
+
+export interface ProviderAccountV2 {
+  id: string;
+  provider: string;
+  label: string;
+  base_url: string;
+  default_model: string;
+  models: string[];
+  has_key: boolean;
+  key_last4: string;
+  created_at: number;
+  updated_at: number;
 }
 
 export interface AgentCapabilitiesV2 {

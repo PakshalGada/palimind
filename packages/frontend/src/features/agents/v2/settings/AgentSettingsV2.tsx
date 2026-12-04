@@ -19,7 +19,14 @@ import {
   saveAgentSettings,
   useAgentsV2,
 } from '../store/agentsStore';
-import type { AgentSettingsV2, MemoryItemV2, PolicyDecisionV2, PolicyMatrixRowV2 } from '../types';
+import { agentsV2Api } from '../api/agentsApi';
+import type {
+  AgentSettingsV2,
+  MemoryItemV2,
+  PolicyDecisionV2,
+  PolicyMatrixRowV2,
+  ProviderAccountV2,
+} from '../types';
 
 const ACTION_LABELS: Record<string, string> = {
   read_local: 'Read workspace files',
@@ -60,6 +67,8 @@ export default function AgentSettingsV2({
   const [provider, setProvider] = useState('ollama');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('auto');
+  const [accountId, setAccountId] = useState('');
+  const [accounts, setAccounts] = useState<ProviderAccountV2[]>([]);
   const [packs, setPacks] = useState('');
   const [tools, setTools] = useState('');
   const [skills, setSkills] = useState('');
@@ -82,6 +91,21 @@ export default function AgentSettingsV2({
   }, [agentId]);
 
   useEffect(() => {
+    let cancelled = false;
+    void agentsV2Api
+      .providerAccounts(provider)
+      .then((data) => {
+        if (!cancelled) setAccounts(data.accounts || []);
+      })
+      .catch(() => {
+        if (!cancelled) setAccounts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [provider]);
+
+  useEffect(() => {
     if (!settings) return;
     const data = settings.agent;
     setDisplayName(data.display_name || data.name);
@@ -93,6 +117,7 @@ export default function AgentSettingsV2({
     setProvider(data.model.provider);
     setModel(data.model.model);
     setEffort(data.model.effort || 'auto');
+    setAccountId(data.model.account_id || '');
     setPacks(data.capabilities.tool_packs.join(', '));
     setTools(data.capabilities.tools.join(', '));
     setSkills(data.capabilities.skills.join(', '));
@@ -136,7 +161,7 @@ export default function AgentSettingsV2({
           personality,
           success_criteria: successCriteria,
         },
-        model: { provider, model, effort },
+        model: { provider, model, effort, account_id: accountId },
         capabilities: {
           tool_packs: splitList(packs),
           tools: splitList(tools),
@@ -238,6 +263,17 @@ export default function AgentSettingsV2({
               <option value="minimal">Minimal</option>
               <option value="standard">Standard</option>
               <option value="high">High</option>
+            </Select>
+          </Field>
+          <Field label="Account">
+            <Select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+              <option value="">Provider sign-in</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.label}
+                  {account.key_last4 ? ` · …${account.key_last4}` : ''}
+                </option>
+              ))}
             </Select>
           </Field>
         </div>
