@@ -189,7 +189,19 @@ Full skill instructions are no longer concatenated into every prompt.
 - Computer Use must be enabled; the frame transport is the active driver's
   screenshot path. Tests inject `FakeStreamTransport`.
 
-### 14. Context and usage
+### 14. Remote relay and accounts
+
+- `agents/remote_relay.py` selects an `http` or `webrtc` transport. WebRTC is
+  available when `PALIMIND_WEBRTC_RELAY_URL` is set and returns signaling URL,
+  ICE/TURN servers and a short-lived signed session token.
+- HTTP relay sessions point at the existing `/api/remote/v1` API and SSE feed.
+- `/api/remote/v1/relay/session` requires `view` on the agent; closing is
+  limited to the session's member.
+- The optional account boundary (`PALIMIND_ACCOUNT_SERVICE_URL`) creates
+  invites and validates sessions only; it never receives chat, files or paths.
+  `FakeAccountTransport` keeps tests deterministic.
+
+### 15. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

@@ -39,6 +39,9 @@ CAPABILITIES = (
     "usage",
     "roles",
     "remote-desktop",
+    "relay-http",
+    "relay-webrtc",
+    "accounts",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -121,6 +124,20 @@ class ReviewAnswerIn(BaseModel):
 
 class RoleMapIn(BaseModel):
     roles: dict[str, str] = Field(default_factory=dict)
+
+
+class RelaySessionIn(BaseModel):
+    agent_id: str
+    transport: str = ""
+
+
+class AccountInviteIn(BaseModel):
+    email: str
+    role: str = "view"
+
+
+class AccountTokenIn(BaseModel):
+    token: str
 
 
 @router.get("/capabilities")
@@ -258,6 +275,72 @@ async def post_message(
         "message": result["message"].to_dict(),
         "run": result["run"].to_dict(),
     }
+
+
+@router.get("/relay/status")
+def relay_status() -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    return remote_relay.relay.status()
+
+
+@router.post("/relay/session", status_code=201)
+def create_relay_session(request: Request, payload: RelaySessionIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    agent, role = _require(request, payload.agent_id, "view")
+    try:
+        session = remote_relay.relay.create(
+            agent_id=agent.id,
+            member=_member(request) or "owner",
+            role=role,
+            transport=payload.transport,
+        )
+    except remote_relay.RelayError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"session": session}
+
+
+@router.delete("/relay/session/{session_id}")
+def close_relay_session(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = remote_relay.relay.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Relay session not found")
+    member = _member(request)
+    if member and member != session.member:
+        raise HTTPException(status_code=403, detail="This relay session belongs to another member")
+    _require(request, session.agent_id, "view")
+    return {"closed": remote_relay.relay.close(session_id), "session_id": session_id}
+
+
+@router.get("/accounts/status")
+def accounts_status() -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    return {"configured": remote_relay.accounts.configured()}
+
+
+@router.post("/accounts/invite", status_code=201)
+def create_account_invite(request: Request, payload: AccountInviteIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _require_owner(request)
+    try:
+        return {"invite": remote_relay.accounts.invite(payload.email, payload.role)}
+    except remote_relay.AccountError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.post("/accounts/validate")
+def validate_account(request: Request, payload: AccountTokenIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    try:
+        return {"session": remote_relay.accounts.validate(payload.token)}
+    except remote_relay.AccountError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 @router.get("/desktop/status")
