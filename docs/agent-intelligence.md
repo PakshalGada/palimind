@@ -148,7 +148,17 @@ Full skill instructions are no longer concatenated into every prompt.
   never include the key.
 - The agent settings UI has an Account selector next to provider/model/effort.
 
-### 11. Context and usage
+### 11. Remote host contract
+
+- `/api/remote/v1/capabilities` advertises `palimind-remote` version 1.0 and the
+  supported capabilities; a client can request a subset and an unsupported
+  major version gets a 400.
+- The contract covers agent status, sessions, messages (with `wait=true`),
+  SSE events with replay, tasks and review approvals/questions.
+- It uses the existing per-install bearer auth and loopback/remote policy; no
+  separate account service or telemetry.
+
+### 12. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

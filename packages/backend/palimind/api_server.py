@@ -111,6 +111,7 @@ from palimind.api_routers.routers.media import router as media_router
 from palimind.api_routers.routers.metrics import router as metrics_router
 from palimind.api_routers.routers.models import router as models_router
 from palimind.api_routers.routers.prompts import router as prompts_router
+from palimind.api_routers.routers.remote import router as remote_router
 from palimind.api_routers.routers.research import router as research_router
 from palimind.api_routers.routers.search import router as search_router
 from palimind.api_routers.routers.sessions import (
@@ -358,6 +359,7 @@ app.include_router(openai_router)
 app.include_router(workflows_router)
 app.include_router(uploads_router)
 app.include_router(vault_router)
+app.include_router(remote_router)
 app.include_router(tasks_router)
 app.include_router(research_router)
 app.include_router(search_router)
