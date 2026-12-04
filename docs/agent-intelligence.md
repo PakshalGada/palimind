@@ -347,7 +347,19 @@ Full skill instructions are no longer concatenated into every prompt.
   with `view`; actions/takeover remain `manage`.
 - Takeover pauses agent mutations; release returns control.
 
-### 25. Context and usage
+### 25. Turn-trace UI
+
+- `services/traces.py` turns a run trace into an ordered timeline with
+  thought/tool/memory/skill/waiting items, status, duration, relative time,
+  output/error and token/cost usage.
+- `GET /runs/{id}/timeline` and `GET /threads/{id}/turns` expose it.
+- The v2 chat loads turns with messages and renders a collapsible
+  `N steps · duration · tokens · cost` row under each completed assistant
+  message; expanding shows the step list.
+- Live steps remain the streaming view; the trace is the durable view after
+  completion.
+
+### 26. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

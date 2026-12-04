@@ -431,6 +431,68 @@
   overflow-wrap: anywhere;
 }
 
+.a2-trace {
+  margin-top: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--type-sm);
+}
+
+.a2-trace > summary {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.a2-trace__meta {
+  color: var(--ink-faint);
+}
+
+.a2-trace__items {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
+.a2-trace__item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 2px 0;
+  border-left: 2px solid var(--line-subtle);
+  padding-left: var(--space-2);
+}
+
+.a2-trace__kind {
+  min-width: 64px;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+  text-transform: uppercase;
+}
+
+.a2-trace__item--thought .a2-trace__kind {
+  color: var(--accent);
+}
+
+.a2-trace__item--memory .a2-trace__kind,
+.a2-trace__item--skill .a2-trace__kind {
+  color: var(--ink);
+}
+
+.a2-trace__duration {
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+}
+
+.a2-trace__error {
+  flex-basis: 100%;
+  color: var(--danger);
+}
+
 .a2-visual {
   margin: var(--space-3) 0 0;
   border: 1px solid var(--line-subtle);

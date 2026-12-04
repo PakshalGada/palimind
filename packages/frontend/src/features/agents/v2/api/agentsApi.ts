@@ -21,6 +21,7 @@ import type {
   RunV2,
   TaskV2,
   TeachSessionV2,
+  TurnTraceV2,
   ThreadV2,
   TriggerV2,
   UsageSummaryV2,
@@ -302,6 +303,10 @@ export const agentsV2Api = {
   listMessages: (threadId: string, limit = 200) =>
     request<{ thread: ThreadV2; messages: MessageV2[] }>(
       `/threads/${threadId}/messages?limit=${limit}`,
+    ),
+  threadTurns: (threadId: string, limit = 100) =>
+    request<{ thread_id: string; turns: TurnTraceV2[] }>(
+      `/threads/${threadId}/turns?limit=${limit}`,
     ),
   sendMessage: (threadId: string, text: string) =>
     post<{ run_id: string; thread: ThreadV2; message: MessageV2 }>(

@@ -154,6 +154,7 @@ export default function AgentViewV2() {
           threads={threads}
           activeThreadId={activeThreadId}
           messages={activeThreadId ? state.messages[activeThreadId] || [] : []}
+          turns={activeThreadId ? state.turns[activeThreadId] || [] : []}
           live={activeThreadId ? state.live[activeThreadId] : undefined}
           review={pendingReview}
           reviewBusy={pendingReview ? Boolean(state.reviewBusy[pendingReview.id]) : false}

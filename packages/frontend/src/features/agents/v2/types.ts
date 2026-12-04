@@ -148,6 +148,38 @@ export interface RunV2 {
   updated_at: string;
 }
 
+export interface TraceItemV2 {
+  index: number;
+  kind: 'thought' | 'tool' | 'memory' | 'skill' | 'waiting' | 'step' | string;
+  type: string;
+  label: string;
+  phase: string;
+  tool: string;
+  status: string;
+  duration_ms: number;
+  output: string;
+  error: string;
+  at: number | null;
+}
+
+export interface TurnTraceV2 {
+  run_id: string;
+  thread_id: string;
+  agent_id: string;
+  status: string;
+  output: string;
+  error: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number;
+  usage: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    estimated_cost_usd: number;
+  };
+  items: TraceItemV2[];
+}
+
 export interface AgentEventV2 {
   type: string;
   ts: number;

@@ -1567,6 +1567,31 @@ def stop_run(run_id: str) -> dict[str, Any]:
     return {"run": run.to_dict()}
 
 
+@router.get("/runs/{run_id}/timeline")
+def run_timeline(run_id: str) -> dict[str, Any]:
+    from palimind.agent_os.services import traces as trace_service
+
+    run = run_store.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Run not found: {run_id}")
+    return {"timeline": trace_service.timeline(run)}
+
+
+@router.get("/threads/{thread_id}/turns")
+def thread_turns(thread_id: str, limit: int = 100) -> dict[str, Any]:
+    from palimind.agent_os.services import traces as trace_service
+
+    try:
+        thread = chat_service.get_thread(thread_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    runs = run_store.list_runs(thread_id=thread_id, limit=limit)
+    return {
+        "thread_id": thread.id,
+        "turns": [trace_service.timeline(run) for run in reversed(runs)],
+    }
+
+
 @router.get("/runs/{run_id}/events")
 def run_events(run_id: str) -> dict[str, Any]:
     run = run_store.get_run(run_id)

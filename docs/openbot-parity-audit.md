@@ -38,7 +38,7 @@ outside PaliMind's local-first product boundary).
 | OB-220–223/226 Team API/remote roles | Done/Partial | `/api/remote/v1` contract, filtered SSE, per-agent roles, WebRTC signaling, local account service (invite/redeem/session/revoke) or pluggable HTTP account boundary; no bundled media engine |
 | OB-240–246 security/ops | Done/Adapted | Approval gate, sandbox, redaction, audit; no telemetry |
 | — native Vault | Done | AES-GCM local vault for logins, contacts and cards; masked reads; login/card fill never returns secrets |
-| — turn traces | Partial | Run trace captured; no OpenBot-style trace waterfall UI |
+| — turn traces | Done | Ordered per-turn timeline (thoughts, tools, memory/skills, durations, usage) exposed at `/runs/{id}/timeline` and `/threads/{id}/turns`, rendered as a collapsible steps row in v2 chat |
 
 ## Next highest-priority gap
 

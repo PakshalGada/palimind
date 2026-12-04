@@ -271,7 +271,11 @@ class AgentEngine:
         await ev.publish(event_type, data, persist=not event_type.endswith("delta"))
 
     def _trace(self, run: Run, event_type: str, data: dict[str, Any]) -> None:
-        item = {"type": event_type, "ts": data.get("ts"), **data}
+        item = {
+            "type": event_type,
+            "ts": data.get("ts") or time.time(),
+            **data,
+        }
         run.trace.append(item)
         try:
             run_store.append_trace(run.id, item)

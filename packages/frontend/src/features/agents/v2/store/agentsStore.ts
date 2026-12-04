@@ -26,6 +26,7 @@ import type {
   TeachSessionV2,
   ThreadV2,
   TriggerV2,
+  TurnTraceV2,
 } from '../types';
 
 export interface AgentsV2Snapshot {
@@ -38,6 +39,7 @@ export interface AgentsV2Snapshot {
   threads: Record<string, ThreadV2[]>;
   activeThread: Record<string, string>;
   messages: Record<string, MessageV2[]>;
+  turns: Record<string, TurnTraceV2[]>;
   live: Record<string, LiveRunV2>;
   loadingThreads: Record<string, boolean>;
   creating: boolean;
@@ -118,6 +120,7 @@ const INITIAL: AgentsV2Snapshot = {
   threads: {},
   activeThread: {},
   messages: {},
+  turns: {},
   live: {},
   loadingThreads: {},
   creating: false,
@@ -1047,9 +1050,13 @@ export async function loadMessages(threadId: string): Promise<void> {
   if (snapshot.loadingThreads[threadId]) return;
   emit({ loadingThreads: { ...snapshot.loadingThreads, [threadId]: true } });
   try {
-    const data = await agentsV2Api.listMessages(threadId);
+    const [data, turnData] = await Promise.all([
+      agentsV2Api.listMessages(threadId),
+      agentsV2Api.threadTurns(threadId).catch(() => ({ thread_id: threadId, turns: [] })),
+    ]);
     emit({
       messages: { ...snapshot.messages, [threadId]: data.messages || [] },
+      turns: { ...snapshot.turns, [threadId]: turnData.turns || [] },
       loadingThreads: { ...snapshot.loadingThreads, [threadId]: false },
     });
   } catch (reason) {

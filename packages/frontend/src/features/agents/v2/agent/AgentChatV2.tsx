@@ -4,7 +4,7 @@ import { Button, Select, TextArea } from '../../../../ui/primitives';
 import { StatusMark } from '../../../../ui/StatusMark';
 import ReviewCard from '../components/ReviewCard';
 import { openThread, sendMessage, stopRun } from '../store/agentsStore';
-import type { LiveRunV2, MessageV2, ReviewV2, ThreadV2 } from '../types';
+import type { LiveRunV2, MessageV2, ReviewV2, ThreadV2, TurnTraceV2 } from '../types';
 
 function visualsOf(message: MessageV2): { url: string; title: string; height: number }[] {
   return message.attachments.flatMap((item) => {
@@ -15,6 +15,55 @@ function visualsOf(message: MessageV2): { url: string; title: string; height: nu
       height: typeof item.height === 'number' ? item.height : 600,
     }];
   });
+}
+
+function formatDuration(ms: number): string {
+  if (!ms) return '0s';
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`;
+}
+
+const TRACE_KIND: Record<string, string> = {
+  thought: 'Thinking',
+  tool: 'Tool',
+  memory: 'Memory',
+  skill: 'Skill',
+  waiting: 'Waiting',
+  step: 'Step',
+};
+
+function TraceBlock({ trace }: { trace?: TurnTraceV2 }) {
+  if (!trace || !trace.items.length) return null;
+  return (
+    <details className="a2-trace">
+      <summary>
+        <span>{trace.items.length} steps</span>
+        <span className="a2-trace__meta">
+          {formatDuration(trace.duration_ms)}
+          {trace.usage.completion_tokens
+            ? ` · ${trace.usage.prompt_tokens + trace.usage.completion_tokens} tok`
+            : ''}
+          {trace.usage.estimated_cost_usd
+            ? ` · $${trace.usage.estimated_cost_usd.toFixed(4)}`
+            : ''}
+        </span>
+      </summary>
+      <ol className="a2-trace__items">
+        {trace.items.map((item) => (
+          <li key={`${trace.run_id}-${item.index}`} className={`a2-trace__item a2-trace__item--${item.kind}`}>
+            <span className="a2-trace__kind">{TRACE_KIND[item.kind] || item.kind}</span>
+            <span className="a2-trace__label">{item.label}</span>
+            {item.duration_ms > 0 && (
+              <span className="a2-trace__duration">{formatDuration(item.duration_ms)}</span>
+            )}
+            {item.status === 'error' && item.error && (
+              <span className="a2-trace__error">{item.error}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
 }
 
 const SUGGESTIONS = [
@@ -30,6 +79,7 @@ export default function AgentChatV2({
   threads,
   activeThreadId,
   messages,
+  turns,
   live,
   review,
   reviewBusy,
@@ -45,6 +95,7 @@ export default function AgentChatV2({
   threads: ThreadV2[];
   activeThreadId: string;
   messages: MessageV2[];
+  turns: TurnTraceV2[];
   live: LiveRunV2 | undefined;
   review?: ReviewV2;
   reviewBusy?: boolean;
@@ -120,32 +171,43 @@ export default function AgentChatV2({
           </div>
         )}
 
-        {shownMessages.map((message) => (
-          <article key={message.id} className={`a2-msg a2-msg--${message.role}`}>
-            <div className="a2-msg__meta">
-              <span>{message.role === 'user' ? 'You' : agentName}</span>
-              <time dateTime={message.created_at}>
-                {new Date(message.created_at).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </time>
-            </div>
-            <div className="a2-msg__body">{message.content}</div>
-            {visualsOf(message).map((visual) => (
-              <figure className="a2-visual" key={visual.url}>
-                <iframe
-                  className="a2-visual__frame"
-                  title={visual.title}
-                  src={visual.url}
-                  sandbox="allow-scripts allow-forms"
-                  style={{ height: `${Math.max(120, Math.min(visual.height, 1200))}px` }}
-                />
-                <figcaption>{visual.title}</figcaption>
-              </figure>
-            ))}
-          </article>
-        ))}
+        {shownMessages.map((message) => {
+          const assistantIndex = shownMessages
+            .filter((item) => item.role === 'assistant')
+            .findIndex((item) => item.id === message.id);
+          const trace =
+            message.role === 'assistant'
+              ? turns.find((turn) => turn.output === message.content) ||
+                (assistantIndex >= 0 ? turns[assistantIndex] : undefined)
+              : undefined;
+          return (
+            <article key={message.id} className={`a2-msg a2-msg--${message.role}`}>
+              <div className="a2-msg__meta">
+                <span>{message.role === 'user' ? 'You' : agentName}</span>
+                <time dateTime={message.created_at}>
+                  {new Date(message.created_at).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </time>
+              </div>
+              <div className="a2-msg__body">{message.content}</div>
+              {visualsOf(message).map((visual) => (
+                <figure className="a2-visual" key={visual.url}>
+                  <iframe
+                    className="a2-visual__frame"
+                    title={visual.title}
+                    src={visual.url}
+                    sandbox="allow-scripts allow-forms"
+                    style={{ height: `${Math.max(120, Math.min(visual.height, 1200))}px` }}
+                  />
+                  <figcaption>{visual.title}</figcaption>
+                </figure>
+              ))}
+              <TraceBlock trace={trace} />
+            </article>
+          );
+        })}
 
         {live && (active || live.status === 'failed') && (
           <article className="a2-msg a2-msg--assistant a2-msg--live">
