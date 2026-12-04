@@ -28,7 +28,7 @@ outside PaliMind's local-first product boundary).
 | OB-32 memories | Done | Essential/searchable split, editor, recall |
 | OB-40–56 providers, accounts, failover | Done | v2 adapters, per-provider accounts, agent account selection, merged model catalog, start/runtime fallback, isolated CLI config dirs/env for Codex/Claude/ACP |
 | OB-60–67 queue/mailbox/tasks/holds/recovery | Done | Legacy mailbox/lanes plus v2 durable deliveries: idempotency, holds, task deliveries, retry, crash recovery and multi-recipient reply batching |
-| OB-80–85 agent messages/reactions/side questions | Partial | Side questions done; v2 reactions/delegation relay done; no mailbox reactions |
+| OB-80–85 agent messages/reactions/side questions | Done | Side questions, delegation relay, v2 per-message reactions with add/remove/aggregate API, shared event updates, v2 chat chips and agent `react_to_user_message` bridging both v2 and legacy messages |
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
 | OB-110–121 routines/flows/waits/automation/webhooks/calendar | Done | v2 routines with run history and sources, handoff flows, signed webhook receipts, loopback automation API, private iCalendar feed and calendar occurrences; v2 waits are agent tools |
 | OB-140–147 embedded browser | Done | Persistent Playwright host with durable tab sync, profiles, takeover, remote JPEG/WebSocket live view and per-tab remote claim/action control |

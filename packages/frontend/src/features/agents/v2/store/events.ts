@@ -46,6 +46,7 @@ export const AGENT_EVENTS = {
   agentStatus: 'agent.status',
   messageCreated: 'message.created',
   messageDelta: 'message.delta',
+  messageReacted: 'message.reacted',
   runStarted: 'run.started',
   runStep: 'run.step',
   runTool: 'run.tool',

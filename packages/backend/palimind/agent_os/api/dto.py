@@ -100,6 +100,12 @@ class MultiRecipientIn(BaseModel):
     recipients: list[dict[str, str]] = Field(default_factory=list)
 
 
+class ReactionIn(BaseModel):
+    emoji: str
+    actor_kind: str = "user"
+    actor_id: str = "local-user"
+
+
 class MessageIn(BaseModel):
     text: str
     thread_id: str = ""

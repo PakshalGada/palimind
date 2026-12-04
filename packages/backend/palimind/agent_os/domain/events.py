@@ -42,6 +42,7 @@ RUN_FAILED = "run.failed"
 
 MESSAGE_DELTA = "message.delta"
 MESSAGE_CREATED = "message.created"
+MESSAGE_REACTED = "message.reacted"
 
 REVIEW_CREATED = "review.created"
 REVIEW_RESOLVED = "review.resolved"
@@ -84,6 +85,7 @@ EVENT_TYPES = frozenset(
         RUN_FAILED,
         MESSAGE_DELTA,
         MESSAGE_CREATED,
+        MESSAGE_REACTED,
         REVIEW_CREATED,
         REVIEW_RESOLVED,
         TRIGGER_CREATED,

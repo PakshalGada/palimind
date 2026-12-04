@@ -399,7 +399,21 @@ Full skill instructions are no longer concatenated into every prompt.
 - Legacy artifacts are purged best-effort, so a stale legacy store cannot
   block deletion.
 
-### 29. Context and usage
+### 29. Message reactions
+
+- v2 messages store one raw reaction per actor/emoji in `reactions`.
+- `POST /api/v2/threads/{t}/messages/{m}/reactions` adds idempotently,
+  `DELETE` removes, and `GET` returns both the aggregated groups
+  (`emoji`, `count`, `actors`) and raw rows.
+- Reactions are aggregated by first-seen emoji order; duplicate actors do not
+  increase the count.
+- `message.reacted` events replace the message in the v2 chat store, and the
+  chat renders reaction chips plus a small palette; clicking your chip removes
+  it, clicking an existing chip toggles your reaction.
+- The `react_to_user_message` tool detects a v2 message id and calls the v2
+  service, otherwise it keeps the legacy mailbox path.
+
+### 30. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

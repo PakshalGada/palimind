@@ -3,7 +3,7 @@ import { AppIcon } from '../../../../ui/AppIcon';
 import { Button, Select, TextArea } from '../../../../ui/primitives';
 import { StatusMark } from '../../../../ui/StatusMark';
 import ReviewCard from '../components/ReviewCard';
-import { openThread, sendMessage, stopRun } from '../store/agentsStore';
+import { openThread, sendMessage, stopRun, toggleReaction } from '../store/agentsStore';
 import type { LiveRunV2, MessageV2, ReviewV2, ThreadV2, TurnTraceV2 } from '../types';
 
 function visualsOf(message: MessageV2): { url: string; title: string; height: number }[] {
@@ -63,6 +63,54 @@ function TraceBlock({ trace }: { trace?: TurnTraceV2 }) {
         ))}
       </ol>
     </details>
+  );
+}
+
+const REACTION_PALETTE = ['👍', '🎉', '✅', '👀'];
+
+function ReactionBar({ message }: { message: MessageV2 }) {
+  const groups = new Map<string, { count: number; actors: string[]; mine: boolean }>();
+  for (const reaction of message.reactions || []) {
+    const emoji = String(reaction.emoji || '');
+    if (!emoji) continue;
+    const group = groups.get(emoji) || { count: 0, actors: [], mine: false };
+    group.count += 1;
+    group.actors.push(String(reaction.actor_id || reaction.actor_kind || 'someone'));
+    if (reaction.actor_kind === 'user' && reaction.actor_id === 'local-user') {
+      group.mine = true;
+    }
+    groups.set(emoji, group);
+  }
+  return (
+    <div className="a2-reactions">
+      {[...groups.entries()].map(([emoji, group]) => (
+        <button
+          key={emoji}
+          type="button"
+          className={`a2-reaction${group.mine ? ' a2-reaction--mine' : ''}`}
+          title={group.actors.join(', ')}
+          aria-pressed={group.mine}
+          onClick={() => void toggleReaction(message.thread_id, message.id, emoji)}
+        >
+          <span>{emoji}</span>
+          <span className="a2-reaction__count">{group.count}</span>
+        </button>
+      ))}
+      <details className="a2-reaction-add">
+        <summary aria-label="Add reaction">+</summary>
+        <div className="a2-reaction-palette">
+          {REACTION_PALETTE.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => void toggleReaction(message.thread_id, message.id, emoji)}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </details>
+    </div>
   );
 }
 
@@ -205,6 +253,7 @@ export default function AgentChatV2({
                 </figure>
               ))}
               <TraceBlock trace={trace} />
+              <ReactionBar message={message} />
             </article>
           );
         })}

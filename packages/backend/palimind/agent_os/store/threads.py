@@ -223,6 +223,98 @@ def get_message(message_id: str) -> Message | None:
     return _message(row) if row is not None else None
 
 
+def _clean_emoji(emoji: str) -> str:
+    text = str(emoji or "").strip()
+    if not text or len(text) > 32 or "\n" in text or "\r" in text:
+        raise ValueError("emoji is required and must be a single short value")
+    return text
+
+
+def react_to_message(
+    message_id: str,
+    emoji: str,
+    *,
+    actor_kind: str = "user",
+    actor_id: str = "",
+) -> Message | None:
+    """Add one actor's reaction to a message; duplicates are idempotent."""
+    text = _clean_emoji(emoji)
+    actor_kind = str(actor_kind or "user").strip()[:32] or "user"
+    actor_id = str(actor_id or "").strip()[:128]
+    conn = schema.ensure_schema()
+    try:
+        with conn:
+            row = conn.execute(
+                "SELECT reactions, deleted_at FROM agent_os_messages WHERE id = ?",
+                (str(message_id),),
+            ).fetchone()
+            if row is None or row["deleted_at"]:
+                return None
+            reactions = _loads(row["reactions"], [])
+            exists = any(
+                str(item.get("emoji")) == text
+                and str(item.get("actor_kind")) == actor_kind
+                and str(item.get("actor_id")) == actor_id
+                for item in reactions
+                if isinstance(item, dict)
+            )
+            if not exists:
+                reactions.append(
+                    {
+                        "emoji": text,
+                        "actor_kind": actor_kind,
+                        "actor_id": actor_id,
+                        "created_at": utc_now(),
+                    }
+                )
+                conn.execute(
+                    "UPDATE agent_os_messages SET reactions = ? WHERE id = ?",
+                    (_json(reactions), str(message_id)),
+                )
+    finally:
+        conn.close()
+    return get_message(message_id)
+
+
+def remove_reaction(
+    message_id: str,
+    emoji: str,
+    *,
+    actor_kind: str = "user",
+    actor_id: str = "",
+) -> Message | None:
+    """Remove one actor's reaction; a missing reaction is a no-op."""
+    text = _clean_emoji(emoji)
+    actor_kind = str(actor_kind or "user").strip()[:32] or "user"
+    actor_id = str(actor_id or "").strip()[:128]
+    conn = schema.ensure_schema()
+    try:
+        with conn:
+            row = conn.execute(
+                "SELECT reactions, deleted_at FROM agent_os_messages WHERE id = ?",
+                (str(message_id),),
+            ).fetchone()
+            if row is None or row["deleted_at"]:
+                return None
+            reactions = [
+                item
+                for item in _loads(row["reactions"], [])
+                if not (
+                    isinstance(item, dict)
+                    and str(item.get("emoji")) == text
+                    and str(item.get("actor_kind")) == actor_kind
+                    and str(item.get("actor_id")) == actor_id
+                )
+            ]
+            conn.execute(
+                "UPDATE agent_os_messages SET reactions = ? WHERE id = ?",
+                (_json(reactions), str(message_id)),
+            )
+    finally:
+        conn.close()
+    return get_message(message_id)
+
+
 def list_messages(thread_id: str, *, limit: int = 200, before: str = "") -> list[Message]:
     """Newest *limit* messages in chronological order, optionally before an id."""
     conn = schema.ensure_schema()

@@ -1484,6 +1484,57 @@ def list_messages(thread_id: str, limit: int = 200, before: str = "") -> dict[st
     }
 
 
+@router.get("/threads/{thread_id}/messages/{message_id}/reactions")
+def message_reactions(thread_id: str, message_id: str) -> dict[str, Any]:
+    try:
+        item = chat_service.message(thread_id, message_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {
+        "message_id": item.id,
+        "reactions": chat_service.reaction_summary(item),
+        "raw": item.reactions,
+    }
+
+
+@router.post("/threads/{thread_id}/messages/{message_id}/reactions", status_code=201)
+def add_message_reaction(
+    thread_id: str, message_id: str, payload: dto.ReactionIn
+) -> dict[str, Any]:
+    try:
+        return chat_service.react(
+            thread_id,
+            message_id,
+            payload.emoji,
+            actor_kind=payload.actor_kind,
+            actor_id=payload.actor_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/threads/{thread_id}/messages/{message_id}/reactions")
+def remove_message_reaction(
+    thread_id: str,
+    message_id: str,
+    emoji: str,
+    actor_kind: str = "user",
+    actor_id: str = "local-user",
+) -> dict[str, Any]:
+    try:
+        return chat_service.unreact(
+            thread_id,
+            message_id,
+            emoji,
+            actor_kind=actor_kind,
+            actor_id=actor_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
 @router.post("/threads/{thread_id}/messages", status_code=202)
 async def post_message(
     thread_id: str,

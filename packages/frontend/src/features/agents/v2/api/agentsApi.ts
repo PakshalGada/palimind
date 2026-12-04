@@ -13,6 +13,7 @@ import type {
   GroupV2,
   MessageV2,
   MemoryItemV2,
+  ReactionResponseV2,
   NewAgentPayloadV2,
   PolicyMatrixRowV2,
   ProviderAccountV2,
@@ -307,6 +308,30 @@ export const agentsV2Api = {
   threadTurns: (threadId: string, limit = 100) =>
     request<{ thread_id: string; turns: TurnTraceV2[] }>(
       `/threads/${threadId}/turns?limit=${limit}`,
+    ),
+  reactToMessage: (
+    threadId: string,
+    messageId: string,
+    emoji: string,
+    actorKind = 'user',
+    actorId = 'local-user',
+  ) =>
+    post<ReactionResponseV2>(
+      `/threads/${threadId}/messages/${messageId}/reactions`,
+      { emoji, actor_kind: actorKind, actor_id: actorId },
+    ),
+  unreactToMessage: (
+    threadId: string,
+    messageId: string,
+    emoji: string,
+    actorKind = 'user',
+    actorId = 'local-user',
+  ) =>
+    request<ReactionResponseV2>(
+      `/threads/${threadId}/messages/${messageId}/reactions?emoji=${encodeURIComponent(
+        emoji,
+      )}&actor_kind=${encodeURIComponent(actorKind)}&actor_id=${encodeURIComponent(actorId)}`,
+      { method: 'DELETE' },
     ),
   sendMessage: (threadId: string, text: string) =>
     post<{ run_id: string; thread: ThreadV2; message: MessageV2 }>(

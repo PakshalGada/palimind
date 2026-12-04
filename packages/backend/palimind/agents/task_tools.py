@@ -503,6 +503,22 @@ def start_new_chat(agent: str = "") -> str:
 
 def react_to_user_message(message_id: str, emoji: str) -> str:
     caller = _caller_id()
+    try:
+        from palimind.agent_os.services import chat as v2_chat
+        from palimind.agent_os.store import threads as v2_threads
+
+        found = v2_threads.get_message(str(message_id or ""))
+        if found is not None:
+            result = v2_chat.react(
+                found.thread_id,
+                found.id,
+                emoji,
+                actor_kind="agent",
+                actor_id=caller or "agent",
+            )
+            return _json(result)
+    except Exception:  # noqa: BLE001 - fall back to the legacy mailbox
+        pass
     return _json(mailbox.react(message_id, emoji, actor_kind="agent", actor_id=caller))
 
 

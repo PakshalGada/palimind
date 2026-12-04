@@ -1237,6 +1237,35 @@ function appendMessage(threadId: string, message: MessageV2): void {
   emit({ messages: { ...snapshot.messages, [threadId]: next } });
 }
 
+function replaceMessage(threadId: string, message: MessageV2): void {
+  const list = snapshot.messages[threadId] || [];
+  const index = list.findIndex((item) => item.id === message.id);
+  if (index < 0) return;
+  const next = [...list];
+  next[index] = message;
+  emit({ messages: { ...snapshot.messages, [threadId]: next } });
+}
+
+export async function toggleReaction(
+  threadId: string,
+  messageId: string,
+  emoji: string,
+): Promise<void> {
+  const found = (snapshot.messages[threadId] || []).find((item) => item.id === messageId);
+  const reacted = (found?.reactions || []).some(
+    (item) =>
+      item.emoji === emoji && item.actor_kind === 'user' && item.actor_id === 'local-user',
+  );
+  try {
+    const data = reacted
+      ? await agentsV2Api.unreactToMessage(threadId, messageId, emoji)
+      : await agentsV2Api.reactToMessage(threadId, messageId, emoji);
+    replaceMessage(threadId, data.message);
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
 function ensureLive(threadId: string, runId: string): LiveRunV2 {
   const existing = snapshot.live[threadId];
   if (existing) return existing;
@@ -1431,6 +1460,11 @@ function handleEvent(event: AgentEventV2): void {
     case 'message.created': {
       const message = data as unknown as MessageV2;
       if (message?.id && message.thread_id) appendMessage(message.thread_id, message);
+      break;
+    }
+    case 'message.reacted': {
+      const message = (data.message || data) as unknown as MessageV2;
+      if (message?.id && message.thread_id) replaceMessage(message.thread_id, message);
       break;
     }
     case 'message.delta': {

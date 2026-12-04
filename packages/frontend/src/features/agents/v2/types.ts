@@ -111,6 +111,24 @@ export interface ThreadV2 {
   updated_at: string;
 }
 
+export interface MessageReactionV2 {
+  emoji: string;
+  actor_kind: string;
+  actor_id: string;
+  created_at?: string;
+}
+
+export interface ReactionGroupV2 {
+  emoji: string;
+  count: number;
+  actors: { kind: string; id: string }[];
+}
+
+export interface ReactionResponseV2 {
+  message: MessageV2;
+  reactions: ReactionGroupV2[];
+}
+
 export interface MessageV2 {
   id: string;
   thread_id: string;
@@ -121,7 +139,7 @@ export interface MessageV2 {
   attachments: Record<string, unknown>[];
   task_id: string;
   reply_to: string;
-  reactions: Record<string, unknown>[];
+  reactions: MessageReactionV2[];
   created_at: string;
   edited_at: string | null;
   deleted_at: string | null;

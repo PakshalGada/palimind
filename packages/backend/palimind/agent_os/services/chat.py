@@ -54,6 +54,99 @@ def messages(thread_id: str, *, limit: int = 200, before: str = "") -> list[Mess
     return thread_store.list_messages(thread_id, limit=limit, before=before)
 
 
+def message(thread_id: str, message_id: str) -> Message:
+    get_thread(thread_id)
+    found = thread_store.get_message(message_id)
+    if found is None or str(found.thread_id) != str(thread_id):
+        raise NotFoundError(f"Message not found: {message_id}")
+    return found
+
+
+def reaction_summary(item: Message) -> list[dict[str, Any]]:
+    """Aggregate raw reactions by emoji while preserving first-seen order."""
+    groups: dict[str, dict[str, Any]] = {}
+    for raw in item.reactions:
+        if not isinstance(raw, dict):
+            continue
+        emoji = str(raw.get("emoji") or "")
+        if not emoji:
+            continue
+        group = groups.setdefault(emoji, {"emoji": emoji, "count": 0, "actors": []})
+        group["count"] += 1
+        group["actors"].append(
+            {
+                "kind": str(raw.get("actor_kind") or "user"),
+                "id": str(raw.get("actor_id") or ""),
+            }
+        )
+    return list(groups.values())
+
+
+def _reaction_payload(item: Message) -> dict[str, Any]:
+    return {
+        "message": item.to_dict(),
+        "reactions": reaction_summary(item),
+    }
+
+
+def react(
+    thread_id: str,
+    message_id: str,
+    emoji: str,
+    *,
+    actor_kind: str = "user",
+    actor_id: str = "",
+) -> dict[str, Any]:
+    message(thread_id, message_id)
+    try:
+        updated = thread_store.react_to_message(
+            message_id, emoji, actor_kind=actor_kind, actor_id=actor_id
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    if updated is None:
+        raise NotFoundError(f"Message not found: {message_id}")
+    payload = _reaction_payload(updated)
+    ev.publish_sync(
+        ev.MESSAGE_REACTED,
+        {
+            "thread_id": thread_id,
+            "message_id": message_id,
+            **payload,
+        },
+    )
+    return payload
+
+
+def unreact(
+    thread_id: str,
+    message_id: str,
+    emoji: str,
+    *,
+    actor_kind: str = "user",
+    actor_id: str = "",
+) -> dict[str, Any]:
+    message(thread_id, message_id)
+    try:
+        updated = thread_store.remove_reaction(
+            message_id, emoji, actor_kind=actor_kind, actor_id=actor_id
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    if updated is None:
+        raise NotFoundError(f"Message not found: {message_id}")
+    payload = _reaction_payload(updated)
+    ev.publish_sync(
+        ev.MESSAGE_REACTED,
+        {
+            "thread_id": thread_id,
+            "message_id": message_id,
+            **payload,
+        },
+    )
+    return payload
+
+
 def send_message(
     agent_id: str,
     text: str,
