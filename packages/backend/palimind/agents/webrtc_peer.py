@@ -217,6 +217,8 @@ class FakePeer:
         self.answer: str = ""
         self.ice: list[dict[str, Any]] = []
         self.frames: list[bytes] = []
+        self.dropped = 0
+        self.queue_max = 4
         self.closed = False
 
     async def start_offer(self) -> dict[str, Any]:
@@ -252,7 +254,16 @@ class FakePeer:
 
     def push_image(self, image: bytes) -> dict[str, Any]:
         self.frames.append(bytes(image))
-        return {"frames": len(self.frames), "width": self.width, "height": self.height}
+        if len(self.frames) > self.queue_max:
+            removed = len(self.frames) - self.queue_max
+            self.frames = self.frames[-self.queue_max :]
+            self.dropped += removed
+        return {
+            "frames": len(self.frames),
+            "dropped": self.dropped,
+            "width": self.width,
+            "height": self.height,
+        }
 
     def status(self) -> dict[str, Any]:
         return {
@@ -260,6 +271,7 @@ class FakePeer:
             "available": True,
             "connection": "connected" if self.answer else "new",
             "frames": len(self.frames),
+            "dropped": self.dropped,
             "candidates": len(self.ice),
             "codec": "vp8",
             "width": self.width,

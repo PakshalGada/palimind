@@ -259,7 +259,18 @@ Full skill instructions are no longer concatenated into every prompt.
   returns an actionable install hint. `FakePeer` keeps signaling deterministic.
 - `webrtc` extra: `pip install -e .[webrtc]` (aiortc).
 
-### 18. Context and usage
+### 18. Multi-viewer SFU
+
+- `agents/media_sfu.py` fans one producer frame out to many viewer peers.
+- Each viewer has its own aiortc peer and bounded frame queue; a slow viewer
+  drops its oldest frame instead of blocking the producer.
+- `POST /relay/session/{id}/sfu/start`, `POST .../sfu/viewers`,
+  `.../sfu/viewers/{vid}/answer|ice`, `POST .../sfu/frame`,
+  `GET .../sfu/status`, DELETE a viewer, and `POST .../sfu/stop`.
+- Start/frame/remove/stop require `manage`; answer/ICE use the session's view
+  permission. `FakePeer` keeps fan-out and backpressure deterministic.
+
+### 19. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

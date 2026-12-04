@@ -62,6 +62,7 @@ class RelaySession:
     video_packets: list[dict[str, Any]] = None  # type: ignore[assignment]
     video_seq: int = 0
     peer: Any | None = None
+    sfu: Any | None = None
 
     def __post_init__(self) -> None:
         if self.ice is None:
@@ -255,6 +256,11 @@ class RelayGateway:
                 session.peer.close()
             except Exception:  # noqa: BLE001
                 pass
+        if session is not None and session.sfu is not None:
+            try:
+                session.sfu.close()
+            except Exception:  # noqa: BLE001
+                pass
         return session is not None
 
     def _live(self, session_id: str) -> RelaySession:
@@ -421,6 +427,72 @@ class RelayGateway:
         if session.peer is None:
             return {"session_id": session.id, "started": False}
         return {"session_id": session.id, "started": True, **session.peer.status()}
+
+    def start_sfu(
+        self,
+        session_id: str,
+        *,
+        width: int = 1280,
+        height: int = 720,
+        fps: int = 15,
+        max_viewers: int = 8,
+    ) -> dict[str, Any]:
+        session = self._live(session_id)
+        from palimind.agents.media_sfu import MediaSFU
+
+        if session.sfu is None:
+            session.sfu = MediaSFU(
+                max_viewers=max_viewers, width=width, height=height, fps=fps
+            )
+        return {"session_id": session.id, "sfu": session.sfu.status()}
+
+    async def add_sfu_viewer(
+        self, session_id: str, viewer_id: str, *, peer: Any | None = None
+    ) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.sfu is None:
+            raise RelayError("SFU is not started")
+        offer = await session.sfu.add_viewer(viewer_id, peer=peer)
+        return {"session_id": session.id, **offer}
+
+    async def sfu_answer(self, session_id: str, viewer_id: str, sdp: str) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.sfu is None:
+            raise RelayError("SFU is not started")
+        return await session.sfu.set_answer(viewer_id, sdp)
+
+    async def sfu_ice(
+        self, session_id: str, viewer_id: str, candidate: dict[str, Any]
+    ) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.sfu is None:
+            raise RelayError("SFU is not started")
+        return await session.sfu.add_ice(viewer_id, candidate)
+
+    def publish_sfu(self, session_id: str, image: bytes) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.sfu is None:
+            raise RelayError("SFU is not started")
+        return session.sfu.publish(image)
+
+    def sfu_status(self, session_id: str) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.sfu is None:
+            return {"session_id": session.id, "started": False}
+        return {"session_id": session.id, "started": True, **session.sfu.status()}
+
+    def remove_sfu_viewer(self, session_id: str, viewer_id: str) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.sfu is None:
+            raise RelayError("SFU is not started")
+        return {"removed": session.sfu.remove_viewer(viewer_id), "viewer_id": viewer_id}
+
+    def stop_sfu(self, session_id: str) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.sfu is not None:
+            session.sfu.close()
+            session.sfu = None
+        return {"session_id": session.id, "stopped": True}
 
     def add_frame(self, session_id: str, data: bytes) -> dict[str, Any]:
         session = self._live(session_id)

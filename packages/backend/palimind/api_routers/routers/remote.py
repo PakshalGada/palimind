@@ -55,6 +55,7 @@ CAPABILITIES = (
     "connectors",
     "video-track",
     "webrtc-peer",
+    "sfu",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -176,6 +177,11 @@ class VideoStartIn(BaseModel):
     height: int = 720
     fps: int = 15
     bitrate: int = 1_500_000
+    max_viewers: int = 8
+
+
+class ViewerIn(BaseModel):
+    viewer_id: str
 
 
 @router.get("/capabilities")
@@ -527,6 +533,122 @@ def relay_video_packets(
         return {"packets": remote_relay.relay.video_since(session_id, since)}
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/sfu/start")
+def sfu_start(
+    request: Request, session_id: str, payload: VideoStartIn
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    try:
+        return {
+            "sfu": remote_relay.relay.start_sfu(
+                session_id,
+                width=payload.width,
+                height=payload.height,
+                fps=payload.fps,
+                max_viewers=payload.max_viewers,
+            )
+        }
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/sfu/viewers", status_code=201)
+async def sfu_add_viewer(
+    request: Request, session_id: str, payload: ViewerIn
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    try:
+        return {
+            "viewer": await remote_relay.relay.add_sfu_viewer(
+                session_id, payload.viewer_id
+            )
+        }
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/sfu/viewers/{viewer_id}/answer")
+async def sfu_answer(
+    request: Request, session_id: str, viewer_id: str, payload: SdpIn
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return await remote_relay.relay.sfu_answer(session_id, viewer_id, payload.sdp)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/sfu/viewers/{viewer_id}/ice")
+async def sfu_ice(
+    request: Request, session_id: str, viewer_id: str, payload: IceIn
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return await remote_relay.relay.sfu_ice(
+            session_id,
+            viewer_id,
+            {
+                "candidate": payload.candidate,
+                "sdpMid": payload.sdpMid,
+                "sdpMLineIndex": payload.sdpMLineIndex,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/sfu/frame")
+async def sfu_frame(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    image = await request.body()
+    try:
+        return {"publish": remote_relay.relay.publish_sfu(session_id, image)}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/relay/session/{session_id}/sfu/status")
+def sfu_status(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return {"sfu": remote_relay.relay.sfu_status(session_id)}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.delete("/relay/session/{session_id}/sfu/viewers/{viewer_id}")
+def sfu_remove_viewer(request: Request, session_id: str, viewer_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    return remote_relay.relay.remove_sfu_viewer(session_id, viewer_id)
+
+
+@router.post("/relay/session/{session_id}/sfu/stop")
+def sfu_stop(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    return remote_relay.relay.stop_sfu(session_id)
 
 
 @router.post("/relay/session/{session_id}/peer/start")
