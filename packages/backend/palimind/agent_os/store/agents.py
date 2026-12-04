@@ -118,7 +118,9 @@ def get_agent_by_name(name: str) -> Agent | None:
     return _row_to_agent(row) if row is not None else None
 
 
-def list_agents(*, include_archived: bool = False) -> list[Agent]:
+def list_agents(
+    *, include_archived: bool = False, include_hidden: bool = False
+) -> list[Agent]:
     conn = schema.ensure_schema()
     try:
         sql = "SELECT * FROM agent_os_agents"
@@ -129,7 +131,10 @@ def list_agents(*, include_archived: bool = False) -> list[Agent]:
         rows = conn.execute(sql, params).fetchall()
     finally:
         conn.close()
-    return [_row_to_agent(row) for row in rows]
+    agents = [_row_to_agent(row) for row in rows]
+    if include_hidden:
+        return agents
+    return [agent for agent in agents if not agent.hidden_at]
 
 
 def update_agent(agent: Agent) -> Agent:

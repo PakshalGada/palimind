@@ -88,7 +88,23 @@ Full skill instructions are no longer concatenated into every prompt.
 - v2 caps the visible schema set at `PALIMIND_AGENT_SCHEMA_LIMIT` (default 24)
   and selects by the current request. Discovery still reaches the rest.
 
-### 7. Context and usage
+### 7. Groups, hidden agents, sections and side questions
+
+- `POST /api/v2/groups/{id}/route` selects one owner deterministically:
+  explicit recipient, existing task, reply author, the sole open task, the sole
+  available member, then the lead. Only the lead case needs a model decision.
+- Group commands accept `operation_id`; a message or task is created once and
+  a retry returns the first result.
+- Task metadata carries a `revision`. Reassignment increments it, `assign`
+  rejects a stale `expected_revision`, and a run from the old owner cannot
+  finalize the corrected task.
+- Agents have `hidden_at` and `section_id`. Hidden agents disappear from the
+  roster, refuse chat/task/side-question work, and keep their data until
+  unhidden. Sections support list/create/rename/delete and assignment.
+- `POST /api/v2/agents/{id}/side-questions` answers from the profile and the
+  recent chat with no tools and no transcript write.
+
+### 8. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context
@@ -110,9 +126,9 @@ in the prompt, skill index vs body, essential memory, tool discovery, the
 
 ## Remaining gaps (deliberately not in this pass)
 
-- v2 uses `AgentModel.fallback` when the primary provider is not installed, but
-  it does not yet retry a turn after a runtime provider error.
-- v2 groups are collaboration records; deterministic channel routing and
-  agent-to-agent reply aggregation still live in the legacy runtime.
-- v2 hidden-agent semantics, sections and side questions are legacy-only.
+- v2 uses `AgentModel.fallback` when the primary provider is not installed and
+  retries once when a turn fails before producing text or a tool call. A turn
+  that already did work is never replayed.
+- v2 groups route and track tasks, but they do not yet run a full shared
+  channel transcript loop with member-to-member reply aggregation.
 - The mobile app is out of scope.

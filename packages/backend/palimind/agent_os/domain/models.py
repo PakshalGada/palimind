@@ -325,6 +325,8 @@ class Agent:
     policy: AgentPolicy = field(default_factory=AgentPolicy)
     workspace: AgentWorkspace = field(default_factory=AgentWorkspace)
     memory_scope: str = "agent"
+    hidden_at: str = ""
+    section_id: str = ""
     created_at: str = field(default_factory=utc_now)
     updated_at: str = field(default_factory=utc_now)
     archived_at: str | None = None
@@ -398,6 +400,8 @@ class Agent:
             "policy": self.policy.to_dict(),
             "workspace": self.workspace.to_dict(),
             "memory_scope": self.memory_scope,
+            "hidden_at": self.hidden_at,
+            "section_id": self.section_id,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
             "archived_at": self.archived_at,
@@ -421,6 +425,8 @@ class Agent:
             policy=AgentPolicy.from_dict(data.get("policy")),
             workspace=AgentWorkspace.from_dict(data.get("workspace")),
             memory_scope=_str(data.get("memory_scope"), "agent") or "agent",
+            hidden_at=_str(data.get("hidden_at")),
+            section_id=_str(data.get("section_id")),
             created_at=_str(data.get("created_at")) or utc_now(),
             updated_at=_str(data.get("updated_at")) or utc_now(),
             archived_at=_str(data.get("archived_at")) or None,

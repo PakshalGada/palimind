@@ -21,6 +21,7 @@ PREFIXES = {
     "policy": "pol",
     "memory": "mem",
     "group": "grp",
+    "section": "sec",
     "event": "evt",
 }
 
@@ -72,6 +73,10 @@ def memory_id() -> str:
 
 def group_id() -> str:
     return new_id("group")
+
+
+def section_id() -> str:
+    return new_id("section")
 
 
 def event_id() -> str:

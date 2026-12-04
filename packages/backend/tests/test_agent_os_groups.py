@@ -82,6 +82,98 @@ def test_group_members_messages_tasks_and_timeline() -> None:
     assert any("now owns" in item.get("text", "") for item in timeline if item["kind"] == "message")
 
 
+def test_group_routing_is_deterministic() -> None:
+    lead = _agent("lead")
+    writer = _agent("writer")
+    group = group_service.create_group(
+        {
+            "kind": "channel",
+            "name": "Routing",
+            "lead_agent_id": lead.id,
+            "members": [lead.id, writer.id],
+        }
+    )
+    explicit = group_service.route_message(group["id"], {"agent_id": writer.id})
+    assert explicit["reason"] == "explicit_recipient"
+    assert explicit["agent_id"] == writer.id
+
+    task = group_service.create_group_task(
+        group["id"], {"title": "Only task", "brief": "Do it", "agent_id": writer.id}
+    )
+    by_task = group_service.route_message(group["id"], {"task_id": task["id"]})
+    assert by_task["reason"] == "existing_task"
+    assert by_task["agent_id"] == writer.id
+
+    reply = group_service.post_message(
+        group["id"],
+        {"text": "From writer", "author_kind": "agent", "author_id": writer.id},
+    )
+    by_reply = group_service.route_message(group["id"], {"reply_to": reply["id"]})
+    assert by_reply["reason"] == "reply_author"
+    assert by_reply["agent_id"] == writer.id
+
+    work_service.close_task(task["id"])
+    by_lead = group_service.route_message(group["id"], {"text": "Who takes this?"})
+    assert by_lead["reason"] == "lead_routing"
+    assert by_lead["needs_model_decision"] is True
+
+    solo = _agent("solo")
+    one = group_service.create_group(
+        {"kind": "channel", "name": "Solo", "members": [solo.id]}
+    )
+    by_member = group_service.route_message(one["id"], {"text": "Only one"})
+    assert by_member["reason"] == "sole_available_member"
+    assert by_member["agent_id"] == solo.id
+
+
+def test_group_receipts_make_commands_idempotent() -> None:
+    agent = _agent("receipts")
+    group = group_service.create_group(
+        {"kind": "channel", "name": "Receipts", "members": [agent.id]}
+    )
+    first = group_service.post_message(
+        group["id"], {"text": "Hello", "operation_id": "op-message"}
+    )
+    again = group_service.post_message(
+        group["id"], {"text": "Hello", "operation_id": "op-message"}
+    )
+    assert again["id"] == first["id"]
+    assert again["duplicate"] is True
+
+    task = group_service.create_group_task(
+        group["id"],
+        {"title": "Once", "brief": "Do it once", "operation_id": "op-task"},
+    )
+    duplicate = group_service.create_group_task(
+        group["id"],
+        {"title": "Once", "brief": "Do it once", "operation_id": "op-task"},
+    )
+    assert duplicate["id"] == task["id"]
+
+
+def test_task_revision_blocks_a_stale_assignment() -> None:
+    from palimind.agent_os.domain.errors import ConflictError
+
+    first = _agent("first")
+    second = _agent("second")
+    group = group_service.create_group(
+        {"kind": "channel", "name": "Revisions", "members": [first.id, second.id]}
+    )
+    task = group_service.create_group_task(
+        group["id"], {"title": "Revise", "brief": "First pass", "agent_id": first.id}
+    )
+    assigned = group_service.assign_task(group["id"], task["id"], second.id, expected_revision=1)
+    assert assigned["agent"]["id"] == second.id
+    assert assigned["metadata"]["revision"] == 2
+
+    try:
+        group_service.assign_task(group["id"], task["id"], first.id, expected_revision=1)
+    except ConflictError:
+        pass
+    else:  # pragma: no cover - the guard must fire
+        raise AssertionError("stale revision was accepted")
+
+
 def test_handoff_carries_evidence_and_visible_ownership() -> None:
     research = _agent("research")
     writer = _agent("writer")

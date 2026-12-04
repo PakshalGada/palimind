@@ -264,6 +264,106 @@ def test_backup_provider_takes_over_when_primary_is_unavailable() -> None:
     assert result["run"].model == "fake-large"
 
 
+def test_runtime_error_fails_over_only_before_work() -> None:
+    from palimind.agent_os.engine.provider import ProviderError
+
+    class FailingProvider:
+        id = "broken"
+        capabilities = ProviderCapabilities(tools=True, streaming=True)
+
+        async def list_models(self):
+            return []
+
+        async def start_session(self, thread_id: str, **_: Any) -> str:
+            return thread_id
+
+        async def resume_session(self, thread_id: str, session_id: str, **_: Any) -> str:
+            return session_id or thread_id
+
+        async def send_turn(self, *args: Any, **kwargs: Any):
+            raise ProviderError("provider crashed")
+            yield  # pragma: no cover
+
+        async def close(self) -> None:
+            return None
+
+    agent = agent_service.create_agent(
+        {
+            "name": f"failover-{_SEQ + 1}",
+            "display_name": "Failover",
+            "model": {
+                "provider": "broken",
+                "model": "broken-model",
+                "fallback": [{"provider": "fake", "model": "fake-large"}],
+            },
+            "capabilities": {"tool_packs": ["custom"]},
+        }
+    )
+    provider = ScriptedProvider([[ProviderEvent("message", {"text": "recovered"})]])
+    broken = FailingProvider()
+
+    def factory(pid: str):
+        return broken if pid == "broken" else (provider if pid == "fake" else None)
+
+    engine = AgentEngine(provider_factory=factory)
+    result = asyncio.run(chat.send_and_wait(agent.id, "hi", engine=engine))
+    assert result["run"].status is RunStatus.COMPLETED
+    assert result["run"].output == "recovered"
+    assert result["run"].model == "fake-large"
+
+
+def test_side_question_is_ephemeral() -> None:
+    from palimind.agent_os.services import side_questions
+    from palimind.agent_os.store import threads as v2_threads
+
+    agent = _agent()
+    thread = v2_threads.ensure_thread(agent.id)
+    before = v2_threads.count_messages(thread.id)
+    provider = ScriptedProvider([[ProviderEvent("message", {"text": "It is ready."})]])
+    result = asyncio.run(
+        side_questions.ask(
+            agent.id,
+            "Is the release ready?",
+            provider_factory=lambda _pid: provider,
+        )
+    )
+    assert result["answer"] == "It is ready."
+    assert v2_threads.count_messages(thread.id) == before
+
+
+def test_hidden_agents_leave_the_roster_and_refuse_work() -> None:
+    from palimind.agent_os.services import chat as chat_service
+    from palimind.agent_os.store import agents as v2_agents
+
+    agent = _agent()
+    hidden = agent_service.hide_agent(agent.id)
+    assert hidden.hidden_at
+    assert agent.id not in {item.id for item in v2_agents.list_agents()}
+    assert agent.id in {item["id"] for item in agent_service.list_hidden()}
+    try:
+        chat_service.send_message(agent.id, "hello")
+    except Exception as exc:
+        assert "hidden" in str(exc).lower()
+    else:  # pragma: no cover - the guard must fire
+        raise AssertionError("hidden agent accepted work")
+    agent_service.unhide_agent(agent.id)
+    assert agent.id in {item.id for item in v2_agents.list_agents()}
+
+
+def test_sections_group_and_unassign_agents() -> None:
+    from palimind.agent_os.services import sections as section_service
+
+    agent = _agent()
+    section = section_service.create_section("Research")
+    assigned = section_service.assign_agent(agent.id, section["id"])
+    assert assigned["section_id"] == section["id"]
+    assert section_service.list_sections()[0]["name"] == "Research"
+    section_service.delete_section(section["id"])
+    from palimind.agent_os.store import agents as v2_agents
+
+    assert v2_agents.get_agent(agent.id).section_id == ""
+
+
 def test_compact_messages_keeps_system_and_newest() -> None:
     messages = [{"role": "system", "content": "system"}] + [
         {

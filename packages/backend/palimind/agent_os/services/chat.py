@@ -67,6 +67,8 @@ def send_message(
     agent = agent_service.get_agent(agent_id)
     if agent.archived_at:
         raise ValidationError("This agent is archived. Restore it before sending work.")
+    if agent.hidden_at:
+        raise ValidationError("This agent is hidden. Restore it before sending work.")
     if agent.status == AgentStatus.DISABLED:
         raise ValidationError("This agent is disabled. Enable it before sending work.")
 
@@ -128,7 +130,9 @@ async def _run(
     control: RunControl,
 ) -> None:
     try:
-        await engine.run(agent, thread, run, user_text=text, control=control)
+        from palimind.agent_os.services.failover import run_with_failover
+
+        await run_with_failover(engine, agent, thread, run, text, control)
     except asyncio.CancelledError:
         raise
     except Exception:  # noqa: BLE001 - engine already records run.failed

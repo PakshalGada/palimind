@@ -31,6 +31,7 @@ from palimind.agent_os.services import memory as memory_service
 from palimind.agent_os.services import policy as policy_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import reviews as review_service
+from palimind.agent_os.services import sections as section_service
 from palimind.agent_os.services import teach as teach_service
 from palimind.agent_os.services import triggers as trigger_service
 from palimind.agent_os.services import usage as usage_service
@@ -575,6 +576,17 @@ async def replay_teach(session_id: str, payload: dto.TeachReplayIn | None = None
     return {}
 
 
+@router.post("/agents/{agent_id}/side-questions")
+async def side_question(agent_id: str, payload: dto.SideQuestionIn) -> dict[str, Any]:
+    try:
+        from palimind.agent_os.services import side_questions as side_service
+
+        return await side_service.ask(agent_id, payload.question, earlier=payload.earlier)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
 # ── groups ───────────────────────────────────────────────────────────────
 
 
@@ -664,6 +676,15 @@ def group_timeline(group_id: str, limit: int = 100) -> dict[str, Any]:
     return {}
 
 
+@router.post("/groups/{group_id}/route")
+def route_group_message(group_id: str, payload: dto.GroupMessageIn) -> dict[str, Any]:
+    try:
+        return {"route": group_service.route_message(group_id, dto.dump(payload))}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
 @router.get("/groups/{group_id}/tasks")
 def group_tasks(group_id: str) -> dict[str, Any]:
     try:
@@ -685,7 +706,14 @@ def create_group_task(group_id: str, payload: dto.GroupTaskIn) -> dict[str, Any]
 @router.post("/groups/{group_id}/tasks/{task_id}/assign")
 def assign_group_task(group_id: str, task_id: str, payload: dto.AssignTaskIn) -> dict[str, Any]:
     try:
-        return {"task": group_service.assign_task(group_id, task_id, payload.agent_id)}
+        return {
+            "task": group_service.assign_task(
+                group_id,
+                task_id,
+                payload.agent_id,
+                expected_revision=payload.expected_revision,
+            )
+        }
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     return {}
@@ -915,6 +943,70 @@ def restore_agent(agent_id: str) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     return {"agent": agent.to_dict()}
+
+
+@router.post("/agents/{agent_id}/hide")
+def hide_agent(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.hide_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"agent": agent.to_dict()}
+
+
+@router.post("/agents/{agent_id}/unhide")
+def unhide_agent(agent_id: str) -> dict[str, Any]:
+    try:
+        agent = agent_service.unhide_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {"agent": agent.to_dict()}
+
+
+@router.get("/agents-hidden")
+def hidden_agents() -> dict[str, Any]:
+    return {"agents": agent_service.list_hidden()}
+
+
+@router.get("/agent-sections")
+def list_agent_sections() -> dict[str, Any]:
+    return {"sections": section_service.list_sections()}
+
+
+@router.post("/agent-sections", status_code=201)
+def create_agent_section(payload: dto.SectionIn) -> dict[str, Any]:
+    try:
+        return {"section": section_service.create_section(payload.name, sort_order=payload.sort_order)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.patch("/agent-sections/{section_id}")
+def rename_agent_section(section_id: str, payload: dto.SectionIn) -> dict[str, Any]:
+    try:
+        return {"section": section_service.rename_section(section_id, payload.name)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.delete("/agent-sections/{section_id}")
+def delete_agent_section(section_id: str) -> dict[str, Any]:
+    try:
+        return section_service.delete_section(section_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
+@router.post("/agents/{agent_id}/section")
+def assign_agent_section(agent_id: str, payload: dto.SectionAssignIn) -> dict[str, Any]:
+    try:
+        return {"agent": section_service.assign_agent(agent_id, payload.section_id)}
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
 
 
 @router.delete("/agents/{agent_id}")

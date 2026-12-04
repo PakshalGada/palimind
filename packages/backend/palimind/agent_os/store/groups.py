@@ -229,6 +229,52 @@ def list_messages(group: Group, *, limit: int = 100) -> list[Message]:
     return thread_store.list_messages(thread.id, limit=limit)
 
 
+def get_receipt(operation_id: str) -> dict[str, Any] | None:
+    if not str(operation_id or "").strip():
+        return None
+    conn = schema.ensure_schema()
+    try:
+        row = conn.execute(
+            "SELECT * FROM agent_os_group_receipts WHERE operation_id = ?",
+            (str(operation_id),),
+        ).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row is not None else None
+
+
+def put_receipt(
+    operation_id: str,
+    *,
+    group_id: str,
+    actor_id: str,
+    kind: str,
+    result_id: str,
+) -> None:
+    if not str(operation_id or "").strip():
+        return
+    conn = schema.ensure_schema()
+    try:
+        with conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO agent_os_group_receipts
+                    (operation_id, group_id, actor_id, kind, result_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(operation_id),
+                    str(group_id),
+                    str(actor_id),
+                    str(kind),
+                    str(result_id),
+                    utc_now(),
+                ),
+            )
+    finally:
+        conn.close()
+
+
 def new_group(
     *,
     kind: GroupKind | str,

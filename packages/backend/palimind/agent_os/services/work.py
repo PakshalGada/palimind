@@ -469,6 +469,10 @@ def move_task(task_id: str, status: str) -> dict[str, Any]:
 
 def _finalize_task(task_id: str, run: Run, thread: Thread, agent: Any) -> Task:
     task = work_store.require_task(task_id)
+    # A reassignment bumps the revision and changes the owner.  The old
+    # worker's result must not complete the corrected request.
+    if str(task.agent_id) != str(run.agent_id):
+        return task
     if run.status is RunStatus.COMPLETED:
         needs_review = bool(task.metadata.get("needs_review", True)) and bool(
             (run.output or "").strip()
@@ -506,7 +510,9 @@ async def _execute_task(
     control: RunControl,
 ) -> None:
     try:
-        await engine.run(agent, thread, run, user_text=text, control=control)
+        from palimind.agent_os.services.failover import run_with_failover
+
+        await run_with_failover(engine, agent, thread, run, text, control)
     except asyncio.CancelledError:
         pass
     except Exception:  # noqa: BLE001 - engine records run.failed
@@ -527,6 +533,8 @@ def run_task(
     if task.status in (TaskStatus.COMPLETED, TaskStatus.REVIEW):
         raise ConflictError("Reopen the task before running it again")
     agent = agent_service.get_agent(task.agent_id)
+    if agent.hidden_at:
+        raise ValidationError("This agent is hidden. Restore it before running work.")
     active = run_store.list_runs(
         agent_id=task.agent_id, task_id=task.id, status="running,waiting", limit=1
     )
@@ -673,6 +681,10 @@ def reassign_task(task_id: str, agent_id: str) -> dict[str, Any]:
             raise ValidationError("Unlink the goal before reassigning to another agent")
     task.agent_id = agent_id
     task.thread_id = ""
+    try:
+        task.metadata["revision"] = int(task.metadata.get("revision") or 1) + 1
+    except (TypeError, ValueError):
+        task.metadata["revision"] = 2
     work_store.update_task(task)
     view = task_view(task)
     _publish(ev.TASK_ASSIGNED, view)

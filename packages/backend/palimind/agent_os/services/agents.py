@@ -142,6 +142,8 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
         workspace_dir=str(workspace.get("dir") or data.get("workspace_dir") or "").strip(),
         avatar=_as_dict(data.get("avatar")) or {"type": "bot"},
     )
+    agent.hidden_at = str(data.get("hidden_at") or "")
+    agent.section_id = str(data.get("section_id") or "")
     agent.capabilities.mcp_servers = [
         str(item)
         for item in (capabilities.get("mcp_servers") or data.get("mcp_servers") or [])
@@ -244,9 +246,11 @@ def update_agent(agent_id: str, payload: dict[str, Any]) -> Agent:
     existing = get_agent(agent_id)
     data = _as_dict(payload)
 
-    for key in ("display_name", "role", "description", "memory_scope"):
+    for key in ("display_name", "role", "description", "memory_scope", "section_id"):
         if key in data:
             setattr(existing, key, str(data.get(key) or ""))
+    if "hidden_at" in data:
+        existing.hidden_at = str(data.get("hidden_at") or "")
     if "name" in data:
         existing.name = validate_name(str(data.get("name") or ""))
     if "avatar" in data:
@@ -307,6 +311,32 @@ def update_agent(agent_id: str, payload: dict[str, Any]) -> Agent:
     agent_store.update_agent(existing)
     _publish_sync(ev.AGENT_UPDATED, {"agent_id": existing.id, "fields": sorted(data)})
     return existing
+
+
+def hide_agent(agent_id: str) -> Agent:
+    from palimind.agent_os.domain.models import utc_now
+
+    agent = get_agent(agent_id)
+    agent.hidden_at = utc_now()
+    agent_store.update_agent(agent)
+    _publish_sync(ev.AGENT_UPDATED, {"agent_id": agent.id, "fields": ["hidden_at"]})
+    return agent
+
+
+def unhide_agent(agent_id: str) -> Agent:
+    agent = get_agent(agent_id)
+    agent.hidden_at = ""
+    agent_store.update_agent(agent)
+    _publish_sync(ev.AGENT_UPDATED, {"agent_id": agent.id, "fields": ["hidden_at"]})
+    return agent
+
+
+def list_hidden() -> list[dict[str, Any]]:
+    return [
+        agent_summary(agent)
+        for agent in agent_store.list_agents(include_hidden=True)
+        if agent.hidden_at
+    ]
 
 
 def archive_agent(agent_id: str) -> Agent:

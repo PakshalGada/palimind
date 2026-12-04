@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from palimind.agent_os.domain import events as ev
-from palimind.agent_os.domain.errors import ValidationError
-from palimind.agent_os.domain.models import Group, GroupKind
+from palimind.agent_os.domain.errors import ConflictError, ValidationError
+from palimind.agent_os.domain.models import AgentStatus, Group, GroupKind, TaskStatus
 from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import read_models
 from palimind.agent_os.services import work as work_service
@@ -166,6 +166,15 @@ def post_message(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         raise ValidationError("Message text is required")
     author_kind = str(payload.get("author_kind") or "user")
     author_id = str(payload.get("author_id") or "user")
+    operation_id = str(payload.get("operation_id") or "").strip()
+    if operation_id:
+        receipt = group_store.get_receipt(operation_id)
+        if receipt is not None:
+            from palimind.agent_os.store import threads as thread_store
+
+            existing = thread_store.get_message(str(receipt.get("result_id") or ""))
+            if existing is not None:
+                return {**existing.to_dict(), "duplicate": True}
     if author_kind == "agent":
         agent_service.get_agent(author_id)
     message = group_store.post_message(
@@ -174,6 +183,13 @@ def post_message(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         author_id=author_id,
         content=content,
         task_id=str(payload.get("task_id") or ""),
+    )
+    group_store.put_receipt(
+        operation_id,
+        group_id=group.id,
+        actor_id=author_id,
+        kind="message",
+        result_id=message.id,
     )
     _publish(
         ev.GROUP_MESSAGE,
@@ -187,19 +203,136 @@ def _ensure_member(group: Group, agent_id: str) -> None:
         raise ValidationError("That agent is not a member of this group")
 
 
+def _open_tasks(group: Group) -> list[Any]:
+    open_statuses = {
+        TaskStatus.BACKLOG,
+        TaskStatus.QUEUED,
+        TaskStatus.RUNNING,
+        TaskStatus.WAITING,
+        TaskStatus.REVIEW,
+    }
+    return [
+        task
+        for task in work_store.list_tasks(group_id=group.id, limit=200)[0]
+        if task.status in open_statuses
+    ]
+
+
+def _available_members(group: Group) -> list[str]:
+    available: list[str] = []
+    for member in group.members:
+        agent_id = str(member.get("agent_id") or "")
+        agent = agent_store.get_agent(agent_id) if agent_id else None
+        if agent is None or agent.archived_at or agent.status == AgentStatus.WORKING:
+            continue
+        available.append(agent_id)
+    return available
+
+
+def route_message(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Pick one owner without a model.
+
+    Order matches OpenBot: explicit recipient, task, reply author, the sole
+    open task, the sole available member, then the lead.  Only the last case
+    needs judgement; the caller can then run the lead's normal task turn.
+    """
+    group = group_store.require_group(group_id)
+    explicit = str(payload.get("agent_id") or "").strip()
+    if explicit:
+        _ensure_member(group, explicit)
+        return {"agent_id": explicit, "reason": "explicit_recipient", "group_id": group_id}
+
+    task_id = str(payload.get("task_id") or "").strip()
+    if task_id:
+        task = work_store.get_task(task_id)
+        if task is not None and str(task.group_id or "") == group_id:
+            _ensure_member(group, str(task.agent_id))
+            return {
+                "agent_id": str(task.agent_id),
+                "reason": "existing_task",
+                "task_id": task.id,
+                "group_id": group_id,
+            }
+
+    reply_to = str(payload.get("reply_to") or "").strip()
+    if reply_to:
+        from palimind.agent_os.store import threads as thread_store
+
+        message = thread_store.get_message(reply_to)
+        if message is not None:
+            if message.task_id:
+                task = work_store.get_task(message.task_id)
+                if task is not None and str(task.group_id or "") == group_id:
+                    _ensure_member(group, str(task.agent_id))
+                    return {
+                        "agent_id": str(task.agent_id),
+                        "reason": "reply_task",
+                        "task_id": task.id,
+                        "group_id": group_id,
+                    }
+            if message.author_kind == "agent" and message.author_id:
+                if any(str(item.get("agent_id")) == message.author_id for item in group.members):
+                    return {
+                        "agent_id": message.author_id,
+                        "reason": "reply_author",
+                        "group_id": group_id,
+                    }
+
+    open_tasks = _open_tasks(group)
+    if len(open_tasks) == 1:
+        task = open_tasks[0]
+        return {
+            "agent_id": str(task.agent_id),
+            "reason": "sole_open_task",
+            "task_id": task.id,
+            "group_id": group_id,
+        }
+
+    available = _available_members(group)
+    if len(available) == 1:
+        return {
+            "agent_id": available[0],
+            "reason": "sole_available_member",
+            "group_id": group_id,
+        }
+
+    if group.lead_agent_id:
+        return {
+            "agent_id": group.lead_agent_id,
+            "reason": "lead_routing",
+            "group_id": group_id,
+            "needs_model_decision": True,
+        }
+    raise ValidationError("channelLeadRequired")
+
+
 def create_group_task(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     group = group_store.require_group(group_id)
-    agent_id = str(payload.get("agent_id") or group.lead_agent_id or "")
-    if not agent_id:
-        raise ValidationError("Choose an owner for this task")
-    _ensure_member(group, agent_id)
+    operation_id = str(payload.get("operation_id") or "").strip()
+    if operation_id:
+        receipt = group_store.get_receipt(operation_id)
+        if receipt is not None and str(receipt.get("kind")) == "task":
+            return work_service.get_task(str(receipt.get("result_id") or ""))
+    route = route_message(group_id, payload)
+    agent_id = str(route["agent_id"])
+    metadata = dict(payload.get("metadata") or {})
+    metadata.setdefault("revision", 1)
+    metadata.setdefault("routing_reason", route.get("reason"))
     task = work_service.create_task(
         agent_id,
         {
             **payload,
             "group_id": group_id,
             "origin": payload.get("origin") or "channel",
+            "metadata": metadata,
         },
+    )
+    group_store.put_receipt(
+        operation_id,
+        group_id=group_id,
+        actor_id=str(payload.get("author_id") or "user"),
+        kind="task",
+        result_id=task["id"],
     )
     _publish(ev.GROUP_TASK, {"group_id": group_id, "task_id": task["id"], "agent_id": agent_id})
     group_store.post_message(
@@ -212,13 +345,26 @@ def create_group_task(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     return task
 
 
-def assign_task(group_id: str, task_id: str, agent_id: str) -> dict[str, Any]:
+def assign_task(
+    group_id: str,
+    task_id: str,
+    agent_id: str,
+    expected_revision: int | None = None,
+) -> dict[str, Any]:
     group = group_store.require_group(group_id)
     _ensure_member(group, agent_id)
     task = work_store.require_task(task_id)
+    current_revision = int(task.metadata.get("revision") or 1)
+    if expected_revision is not None and int(expected_revision) != current_revision:
+        raise ConflictError(
+            f"Task revision changed (expected {expected_revision}, now {current_revision})"
+        )
     if task.agent_id != agent_id:
         task = work_store.require_task(work_service.reassign_task(task_id, agent_id)["id"])
+    else:
+        task.metadata["revision"] = current_revision + 1
     task.group_id = group_id
+    task.metadata["routing_reason"] = "reassign"
     work_store.update_task(task)
     view = work_service.get_task(task_id)
     group_store.post_message(

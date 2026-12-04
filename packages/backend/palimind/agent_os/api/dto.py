@@ -237,6 +237,20 @@ class TeachReplayIn(BaseModel):
     dry_run: bool = False
 
 
+class SectionIn(BaseModel):
+    name: str
+    sort_order: int = 0
+
+
+class SectionAssignIn(BaseModel):
+    section_id: str = ""
+
+
+class SideQuestionIn(BaseModel):
+    question: str
+    earlier: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class GroupCreateIn(BaseModel):
     model_config = ConfigDict(extra="allow")
     kind: str = "team"
@@ -260,6 +274,9 @@ class GroupMessageIn(BaseModel):
     author_kind: str = "user"
     author_id: str = "user"
     task_id: str = ""
+    reply_to: str = ""
+    operation_id: str = ""
+    agent_id: str = ""
 
 
 class GroupMemberIn(BaseModel):
@@ -276,10 +293,15 @@ class GroupTaskIn(BaseModel):
     priority: int = 0
     origin: str = "channel"
     metadata: dict[str, Any] = Field(default_factory=dict)
+    reply_to: str = ""
+    task_id: str = ""
+    operation_id: str = ""
+    expected_revision: int | None = None
 
 
 class AssignTaskIn(BaseModel):
     agent_id: str
+    expected_revision: int | None = None
 
 
 class HandoffIn(BaseModel):
