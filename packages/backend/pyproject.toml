@@ -71,6 +71,9 @@ data = [
 browser = [
     "playwright>=1.40",
 ]
+webrtc = [
+    "aiortc>=1.9",
+]
 hotkey = [
     "pynput>=1.7.6",
     "pyperclip>=1.9.0",
@@ -87,6 +90,7 @@ all = [
     "duckdb>=1.0",
     "matplotlib>=3.8",
     "playwright>=1.40",
+    "aiortc>=1.9",
     "pynput>=1.7.6",
     "pyperclip>=1.9.0",
     "requests>=2.32.0",

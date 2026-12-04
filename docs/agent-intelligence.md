@@ -247,7 +247,19 @@ Full skill instructions are no longer concatenated into every prompt.
   them to viewers; the ready message advertises `video_codec`.
 - `FakeVideoEncoder` keeps packet tests deterministic.
 
-### 17. Context and usage
+### 17. Real WebRTC peer
+
+- `agents/webrtc_peer.py` wraps aiortc (`webrtc` optional extra) with a real
+  `RTCPeerConnection`, ICE gathering, DTLS/SRTP and a VP8 video track.
+- `POST /relay/session/{id}/peer/start` creates the server offer and ICE
+  candidates; `peer/answer` accepts the viewer answer; `peer/ice` exchanges
+  candidates; `peer/frame` pushes a captured image into the live track;
+  `peer/status` reports connection/ICE state.
+- aiortc is optional: without it the rest of the relay still works and the API
+  returns an actionable install hint. `FakePeer` keeps signaling deterministic.
+- `webrtc` extra: `pip install -e .[webrtc]` (aiortc).
+
+### 18. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

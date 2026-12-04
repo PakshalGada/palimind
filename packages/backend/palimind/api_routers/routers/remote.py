@@ -54,6 +54,7 @@ CAPABILITIES = (
     "accounts",
     "connectors",
     "video-track",
+    "webrtc-peer",
 )
 ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
 
@@ -524,6 +525,87 @@ def relay_video_packets(
     _relay_session(request, session_id)
     try:
         return {"packets": remote_relay.relay.video_since(session_id, since)}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/peer/start")
+async def peer_start(
+    request: Request, session_id: str, payload: VideoStartIn
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    try:
+        peer = await remote_relay.relay.start_peer(
+            session_id,
+            width=payload.width,
+            height=payload.height,
+            fps=payload.fps,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "peer": {
+            key: value
+            for key, value in peer.items()
+            if key in ("sdp", "type", "ice", "codec", "width", "height", "fps")
+        }
+    }
+
+
+@router.post("/relay/session/{session_id}/peer/answer")
+async def peer_answer(
+    request: Request, session_id: str, payload: SdpIn
+) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return await remote_relay.relay.set_peer_answer(session_id, payload.sdp)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/peer/ice")
+async def peer_ice(request: Request, session_id: str, payload: IceIn) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return await remote_relay.relay.add_peer_ice(
+            session_id,
+            {
+                "candidate": payload.candidate,
+                "sdpMid": payload.sdpMid,
+                "sdpMLineIndex": payload.sdpMLineIndex,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/relay/session/{session_id}/peer/frame")
+async def peer_frame(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    session = _relay_session(request, session_id)
+    _require(request, session.agent_id, "manage")
+    image = await request.body()
+    try:
+        return {"track": remote_relay.relay.push_peer_image(session_id, image)}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/relay/session/{session_id}/peer/status")
+def peer_status(request: Request, session_id: str) -> dict[str, Any]:
+    from palimind.agents import remote_relay
+
+    _relay_session(request, session_id)
+    try:
+        return {"peer": remote_relay.relay.peer_status(session_id)}
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

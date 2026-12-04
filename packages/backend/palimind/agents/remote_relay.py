@@ -61,6 +61,7 @@ class RelaySession:
     video_encoder: Any | None = None
     video_packets: list[dict[str, Any]] = None  # type: ignore[assignment]
     video_seq: int = 0
+    peer: Any | None = None
 
     def __post_init__(self) -> None:
         if self.ice is None:
@@ -249,6 +250,11 @@ class RelayGateway:
                 session.video_encoder.close()
             except Exception:  # noqa: BLE001
                 pass
+        if session is not None and session.peer is not None:
+            try:
+                session.peer.close()
+            except Exception:  # noqa: BLE001
+                pass
         return session is not None
 
     def _live(self, session_id: str) -> RelaySession:
@@ -362,6 +368,59 @@ class RelayGateway:
             for item in session.video_packets
             if int(item.get("seq") or 0) > max(0, int(since or 0))
         ]
+
+    async def start_peer(
+        self,
+        session_id: str,
+        *,
+        width: int = 1280,
+        height: int = 720,
+        fps: int = 15,
+        peer: Any | None = None,
+    ) -> dict[str, Any]:
+        session = self._live(session_id)
+        if peer is None:
+            from palimind.agents.webrtc_peer import AioRTCPeer
+
+            peer = AioRTCPeer(width=width, height=height, fps=fps)
+        if session.peer is not None:
+            try:
+                session.peer.close()
+            except Exception:  # noqa: BLE001
+                pass
+        session.peer = peer
+        offer = await peer.start_offer()
+        session.offer = {"type": "offer", "sdp": offer.get("sdp", "")}
+        if offer.get("codec"):
+            session.video_codec = str(offer["codec"])
+        return {**offer, "session_id": session.id}
+
+    async def set_peer_answer(self, session_id: str, sdp: str) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.peer is None:
+            raise RelayError("peer connection is not started")
+        await session.peer.set_answer(str(sdp or ""))
+        session.answer = {"type": "answer", "sdp": str(sdp or "")}
+        return {"session_id": session.id, "answer": session.answer}
+
+    async def add_peer_ice(self, session_id: str, candidate: dict[str, Any]) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.peer is None:
+            raise RelayError("peer connection is not started")
+        await session.peer.add_ice(candidate)
+        return {"session_id": session.id, "added": True}
+
+    def push_peer_image(self, session_id: str, image: bytes) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.peer is None:
+            raise RelayError("peer connection is not started")
+        return session.peer.push_image(bytes(image or b""))
+
+    def peer_status(self, session_id: str) -> dict[str, Any]:
+        session = self._live(session_id)
+        if session.peer is None:
+            return {"session_id": session.id, "started": False}
+        return {"session_id": session.id, "started": True, **session.peer.status()}
 
     def add_frame(self, session_id: str, data: bytes) -> dict[str, Any]:
         session = self._live(session_id)
