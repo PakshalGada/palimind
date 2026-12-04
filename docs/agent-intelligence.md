@@ -93,6 +93,9 @@ Full skill instructions are no longer concatenated into every prompt.
 - `POST /api/v2/groups/{id}/route` selects one owner deterministically:
   explicit recipient, existing task, reply author, the sole open task, the sole
   available member, then the lead. Only the lead case needs a model decision.
+- `POST /api/v2/groups/{id}/dispatch` posts a channel message, routes it, and
+  creates one queued task for the owner. The task result is posted back to the
+  channel; sibling tasks sharing a `request_id` are aggregated into one reply.
 - Group commands accept `operation_id`; a message or task is created once and
   a retry returns the first result.
 - Task metadata carries a `revision`. Reassignment increments it, `assign`
@@ -129,6 +132,10 @@ in the prompt, skill index vs body, essential memory, tool discovery, the
 - v2 uses `AgentModel.fallback` when the primary provider is not installed and
   retries once when a turn fails before producing text or a tool call. A turn
   that already did work is never replayed.
-- v2 groups route and track tasks, but they do not yet run a full shared
-  channel transcript loop with member-to-member reply aggregation.
+- v2 channels now have a shared transcript loop: dispatch posts the message,
+  creates one owned queued task, posts each member's answer, and waits for all
+  members of a request before posting one combined reply. The combined reply is
+  relayed to an agent requester when the original message came from an agent.
+- v2 channels do not yet mirror the legacy channel's full Stop/Resume/Reassign
+  control surface or read positions.
 - The mobile app is out of scope.

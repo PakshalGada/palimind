@@ -489,6 +489,13 @@ def _finalize_task(task_id: str, run: Run, thread: Thread, agent: Any) -> Task:
         task.error = run.error or "Run failed"
     task.finished_at = utc_now()
     work_store.update_task(task)
+    if task.group_id:
+        try:
+            from palimind.agent_os.services import groups as group_service
+
+            group_service.on_task_finalized(task, run)
+        except Exception:  # noqa: BLE001 - channel delivery is best effort
+            pass
     view = task_view(task)
     _publish(ev.TASK_UPDATED, view)
     _publish(ev.WORK_CHANGED, {"scope": "task", "id": task.id})

@@ -667,6 +667,15 @@ def post_group_message(group_id: str, payload: dto.GroupMessageIn) -> dict[str, 
     return {}
 
 
+@router.post("/groups/{group_id}/dispatch", status_code=201)
+def dispatch_group_message(group_id: str, payload: dto.GroupMessageIn) -> dict[str, Any]:
+    try:
+        return group_service.dispatch_message(group_id, dto.dump(payload))
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return {}
+
+
 @router.get("/groups/{group_id}/timeline")
 def group_timeline(group_id: str, limit: int = 100) -> dict[str, Any]:
     try:

@@ -22,6 +22,7 @@ PREFIXES = {
     "memory": "mem",
     "group": "grp",
     "section": "sec",
+    "request": "req",
     "event": "evt",
 }
 

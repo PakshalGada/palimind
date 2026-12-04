@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from palimind.agent_os.domain import events as ev
+from palimind.agent_os.domain import ids
 from palimind.agent_os.domain.errors import ConflictError, ValidationError
 from palimind.agent_os.domain.models import AgentStatus, Group, GroupKind, TaskStatus
 from palimind.agent_os.services import agents as agent_service
@@ -335,14 +336,196 @@ def create_group_task(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         result_id=task["id"],
     )
     _publish(ev.GROUP_TASK, {"group_id": group_id, "task_id": task["id"], "agent_id": agent_id})
+    if not payload.get("silent"):
+        group_store.post_message(
+            group,
+            author_kind="system",
+            author_id="system",
+            content=f"Task assigned to {task['agent']['display_name'] or task['agent']['name']}: {task['title']}",
+            task_id=task["id"],
+        )
+    return task
+
+
+def _terminal(task: Any) -> bool:
+    return task.status.value in {"completed", "failed", "cancelled", "review"}
+
+
+def dispatch_message(group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Post a channel message and start one owned task for it.
+
+    A repeated ``operation_id`` returns the first message/task pair.  The task
+    is queued with ``auto_run`` so the trigger engine starts it when the owner
+    has capacity; tests can call ``work.run_task_and_wait`` directly.
+    """
+    group = group_store.require_group(group_id)
+    text = str(payload.get("text") or payload.get("content") or "").strip()
+    if not text:
+        raise ValidationError("Message text is required")
+    operation_id = str(payload.get("operation_id") or "").strip()
+    if operation_id:
+        receipt = group_store.get_receipt(operation_id)
+        if receipt is not None and str(receipt.get("kind")) == "dispatch":
+            task = work_service.get_task(str(receipt.get("result_id") or ""))
+            message_id = str(task.get("metadata", {}).get("channel_message_id") or "")
+            from palimind.agent_os.store import threads as thread_store
+
+            message = thread_store.get_message(message_id) if message_id else None
+            return {
+                "message": message.to_dict() if message is not None else None,
+                "task": task,
+                "duplicate": True,
+            }
+
+    message = post_message(
+        group_id,
+        {
+            **payload,
+            "operation_id": f"{operation_id}:message" if operation_id else "",
+            "author_kind": payload.get("author_kind") or "user",
+            "author_id": payload.get("author_id") or "user",
+        },
+    )
+    request_id = str(payload.get("request_id") or ids.new_id("request"))
+    route = route_message(group_id, {**payload, "text": text})
+    metadata = {
+        "channel": True,
+        "request_id": request_id,
+        "channel_message_id": message["id"],
+        "reply_to": message["id"],
+        "needs_review": False,
+        "routing_reason": route.get("reason"),
+        "auto_run": True,
+    }
+    task = create_group_task(
+        group_id,
+        {
+            "title": text.splitlines()[0][:120],
+            "brief": text,
+            "agent_id": route["agent_id"],
+            "origin": "channel",
+            "status": "queued",
+            "metadata": metadata,
+            "operation_id": f"{operation_id}:task" if operation_id else "",
+            "silent": True,
+        },
+    )
+    group_store.put_receipt(
+        operation_id,
+        group_id=group.id,
+        actor_id=str(payload.get("author_id") or "user"),
+        kind="dispatch",
+        result_id=str(task["id"]),
+    )
+    _publish(
+        ev.GROUP_TASK,
+        {"group_id": group_id, "task_id": task["id"], "agent_id": route["agent_id"]},
+    )
+    return {"message": message, "task": task, "route": route, "request_id": request_id}
+
+
+def on_task_finalized(task: Any, run: Any) -> None:
+    """Close the channel loop: post the answer and aggregate multi-member replies."""
+    if not str(task.group_id or ""):
+        return
+    group = group_store.get_group(task.group_id)
+    if group is None or group.kind != GroupKind.CHANNEL:
+        return
+    if not bool(task.metadata.get("channel")):
+        return
+    if bool(task.metadata.get("channel_result_posted")):
+        return
+    output = str(getattr(run, "output", "") or "").strip()
+    if not output:
+        output = task.error or "(no answer)"
+    agent = agent_store.get_agent(task.agent_id)
+    group_store.post_message(
+        group,
+        author_kind="agent",
+        author_id=task.agent_id,
+        content=output[:8000],
+        task_id=task.id,
+    )
+    task.metadata["channel_result_posted"] = True
+    request_id = str(task.metadata.get("request_id") or "")
+    if request_id:
+        memory = dict(group.memory or {})
+        requests = dict(memory.get("channel_requests") or {})
+        entry = dict(requests.get(request_id) or {})
+        results = dict(entry.get("results") or {})
+        results[task.id] = {
+            "agent_id": task.agent_id,
+            "agent_name": agent.label if agent is not None else task.agent_id,
+            "output": output[:4000],
+            "status": task.status.value,
+        }
+        entry["results"] = results
+        entry["reply_to"] = str(task.metadata.get("reply_to") or "")
+        requests[request_id] = entry
+        memory["channel_requests"] = requests
+        group.memory = memory
+        group_store.update_group(group)
+    work_store.update_task(task)
+    if request_id:
+        _maybe_aggregate(group, task, request_id)
+
+
+def _maybe_aggregate(group: Group, task: Any, request_id: str) -> None:
+    siblings = [
+        item
+        for item in work_store.list_tasks(group_id=group.id, limit=500)[0]
+        if str(item.metadata.get("request_id") or "") == request_id
+    ]
+    if not siblings or not all(_terminal(item) for item in siblings):
+        return
+    memory = dict(group.memory or {})
+    requests = dict(memory.get("channel_requests") or {})
+    entry = dict(requests.get(request_id) or {})
+    if entry.get("aggregated"):
+        return
+    results = dict(entry.get("results") or {})
+    lines = [
+        f"- {item.get('agent_name') or item.get('agent_id')}: "
+        f"{(item.get('output') or '(no answer)').strip()[:1200]}"
+        for item in results.values()
+    ]
+    body = "Replies to request:\n" + ("\n".join(lines) if lines else "- (no answers)")
     group_store.post_message(
         group,
         author_kind="system",
         author_id="system",
-        content=f"Task assigned to {task['agent']['display_name'] or task['agent']['name']}: {task['title']}",
-        task_id=task["id"],
+        content=body,
+        task_id=task.id,
     )
-    return task
+    entry["aggregated"] = True
+    requests[request_id] = entry
+    memory["channel_requests"] = requests
+    group.memory = memory
+    group_store.update_group(group)
+    _publish(
+        ev.GROUP_MESSAGE,
+        {"group_id": group.id, "request_id": request_id, "aggregated": True},
+    )
+    # Relay the combined answer to an agent requester as a later message.
+    reply_to = str(entry.get("reply_to") or "")
+    if reply_to:
+        from palimind.agent_os.store import threads as thread_store
+
+        original = thread_store.get_message(reply_to)
+        if original is not None and original.author_kind == "agent" and original.author_id:
+            from palimind.agent_os.domain.models import Message
+
+            target = thread_store.ensure_thread(original.author_id)
+            thread_store.append_message(
+                Message(
+                    id=ids.message_id(),
+                    thread_id=target.id,
+                    author_kind="agent",
+                    author_id=task.agent_id,
+                    role="user",
+                    content=f"[Channel reply]\n{body}",
+                )
+            )
 
 
 def assign_task(

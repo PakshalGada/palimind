@@ -277,6 +277,7 @@ class GroupMessageIn(BaseModel):
     reply_to: str = ""
     operation_id: str = ""
     agent_id: str = ""
+    request_id: str = ""
 
 
 class GroupRouteIn(BaseModel):

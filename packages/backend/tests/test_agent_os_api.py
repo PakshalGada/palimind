@@ -111,6 +111,14 @@ def test_group_routing_hidden_sections_and_side_question_routes(client) -> None:
     )
     assert duplicate.json()["message"]["id"] == sent.json()["message"]["id"]
 
+    dispatched = client.post(
+        f"/api/v2/groups/{group['id']}/dispatch",
+        json={"text": "Check the build", "agent_id": second["id"], "operation_id": "dispatch-api"},
+    )
+    assert dispatched.status_code == 201
+    assert dispatched.json()["task"]["agent"]["id"] == second["id"]
+    assert dispatched.json()["task"]["metadata"]["channel"] is True
+
     section = client.post("/api/v2/agent-sections", json={"name": "Research"}).json()["section"]
     assigned = client.post(
         f"/api/v2/agents/{first['id']}/section", json={"section_id": section["id"]}

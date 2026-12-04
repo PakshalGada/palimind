@@ -174,6 +174,74 @@ def test_task_revision_blocks_a_stale_assignment() -> None:
         raise AssertionError("stale revision was accepted")
 
 
+def test_channel_dispatch_posts_message_and_owns_task() -> None:
+    owner = _agent("owner")
+    channel = group_service.create_group(
+        {"kind": "channel", "name": "Dispatch", "members": [owner.id]}
+    )
+    first = group_service.dispatch_message(
+        channel["id"], {"text": "Ship the release notes", "operation_id": "dispatch-1"}
+    )
+    assert first["message"]["content"] == "Ship the release notes"
+    assert first["task"]["agent"]["id"] == owner.id
+    assert first["task"]["metadata"]["channel"] is True
+    assert first["task"]["metadata"]["auto_run"] is True
+    assert first["task"]["status"] == "queued"
+    assert first["route"]["reason"] == "sole_available_member"
+
+    duplicate = group_service.dispatch_message(
+        channel["id"], {"text": "Ship the release notes", "operation_id": "dispatch-1"}
+    )
+    assert duplicate["duplicate"] is True
+    assert duplicate["task"]["id"] == first["task"]["id"]
+    assert len(group_service.list_messages(channel["id"])) == 1
+
+
+def test_channel_results_are_posted_and_multi_member_replies_aggregate() -> None:
+    first = _agent("first")
+    second = _agent("second")
+    channel = group_service.create_group(
+        {
+            "kind": "channel",
+            "name": "Aggregate",
+            "lead_agent_id": first.id,
+            "members": [first.id, second.id],
+        }
+    )
+    one = group_service.dispatch_message(
+        channel["id"],
+        {
+            "text": "Check the build",
+            "agent_id": first.id,
+            "request_id": "req-build",
+        },
+    )
+    two = group_service.dispatch_message(
+        channel["id"],
+        {
+            "text": "Check the build",
+            "agent_id": second.id,
+            "request_id": "req-build",
+        },
+    )
+    asyncio.run(
+        work_service.run_task_and_wait(one["task"]["id"], engine=_engine("First says green."))
+    )
+    messages = [item["content"] for item in group_service.list_messages(channel["id"])]
+    assert "First says green." in messages
+    assert not any(item.startswith("Replies to request") for item in messages)
+
+    asyncio.run(
+        work_service.run_task_and_wait(two["task"]["id"], engine=_engine("Second says green too."))
+    )
+    messages = [item["content"] for item in group_service.list_messages(channel["id"])]
+    assert "Second says green too." in messages
+    combined = [item for item in messages if item.startswith("Replies to request")]
+    assert combined
+    assert "First says green." in combined[0]
+    assert "Second says green too." in combined[0]
+
+
 def test_handoff_carries_evidence_and_visible_ownership() -> None:
     research = _agent("research")
     writer = _agent("writer")
