@@ -151,30 +151,32 @@ def system_prompt(
     if charter.success_criteria:
         lines.append(f"Success criteria: {charter.success_criteria.strip()}")
 
-    try:
-        from palimind.agents.memory import essential_memories, recall_memory
+    if str(getattr(agent, "memory_scope", "agent") or "agent") != "off":
+        try:
+            from palimind.agents.memory import essential_memories, recall_memory
 
-        essential = essential_memories(agent.id)
-        if essential:
-            lines.extend(["", "[ESSENTIAL MEMORY]"])
-            lines.extend(
-                f"- [{entry.get('type', 'fact')}] {str(entry.get('content', ''))[:400]}"
-                for entry in essential
-            )
-        recalled = recall_memory(agent.id, user_text, k=8) if user_text else []
-        recalled = [
-            entry
-            for entry in recalled
-            if not entry.get("essential") or entry.get("id") not in {e.get("id") for e in essential}
-        ]
-        if recalled:
-            lines.extend(["", "[AGENT MEMORY]"])
-            lines.extend(
-                f"- [{entry.get('type', 'fact')}] {str(entry.get('content', ''))[:400]}"
+            essential = essential_memories(agent.id)
+            if essential:
+                lines.extend(["", "[ESSENTIAL MEMORY]"])
+                lines.extend(
+                    f"- [{entry.get('type', 'fact')}] {str(entry.get('content', ''))[:400]}"
+                    for entry in essential
+                )
+            essential_ids = {entry.get("id") for entry in essential}
+            recalled = recall_memory(agent.id, user_text, k=8) if user_text else []
+            recalled = [
+                entry
                 for entry in recalled
-            )
-    except Exception:  # noqa: BLE001 - memory must never block a run
-        pass
+                if not entry.get("essential") or entry.get("id") not in essential_ids
+            ]
+            if recalled:
+                lines.extend(["", "[AGENT MEMORY]"])
+                lines.extend(
+                    f"- [{entry.get('type', 'fact')}] {str(entry.get('content', ''))[:400]}"
+                    for entry in recalled
+                )
+        except Exception:  # noqa: BLE001 - memory must never block a run
+            pass
 
     try:
         from palimind.agents.skills import skill_index
