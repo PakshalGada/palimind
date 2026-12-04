@@ -385,7 +385,21 @@ Full skill instructions are no longer concatenated into every prompt.
   Active routines are `CONFIRMED`, paused ones `TENTATIVE`, and each event has
   a five-minute block, description, refresh hint and stable UID.
 
-### 28. Context and usage
+### 28. Agent deletion lifecycle
+
+- `store/cleanup.py` removes related v2 rows in one transaction: goals, tasks,
+  runs, threads, messages, memory, agent- and goal-targeted triggers plus
+  their fires/receipts/flows, deliveries/batches/meta, waits, desk state and
+  actions, teach sessions, subagents, policy audit, group reads, imports and
+  the agent row itself (which cascades the rest).
+- Group JSON membership and lead are rewritten, promoting the next member.
+- Shared-data tables owned by the agent are dropped; tables with unknown
+  legacy owners are preserved.
+- Browser tabs/controls/takeovers for the agent are removed.
+- Legacy artifacts are purged best-effort, so a stale legacy store cannot
+  block deletion.
+
+### 29. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

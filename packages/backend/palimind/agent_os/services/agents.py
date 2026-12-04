@@ -454,10 +454,38 @@ def restore_agent(agent_id: str) -> Agent:
 
 
 def delete_agent(agent_id: str) -> bool:
-    deleted = agent_store.delete_agent(agent_id)
-    if deleted:
-        _publish_sync(ev.AGENT_ARCHIVED, {"agent_id": agent_id, "deleted": True})
-    return deleted
+    """Delete an agent and every related record it owns.
+
+    Agent OS rows are removed in one transaction; shared-data tables, browser
+    profile rows and legacy artifacts are cleaned best-effort so one stale
+    store cannot block the deletion.
+    """
+    from palimind.agent_os.store import cleanup
+
+    existed = agent_store.get_agent(agent_id) is not None
+    if not existed:
+        return False
+    cleanup.purge_agent_records(agent_id)
+    try:
+        from palimind.agents import shared_data
+
+        shared_data.drop_owned(agent_id)
+    except Exception:  # noqa: BLE001 - shared data is optional
+        pass
+    try:
+        from palimind.agents import browser_profiles
+
+        browser_profiles.purge_agent(agent_id)
+    except Exception:  # noqa: BLE001 - browser profiles are optional
+        pass
+    try:
+        from palimind.agents.lifecycle import purge_agent_data
+
+        purge_agent_data(agent_id)
+    except Exception:  # noqa: BLE001 - legacy artifacts are optional
+        pass
+    _publish_sync(ev.AGENT_ARCHIVED, {"agent_id": agent_id, "deleted": True})
+    return True
 
 
 def list_agents(*, include_archived: bool = False) -> list[dict[str, Any]]:

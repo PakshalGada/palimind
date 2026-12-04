@@ -170,6 +170,30 @@ def drop_table(table: str, *, agent_id: str) -> dict[str, Any]:
     return {"dropped": True, "table": meta["name"]}
 
 
+def drop_owned(agent_id: str) -> list[str]:
+    """Drop every shared table whose owner is *agent_id*.
+
+    Used by agent deletion; tables with an unknown legacy owner are preserved
+    because no one can prove ownership.
+    """
+    initialize()
+    owner = str(agent_id or "")
+    if not owner:
+        return []
+    dropped: list[str] = []
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT name FROM {_META} WHERE owner_id = ? ORDER BY name", (owner,)
+        ).fetchall()
+        for row in rows:
+            name = str(row["name"])
+            conn.execute(f'DROP TABLE IF EXISTS "{name}"')
+            conn.execute(f"DELETE FROM {_META} WHERE name = ?", (name,))
+            dropped.append(name)
+        conn.commit()
+    return dropped
+
+
 def query(
     table: str,
     *,

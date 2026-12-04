@@ -261,6 +261,40 @@ def release_tab_control(tab_id: str, controller_id: str = "") -> bool:
         conn.close()
 
 
+def purge_agent(agent_id: str) -> dict[str, int]:
+    """Remove tabs, controls and takeovers owned by a deleted agent."""
+    agent = str(agent_id or "")
+    if not agent:
+        return {}
+    conn = state_store.state_connection()
+    counts: dict[str, int] = {}
+    try:
+        tab_ids = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT id FROM browser_tabs WHERE agent_id=?", (agent,)
+            ).fetchall()
+        ]
+        if tab_ids:
+            marks = ",".join("?" for _ in tab_ids)
+            counts["tab_controls"] = conn.execute(
+                f"DELETE FROM browser_tab_controls WHERE tab_id IN ({marks})", tab_ids
+            ).rowcount
+        counts["tabs"] = conn.execute(
+            "DELETE FROM browser_tabs WHERE agent_id=?", (agent,)
+        ).rowcount
+        counts["controls"] = conn.execute(
+            "DELETE FROM browser_tab_controls WHERE agent_id=?", (agent,)
+        ).rowcount
+        counts["takeovers"] = conn.execute(
+            "DELETE FROM browser_takeovers WHERE agent_id=?", (agent,)
+        ).rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    return counts
+
+
 def request_takeover(agent_id: str, *, tab_id: str = "", reason: str = "") -> dict[str, Any]:
     takeover_id = str(uuid.uuid4())
     conn = state_store.state_connection()

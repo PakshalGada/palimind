@@ -22,7 +22,7 @@ outside PaliMind's local-first product boundary).
 | OB-24 per-agent settings | Done | model, effort, packs, policy, browser profile, budgets |
 | OB-25 context management | Done | Legacy compaction; v2 bounded compaction |
 | OB-26/27/28 templates/import/transfer | Done/Partial | v2 versioned zip import/export/templates with staged validation, secret stripping, conflict handling and rollback; no remote instance transfer UI |
-| OB-29 deletion lifecycle | Partial | Agent delete; v2 related-record cleanup not audited |
+| OB-29 deletion lifecycle | Done | Agent delete removes v2 goals/tasks/runs/threads/messages/memory, triggers/fires/receipts/flows, deliveries/batches/meta, waits, desk/teach/audit, subagents, group membership, imports, browser tabs/controls/takeovers, shared tables it owns and legacy artifacts |
 | OB-30 subagents | Done | v2 `spawn_subagent` in-turn child runs with parent/child links, depth/fan-out limits, capability checks and result delivery; legacy teams/orchestrator remain |
 | OB-31 shared agent data tables | Done | Owner-scoped shared SQLite tables with validated identifiers, structured read/write tools, approval-gated mutations and legacy-table adoption |
 | OB-32 memories | Done | Essential/searchable split, editor, recall |
