@@ -52,8 +52,10 @@ for the legacy runtime and Agent OS v2. It covers:
 `interrupt_agent`, `attach_files_to_response` and `react_to_user_message` are
 now available in every tool pack. Agent OS v2 agents appear in the agent list,
 and a message or task aimed at a v2 agent becomes a durable v2 task instead of
-silently failing. `interrupt_agent` stops the target's running v2 runs when it
-is a v2 agent.
+silently failing. When the task finishes, its result is delivered back into the
+caller's thread as a teammate message, so the requester can act on it in a
+later turn. `interrupt_agent` stops the target's running v2 runs when it is a
+v2 agent.
 
 ### 4. Progressive skills
 

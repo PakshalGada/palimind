@@ -46,6 +46,59 @@ def _v2_agent(ref: str) -> Any:
         return None
 
 
+def _watch_v2_task(caller: str, thread_id: str, target: str, task_id: str) -> None:
+    """Relay a delegated v2 task's result back into the caller's thread.
+
+    Runs in a daemon thread: the caller's turn ends immediately, and the
+    result arrives as a teammate message on a later turn, which is the same
+    model OpenBot uses for asynchronous delegation.
+    """
+    import threading
+    import time
+
+    def _loop() -> None:
+        from palimind.agent_os.domain import ids
+        from palimind.agent_os.domain.models import Message
+        from palimind.agent_os.store import runs as v2_runs
+        from palimind.agent_os.store import threads as v2_threads
+        from palimind.agent_os.store import work as v2_work
+
+        terminal = {"completed", "failed", "cancelled"}
+        deadline = time.time() + 1800
+        while time.time() < deadline:
+            task = v2_work.get_task(task_id)
+            if task is None:
+                return
+            if str(getattr(task.status, "value", task.status)) in terminal:
+                output = ""
+                runs = v2_runs.list_runs(agent_id=task.agent_id, task_id=task_id, limit=1)
+                if runs:
+                    output = runs[0].output or ""
+                body = (
+                    f"[Teammate {target} finished task {task_id} "
+                    f"({str(getattr(task.status, 'value', task.status))})]\n"
+                    f"{output or task.error or 'No output.'}"
+                )
+                thread = v2_threads.get_thread(thread_id) if thread_id else None
+                if thread is None:
+                    thread = v2_threads.ensure_thread(caller)
+                v2_threads.append_message(
+                    Message(
+                        id=ids.message_id(),
+                        thread_id=thread.id,
+                        author_kind="agent",
+                        author_id=task.agent_id,
+                        role="user",
+                        content=body,
+                        task_id=task_id,
+                    )
+                )
+                return
+            time.sleep(2)
+
+    threading.Thread(target=_loop, name=f"delegate-{task_id}", daemon=True).start()
+
+
 def _v2_delegate(target: Any, text: str) -> str:
     """Queue a durable v2 task for an agent that has no legacy runtime."""
     from palimind.agent_os.services import work as work_service
@@ -58,12 +111,20 @@ def _v2_delegate(target: Any, text: str) -> str:
             "origin": "agent",
         },
     )
+    caller = _caller_id()
+    if caller:
+        _watch_v2_task(
+            caller,
+            str(_ctx().get("session_id") or ""),
+            target.label,
+            str(task["id"]),
+        )
     return _json(
         {
             "delegated": True,
             "agent_id": target.id,
             "task_id": task["id"],
-            "note": "Task queued. The result appears in the target agent's task board.",
+            "note": "Task queued. Its result is delivered to this chat when it finishes.",
         }
     )
 

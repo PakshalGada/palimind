@@ -201,6 +201,36 @@ def test_v2_agents_can_be_seen_and_delegated_to(tmp_path) -> None:
     assert target.id in delegated
 
 
+def test_delegated_v2_result_is_relayed_to_the_caller(tmp_path) -> None:
+    import time
+
+    from palimind.agent_os.domain.models import TaskStatus
+    from palimind.agent_os.services import work as work_service
+    from palimind.agent_os.store import threads as v2_threads
+    from palimind.agent_os.store import work as work_store
+    from palimind.agents import task_tools
+    from palimind.llm.mixture_of_expert.tools import set_tool_context
+
+    caller = _agent()
+    target = _agent()
+    thread = v2_threads.ensure_thread(caller.id)
+    set_tool_context(tmp_path, agent_id=caller.id, session_id=thread.id, write_access=True)
+    task = work_service.create_task(target.id, {"title": "Check", "brief": "Do the thing"})
+    record = work_store.require_task(task["id"])
+    record.status = TaskStatus.COMPLETED
+    work_store.update_task(record)
+
+    task_tools._watch_v2_task(caller.id, thread.id, target.label, task["id"])
+    deadline = time.time() + 3
+    messages = []
+    while time.time() < deadline and not messages:
+        messages = v2_threads.list_messages(thread.id)
+        time.sleep(0.05)
+    assert messages
+    assert "Teammate" in messages[-1].content
+    assert "completed" in messages[-1].content
+
+
 def test_compact_messages_keeps_system_and_newest() -> None:
     messages = [{"role": "system", "content": "system"}] + [
         {
