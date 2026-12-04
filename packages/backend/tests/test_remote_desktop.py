@@ -112,6 +112,62 @@ def test_remote_desktop_api_start_frame_stop(client, monkeypatch) -> None:
     assert client.get(f"/api/remote/v1/desktop/stream/{session['id']}/frame").status_code == 204
 
 
+def test_desktop_frame_hub_backpressure_and_limits(gateway) -> None:
+    from palimind.agents import remote_desktop as module
+
+    hub = module.DesktopFrameHub(queue_size=2)
+    queue = hub.subscribe("s1")
+    for index in range(5):
+        hub.publish("s1", f"frame-{index}".encode())
+    assert queue.qsize() == 2
+    stats = hub.stats("s1")
+    assert stats["seq"] == 5
+    assert stats["dropped"] == 3
+    assert hub.latest("s1") == b"frame-4"
+    hub.unsubscribe("s1", queue)
+    try:
+        hub.publish("s1", b"x" * (hub.max_frame_bytes + 1))
+    except module.RemoteDesktopError:
+        pass
+    else:  # pragma: no cover - the guard must fire
+        raise AssertionError("oversized frame was accepted")
+
+
+def test_binary_desktop_websocket_host_and_viewer(client) -> None:
+    agent = _agent(client, "binary-screen")
+    client.put(
+        f"/api/remote/v1/agents/{agent['id']}/roles",
+        json={"roles": {"viewer": "view"}},
+    )
+    session = client.post(
+        f"/api/remote/v1/agents/{agent['id']}/desktop/stream"
+    ).json()["session"]
+    session_id = session["id"]
+
+    with client.websocket_connect(
+        f"/api/remote/v1/desktop/stream/{session_id}/ws?mode=host"
+    ) as host:
+        assert host.receive_json()["mode"] == "host"
+        with client.websocket_connect(
+            f"/api/remote/v1/desktop/stream/{session_id}/ws?mode=viewer&member=viewer"
+        ) as viewer:
+            assert viewer.receive_json()["mode"] == "viewer"
+            host.send_bytes(b"png-one")
+            ack = host.receive_json()
+            assert ack["type"] == "frame"
+            assert ack["seq"] == 1
+            frame = viewer.receive()
+            assert frame["bytes"] == b"png-one"
+
+    from starlette.websockets import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(
+            f"/api/remote/v1/desktop/stream/{session_id}/ws?mode=host&member=viewer"
+        ):
+            pass
+
+
 def test_remote_desktop_disabled_returns_503(client, monkeypatch) -> None:
     monkeypatch.setattr("palimind.settings.DESKTOP_ENABLE", False)
     agent = _agent(client, "screen-off")

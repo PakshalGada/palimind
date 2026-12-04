@@ -643,6 +643,73 @@ def desktop_frame(request: Request, session_id: str) -> Response:
     )
 
 
+@router.websocket("/desktop/stream/{session_id}/ws")
+async def desktop_socket(
+    websocket: WebSocket, session_id: str, mode: str = "viewer"
+) -> None:
+    from palimind.agents import remote_desktop
+
+    session = remote_desktop.gateway.get(session_id)
+    if session is None:
+        await websocket.close(code=4404)
+        return
+    member = str(websocket.query_params.get("member") or "").strip()
+    try:
+        agent = agent_service.get_agent(session.agent_id)
+    except Exception:  # noqa: BLE001
+        await websocket.close(code=4404)
+        return
+    role = _role_for(agent, member)
+    level = 99 if role == "owner" else ROLE_LEVELS.get(role, 0)
+    desired = "host" if str(mode).lower() == "host" else "viewer"
+    if desired == "host" and level < ROLE_LEVELS["manage"]:
+        await websocket.close(code=4403)
+        return
+    if desired == "viewer" and level < ROLE_LEVELS["view"]:
+        await websocket.close(code=4403)
+        return
+
+    await websocket.accept()
+    if desired == "host":
+        await websocket.send_json(
+            {"type": "ready", "mode": "host", "session_id": session_id}
+        )
+        try:
+            while True:
+                message = await websocket.receive()
+                if message.get("type") == "websocket.disconnect":
+                    break
+                data = message.get("bytes")
+                if data is not None:
+                    try:
+                        stats = remote_desktop.desktop_hub.publish(session_id, data)
+                    except remote_desktop.RemoteDesktopError as exc:
+                        await websocket.send_json(
+                            {"type": "error", "error": str(exc)}
+                        )
+                        continue
+                    await websocket.send_json({"type": "frame", **stats})
+                elif message.get("text"):
+                    if "ping" in str(message["text"]):
+                        await websocket.send_json({"type": "pong"})
+        except WebSocketDisconnect:
+            pass
+        return
+
+    queue = remote_desktop.desktop_hub.subscribe(session_id)
+    await websocket.send_json(
+        {"type": "ready", "mode": "viewer", "session_id": session_id}
+    )
+    try:
+        while True:
+            frame = await queue.get()
+            await websocket.send_bytes(frame)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        remote_desktop.desktop_hub.unsubscribe(session_id, queue)
+
+
 @router.get("/events")
 async def events(request: Request, once: bool = False) -> StreamingResponse:
     from palimind.agent_os.domain import events as ev

@@ -190,15 +190,105 @@ class RemoteDesktopGateway:
             self._sessions.clear()
 
 
+class DesktopFrameHub:
+    """Binary frame fan-out with bounded per-viewer queues.
+
+    The newest frame is always kept; a slow viewer loses the oldest queued
+    frame instead of growing memory or blocking the host.
+    """
+
+    def __init__(self, *, queue_size: int = 4, max_frame_bytes: int = 2_000_000) -> None:
+        self.queue_size = max(1, int(queue_size or 4))
+        self.max_frame_bytes = max(1024, int(max_frame_bytes or 2_000_000))
+        self._viewers: dict[str, set[Any]] = {}
+        self._latest: dict[str, bytes] = {}
+        self._seq: dict[str, int] = {}
+        self._dropped: dict[str, int] = {}
+        self._lock = threading.RLock()
+
+    def subscribe(self, session_id: str) -> Any:
+        import asyncio
+
+        queue: Any = asyncio.Queue(maxsize=self.queue_size)
+        with self._lock:
+            self._viewers.setdefault(str(session_id), set()).add(queue)
+            latest = self._latest.get(str(session_id))
+        if latest is not None:
+            queue.put_nowait(latest)
+        return queue
+
+    def unsubscribe(self, session_id: str, queue: Any) -> None:
+        with self._lock:
+            viewers = self._viewers.get(str(session_id))
+            if viewers is not None:
+                viewers.discard(queue)
+                if not viewers:
+                    self._viewers.pop(str(session_id), None)
+
+    def publish(self, session_id: str, frame: bytes) -> dict[str, Any]:
+        payload = bytes(frame or b"")
+        if not payload:
+            raise RemoteDesktopError("frame is empty")
+        if len(payload) > self.max_frame_bytes:
+            raise RemoteDesktopError("frame is too large")
+        key = str(session_id)
+        with self._lock:
+            self._latest[key] = payload
+            self._seq[key] = self._seq.get(key, 0) + 1
+            seq = self._seq[key]
+            viewers = list(self._viewers.get(key) or ())
+            dropped = 0
+            for queue in viewers:
+                while queue.full():
+                    try:
+                        queue.get_nowait()
+                        dropped += 1
+                    except Exception:  # noqa: BLE001
+                        break
+                try:
+                    queue.put_nowait(payload)
+                except Exception:  # noqa: BLE001 - a closing viewer
+                    continue
+            self._dropped[key] = self._dropped.get(key, 0) + dropped
+        return {
+            "seq": seq,
+            "bytes": len(payload),
+            "viewers": len(viewers),
+            "dropped": dropped,
+        }
+
+    def latest(self, session_id: str) -> bytes | None:
+        with self._lock:
+            return self._latest.get(str(session_id))
+
+    def stats(self, session_id: str) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "seq": self._seq.get(str(session_id), 0),
+                "dropped": self._dropped.get(str(session_id), 0),
+                "viewers": len(self._viewers.get(str(session_id)) or ()),
+            }
+
+    def reset_for_tests(self) -> None:
+        with self._lock:
+            self._viewers.clear()
+            self._latest.clear()
+            self._seq.clear()
+            self._dropped.clear()
+
+
 gateway = RemoteDesktopGateway()
+desktop_hub = DesktopFrameHub()
 
 
 __all__ = [
+    "DesktopFrameHub",
     "DriverFrameTransport",
     "FakeStreamTransport",
     "RemoteDesktopError",
     "RemoteDesktopGateway",
     "StreamSession",
     "StreamTransport",
+    "desktop_hub",
     "gateway",
 ]

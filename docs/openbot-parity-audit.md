@@ -32,7 +32,7 @@ outside PaliMind's local-first product boundary).
 | OB-90–97 channels | Done | Routing, dispatch, transcript, aggregation, tasks, revisions, receipts, stop/resume/archive/restore, read positions |
 | OB-110–121 routines/flows/waits/automation/webhooks/calendar | Partial | Legacy flows/webhooks/automation/calendar; v2 routines + waits now agent-facing |
 | OB-140–147 embedded browser | Partial | Playwright browser + profiles; no remote live view |
-| OB-160–163 computer use/remote desktop | Partial | Cross-platform drivers plus remote desktop sessions with start/stop, permission checks and PNG frame transport; no Moonlight/WebRTC media streaming |
+| OB-160–163 computer use/remote desktop | Partial | Cross-platform drivers, remote desktop sessions, PNG polling and a binary WebSocket frame transport with backpressure; no Moonlight/WebRTC codec media |
 | OB-180–187 skills/MCP/plugins/connectors | Done/Partial | Skills/MCP/plugins plus GitHub device-flow/installation-token, 1Password and Bitwarden connector boundaries; no bundled OAuth app or browser autofill bridge for external vaults |
 | OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |
 | OB-220–223/226 Team API/remote roles | Done/Partial | `/api/remote/v1` contract, filtered SSE, per-agent roles, WebRTC offer/answer/ICE + frame signaling, optional account boundary; no bundled media engine or hosted account server |

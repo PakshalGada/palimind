@@ -186,8 +186,12 @@ Full skill instructions are no longer concatenated into every prompt.
   per-agent stop, and frame capture.
 - `/api/remote/v1/agents/{id}/desktop/stream` starts one session (manage),
   `/desktop/stream/{id}/frame` returns a PNG (view), and DELETE stops it.
+- `/desktop/stream/{id}/ws?mode=host|viewer` is the binary transport: a host
+  publishes PNG frames, viewers subscribe, and each viewer has a bounded queue
+  (oldest frame dropped under backpressure). `mode=host` needs `manage`;
+  `mode=viewer` needs `view`.
 - Computer Use must be enabled; the frame transport is the active driver's
-  screenshot path. Tests inject `FakeStreamTransport`.
+  screenshot path. Tests inject `FakeStreamTransport` and use the fake driver.
 
 ### 14. Remote relay and accounts
 
