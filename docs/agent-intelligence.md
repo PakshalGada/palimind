@@ -217,6 +217,9 @@ Full skill instructions are no longer concatenated into every prompt.
   - **Bitwarden**: `bw` CLI status, login metadata, internal password read.
 - Agent/API reads return metadata only; secrets stay in the connector store or
   CLI session. `redact()` scrubs GitHub tokens and bearer values from errors.
+- `browser_fill_connector_login` reads the password internally and types it into
+  refs from a fresh snapshot; the tool result never contains the secret.
+  `browser_list_connector_logins` returns only id/title/username/site.
 - `GET /api/connectors` reports capabilities/status; device-flow, search and
   vault-login routes are separate. `/api/remote/v1/connectors` is owner-only
   and advertises the `connectors` capability.

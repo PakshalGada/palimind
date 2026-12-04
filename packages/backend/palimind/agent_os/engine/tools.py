@@ -44,6 +44,14 @@ _TEAM_TOOLS: tuple[str, ...] = (
     "react_to_user_message",
     "html_render",
     "html_preview",
+    "vault_status",
+    "vault_list",
+    "vault_save_contact",
+    "vault_delete_item",
+    "browser_fill_login",
+    "browser_fill_card",
+    "browser_list_connector_logins",
+    "browser_fill_connector_login",
 )
 
 

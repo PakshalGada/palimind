@@ -150,6 +150,75 @@ def browser_fill_card(
     return f"Filled the saved card ending {card.get('last4') or '****'}; the number and CVV were not shown."
 
 
+def _connector(name: str) -> Any:
+    from palimind.agents import connectors
+
+    key = str(name or "").strip().lower()
+    if key == "onepassword":
+        return connectors.registry.onepassword
+    if key == "bitwarden":
+        return connectors.registry.bitwarden
+    raise ValueError("connector must be onepassword or bitwarden")
+
+
+def browser_list_connector_logins(connector: str = "onepassword", site: str = "") -> str:
+    """List login metadata from a connected 1Password or Bitwarden vault."""
+    try:
+        item = _connector(connector)
+        logins = item.list_logins(site)
+        return json.dumps(
+            {"connector": connector, "logins": logins},
+            ensure_ascii=False,
+            default=str,
+        )
+    except Exception as exc:  # noqa: BLE001 - model-readable error
+        from palimind.agents import connectors as connector_module
+
+        return f"Error: {connector_module.redact(str(exc))}"
+
+
+def browser_fill_connector_login(
+    connector: str,
+    item_id: str,
+    username_ref: int = 0,
+    password_ref: int = 0,
+    submit: bool = False,
+) -> str:
+    """Fill a 1Password/Bitwarden login without returning the password."""
+    try:
+        from palimind.agents import connectors as connector_module
+
+        item = _connector(connector)
+        logins = item.list_logins()
+        match = next(
+            (login for login in logins if str(login.get("id")) == str(item_id)),
+            None,
+        )
+        if match is None:
+            return "Error: connector login not found"
+        if not int(username_ref or 0) and not int(password_ref or 0):
+            return "Error: provide username_ref and/or password_ref from a fresh snapshot"
+        from palimind.agents.tools.browser.tool import browser_type
+
+        if int(username_ref or 0) and match.get("username"):
+            result = browser_type(int(username_ref), str(match["username"]))
+            if result.startswith("Error"):
+                return result
+        password = item.get_password(str(item_id))
+        if int(password_ref or 0) and password:
+            result = browser_type(int(password_ref), str(password), submit=bool(submit))
+            if result.startswith("Error"):
+                return result
+        return (
+            f"Filled the {connector} login for {match.get('title') or 'this site'}; "
+            "the password was not shown."
+        )
+    except Exception as exc:  # noqa: BLE001 - model-readable error
+        from palimind.agents import connectors as connector_module
+
+        return f"Error: {connector_module.redact(str(exc))}"
+
+
 TOOLS: dict[str, dict[str, Any]] = {
     "vault_status": {
         "fn": vault_status,
@@ -202,6 +271,39 @@ TOOLS: dict[str, dict[str, Any]] = {
             "expiry_ref": {"type": "integer", "required": False},
             "cvv_ref": {"type": "integer", "required": False},
             "name_ref": {"type": "integer", "required": False},
+            "submit": {"type": "boolean", "required": False},
+        },
+        "tier": 2,
+        "requires_approval": True,
+    },
+    "browser_list_connector_logins": {
+        "fn": browser_list_connector_logins,
+        "description": (
+            "List login metadata from 1Password or Bitwarden. Passwords are "
+            "never returned."
+        ),
+        "parameters": {
+            "connector": {
+                "type": "string",
+                "enum": ["onepassword", "bitwarden"],
+                "required": False,
+            },
+            "site": {"type": "string", "required": False},
+        },
+        "tier": 1,
+        "requires_approval": False,
+    },
+    "browser_fill_connector_login": {
+        "fn": browser_fill_connector_login,
+        "description": (
+            "Fill a 1Password or Bitwarden login into refs from a fresh snapshot. "
+            "The password is typed by the tool and never returned to you."
+        ),
+        "parameters": {
+            "connector": {"type": "string", "enum": ["onepassword", "bitwarden"]},
+            "item_id": {"type": "string"},
+            "username_ref": {"type": "integer", "required": False},
+            "password_ref": {"type": "integer", "required": False},
             "submit": {"type": "boolean", "required": False},
         },
         "tier": 2,

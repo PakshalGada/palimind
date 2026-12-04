@@ -113,6 +113,84 @@ def test_onepassword_and_bitwarden_cli_boundaries() -> None:
     assert bw.get_password("bw-1") == "secret"
 
 
+def test_browser_autofill_bridge_never_returns_the_password(monkeypatch) -> None:
+    from palimind.agents import vault_tools
+
+    op_transport = connectors.FakeCLITransport(
+        {
+            "op item list": {
+                "items": [
+                    {
+                        "id": "op-1",
+                        "title": "Example",
+                        "username": "ada@example.com",
+                        "urls": [{"href": "https://example.com"}],
+                    }
+                ]
+            },
+            "op item get": {"fields": [{"id": "password", "value": "op-secret-value"}]},
+        }
+    )
+    bw_transport = connectors.FakeCLITransport(
+        {
+            "bw list": {
+                "items": [
+                    {
+                        "id": "bw-1",
+                        "name": "Example",
+                        "type": 1,
+                        "login": {
+                            "username": "ada",
+                            "uris": [{"uri": "https://example.com"}],
+                        },
+                    }
+                ]
+            },
+            "bw get": {"text": "bw-secret-value"},
+        }
+    )
+    monkeypatch.setattr(
+        connectors,
+        "registry",
+        connectors.ConnectorRegistry(
+            github=connectors.GitHubConnector(
+                transport=connectors.FakeHTTPTransport(), client_id=""
+            ),
+            onepassword=connectors.OnePasswordConnector(transport=op_transport),
+            bitwarden=connectors.BitwardenConnector(transport=bw_transport),
+        ),
+    )
+    typed: list[tuple[int, str, bool]] = []
+
+    def fake_type(ref: int, text: str, submit: bool = False) -> str:
+        typed.append((ref, text, submit))
+        return "Typed."
+
+    monkeypatch.setattr("palimind.agents.tools.browser.tool.browser_type", fake_type)
+
+    listed = vault_tools.browser_list_connector_logins("onepassword", "example.com")
+    assert "ada@example.com" in listed
+    assert "op-secret-value" not in listed
+
+    filled = vault_tools.browser_fill_connector_login(
+        "onepassword", "op-1", username_ref=1, password_ref=2, submit=True
+    )
+    assert "op-secret-value" not in filled
+    assert (1, "ada@example.com", False) in typed
+    assert (2, "op-secret-value", True) in typed
+
+    filled_bw = vault_tools.browser_fill_connector_login(
+        "bitwarden", "bw-1", username_ref=3, password_ref=4
+    )
+    assert "bw-secret-value" not in filled_bw
+    assert (4, "bw-secret-value", False) in typed
+
+    missing = vault_tools.browser_fill_connector_login(
+        "bitwarden", "missing", password_ref=5
+    )
+    assert "not found" in missing
+
+
 def test_connector_errors_redact_tokens() -> None:
     class Failing:
         def run(self, args, *, input_text=""):
