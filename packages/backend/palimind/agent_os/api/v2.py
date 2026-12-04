@@ -10,7 +10,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 from palimind.agent_os.api import dto
@@ -1029,6 +1029,59 @@ def list_agents(include_archived: bool = False) -> dict[str, Any]:
         "agents": agent_service.list_agents(include_archived=include_archived),
         "next_cursor": None,
     }
+
+
+@router.get("/agents/export")
+def export_agents_route(ids: str = "", include_memories: bool = True) -> Response:
+    from palimind.agents import agent_archive
+
+    try:
+        payload = agent_archive.export_agents(
+            [item for item in ids.split(",") if item.strip()],
+            include_memories=include_memories,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="palimind-agents.zip"'},
+    )
+
+
+@router.get("/agents/{agent_id}/template")
+def export_agent_template(agent_id: str) -> Response:
+    from palimind.agents import agent_archive
+
+    try:
+        payload = agent_archive.export_template(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="palimind-agent.zip"'},
+    )
+
+
+@router.post("/agents/import", status_code=201)
+async def import_agents_route(
+    request: Request,
+    conflict: str = "rename",
+    template: bool = False,
+) -> dict[str, Any]:
+    from palimind.agents import agent_archive
+
+    try:
+        payload = await request.body()
+        return agent_archive.import_agents(
+            payload, conflict=conflict, template=template
+        )
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, agent_archive.ArchiveError):
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _raise(exc)
+    return {}
 
 
 @router.post("/agents", status_code=201)

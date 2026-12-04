@@ -284,7 +284,21 @@ Full skill instructions are no longer concatenated into every prompt.
 - Startup marks `starting`/`running` deliveries without an active run as
   `interrupted`; task runs create their own delivery record.
 
-### 20. Context and usage
+### 20. Agent archives and templates
+
+- `agents/agent_archive.py` exports a zip with one `palimind-import.json`
+  manifest: format, version, profile, triggers and optional memories.
+- Secrets, account references and per-agent remote access are stripped on
+  export and import. The archive rejects unsafe paths, oversized entries,
+  duplicate names and unsupported versions.
+- Import stages and validates the whole manifest first; `conflict=skip`,
+  `rename` or `overwrite` controls name collisions. A failed import rolls back
+  created agents, triggers and memories.
+- Templates use `palimind-agent-template` and omit memories.
+- API: `GET /agents/export`, `GET /agents/{id}/template`,
+  `POST /agents/import`.
+
+### 21. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context

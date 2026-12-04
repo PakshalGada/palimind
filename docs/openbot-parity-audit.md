@@ -21,7 +21,7 @@ outside PaliMind's local-first product boundary).
 | OB-23 hidden agents | Done | v2 `hidden_at`, roster/refusal/unhide |
 | OB-24 per-agent settings | Done | model, effort, packs, policy, browser profile, budgets |
 | OB-25 context management | Done | Legacy compaction; v2 bounded compaction |
-| OB-26/27/28 templates/import/transfer | Partial | Legacy import/export/templates; no v2 UI |
+| OB-26/27/28 templates/import/transfer | Done/Partial | v2 versioned zip import/export/templates with staged validation, secret stripping, conflict handling and rollback; no remote instance transfer UI |
 | OB-29 deletion lifecycle | Partial | Agent delete; v2 related-record cleanup not audited |
 | OB-30 subagents | Partial | Legacy teams/orchestrator; no v2 in-turn child registry |
 | OB-31 shared agent data tables | Deferred | Not implemented |
