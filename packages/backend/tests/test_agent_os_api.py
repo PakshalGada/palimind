@@ -139,6 +139,28 @@ def test_group_routing_hidden_sections_and_side_question_routes(client) -> None:
     assert side.json()["answer"]
 
 
+def test_vault_routes_never_return_the_password(client) -> None:
+    created = client.post(
+        "/api/vault/items",
+        json={
+            "kind": "login",
+            "label": "Work",
+            "site": "https://example.com",
+            "username": "ada",
+            "password": "never-return-this",
+        },
+    )
+    assert created.status_code == 201
+    item = created.json()["item"]
+    assert "password" not in item
+    listed = client.get("/api/vault/items").json()["items"]
+    assert listed[0]["username"] == "ada"
+    assert "password" not in listed[0]
+    updated = client.patch(f"/api/vault/items/{item['id']}", json={"username": "ada2"})
+    assert updated.json()["item"]["username"] == "ada2"
+    assert client.delete(f"/api/vault/items/{item['id']}").json()["deleted"] is True
+
+
 def test_duplicate_agent_name_is_a_conflict(client) -> None:
     assert client.post("/api/v2/agents", json=_payload()).status_code == 201
     duplicate = client.post("/api/v2/agents", json=_payload())

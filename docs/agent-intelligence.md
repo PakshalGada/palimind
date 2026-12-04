@@ -107,7 +107,19 @@ Full skill instructions are no longer concatenated into every prompt.
 - `POST /api/v2/agents/{id}/side-questions` answers from the profile and the
   recent chat with no tools and no transcript write.
 
-### 8. Context and usage
+### 8. Local credential vault
+
+- `security/vault.py` stores logins, contacts and notes in one AES-GCM
+  envelope under `~/.palimind/vault.json`, with a `0600` key file.
+- `vault_list` returns labels, sites and usernames only; a password is never a
+  tool result.
+- `browser_fill_login` types a saved username/password into refs from a fresh
+  snapshot and returns only a success line.
+- `POST/GET/PATCH/DELETE /api/vault/items` let the user add or change a login;
+  the API never returns the password.
+- Payment cards are deliberately out of scope for this pass.
+
+### 9. Context and usage
 
 - `agent_os/engine/loop.py` compacts older messages into a bounded note while
   keeping the newest exchange, so long threads do not overflow small context
@@ -129,13 +141,8 @@ in the prompt, skill index vs body, essential memory, tool discovery, the
 
 ## Remaining gaps (deliberately not in this pass)
 
-- v2 uses `AgentModel.fallback` when the primary provider is not installed and
-  retries once when a turn fails before producing text or a tool call. A turn
-  that already did work is never replayed.
-- v2 channels now have a shared transcript loop: dispatch posts the message,
-  creates one owned queued task, posts each member's answer, and waits for all
-  members of a request before posting one combined reply. The combined reply is
-  relayed to an agent requester when the original message came from an agent.
 - v2 channels do not yet mirror the legacy channel's full Stop/Resume/Reassign
   control surface or read positions.
+- Payment-card storage and automatic checkout. The vault handles logins and
+  contacts only.
 - The mobile app is out of scope.

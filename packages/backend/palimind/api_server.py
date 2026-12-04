@@ -199,6 +199,7 @@ from palimind.api_routers.routers.settings import (
 from palimind.api_routers.routers.spaces import router as spaces_router
 from palimind.api_routers.routers.tasks import router as tasks_router
 from palimind.api_routers.routers.uploads import router as uploads_router
+from palimind.api_routers.routers.vault import router as vault_router
 from palimind.api_routers.routers.voice import router as voice_router
 from palimind.api_routers.routers.workspace import (
     _add_capture_to_field as _add_capture_to_field,
@@ -356,6 +357,7 @@ app.include_router(chat_bundle_router)
 app.include_router(openai_router)
 app.include_router(workflows_router)
 app.include_router(uploads_router)
+app.include_router(vault_router)
 app.include_router(tasks_router)
 app.include_router(research_router)
 app.include_router(search_router)

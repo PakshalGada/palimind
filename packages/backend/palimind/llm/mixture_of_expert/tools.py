@@ -1635,6 +1635,7 @@ _MULTI_TOOL_PLUGINS: list[str] = [
     "palimind.agents.mcp_tools",
     "palimind.agents.secrets_tools",
     "palimind.agents.visual_tools",
+    "palimind.agents.vault_tools",
     "palimind.agents.browser_profile_tools",
 ]
 
