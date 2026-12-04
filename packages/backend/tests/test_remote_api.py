@@ -60,6 +60,68 @@ def test_capabilities_and_version_negotiation(client) -> None:
     assert bad.status_code == 400
 
 
+def test_remote_roles_none_view_chat_manage(client) -> None:
+    agent = _agent(client, "role-agent")
+    owner_headers = {}
+    member = {"X-PaliMind-Member": "bob"}
+
+    changed = client.put(
+        f"/api/remote/v1/agents/{agent['id']}/roles",
+        json={"roles": {"bob": "view", "carol": "none"}},
+        headers=owner_headers,
+    )
+    assert changed.status_code == 200
+    assert changed.json()["roles"]["bob"] == "view"
+
+    listed = client.get("/api/remote/v1/agents", headers=member).json()["agents"]
+    assert [item["id"] for item in listed] == [agent["id"]]
+    unknown = client.get(
+        "/api/remote/v1/agents", headers={"X-PaliMind-Member": "eve"}
+    ).json()["agents"]
+    assert unknown == []
+
+    status = client.get(f"/api/remote/v1/agents/{agent['id']}/status", headers=member)
+    assert status.status_code == 200
+    assert status.json()["role"] == "view"
+
+    session = client.post(
+        f"/api/remote/v1/agents/{agent['id']}/sessions",
+        json={"title": "Bob chat"},
+        headers=member,
+    )
+    assert session.status_code == 403
+    blocked = client.post(
+        f"/api/remote/v1/agents/{agent['id']}/sessions",
+        json={"title": "Carol chat"},
+        headers={"X-PaliMind-Member": "carol"},
+    )
+    assert blocked.status_code == 403
+
+    client.put(
+        f"/api/remote/v1/agents/{agent['id']}/roles",
+        json={"roles": {"bob": "chat", "carol": "manage"}},
+    )
+    created = client.post(
+        f"/api/remote/v1/agents/{agent['id']}/sessions",
+        json={"title": "Bob chat"},
+        headers=member,
+    )
+    assert created.status_code == 201
+    sent = client.post(
+        f"/api/remote/v1/sessions/{created.json()['session']['id']}/messages?wait=true",
+        json={"text": "hello"},
+        headers=member,
+    )
+    assert sent.status_code == 202
+
+    forbidden_roles = client.put(
+        f"/api/remote/v1/agents/{agent['id']}/roles",
+        json={"roles": {"bob": "manage"}},
+        headers=member,
+    )
+    assert forbidden_roles.status_code == 403
+
+
 def test_remote_review_list_and_answer(client) -> None:
     from palimind.agent_os.services import agents as agent_service
     from palimind.agent_os.services import reviews as review_service
@@ -82,8 +144,20 @@ def test_remote_review_list_and_answer(client) -> None:
     listed = client.get(f"/api/remote/v1/reviews?agent_id={agent.id}").json()["reviews"]
     assert [item["id"] for item in listed] == [review.id]
 
+    client.put(
+        f"/api/remote/v1/agents/{agent.id}/roles",
+        json={"roles": {"viewer": "view", "manager": "manage"}},
+    )
+    denied = client.post(
+        f"/api/remote/v1/reviews/{review.id}/answer",
+        json={"answer": "green"},
+        headers={"X-PaliMind-Member": "viewer"},
+    )
+    assert denied.status_code == 403
     answered = client.post(
-        f"/api/remote/v1/reviews/{review.id}/answer", json={"answer": "green"}
+        f"/api/remote/v1/reviews/{review.id}/answer",
+        json={"answer": "green"},
+        headers={"X-PaliMind-Member": "manager"},
     )
     assert answered.status_code == 200
     assert answered.json()["review"]["status"] == "approved"

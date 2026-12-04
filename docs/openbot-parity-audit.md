@@ -35,15 +35,15 @@ outside PaliMind's local-first product boundary).
 | OB-160–163 computer use/remote desktop | Partial | Cross-platform driver boundary with Linux AT-SPI, macOS AppleScript, Windows PowerShell and fake drivers; no remote desktop streaming |
 | OB-180–187 skills/MCP/plugins/connectors | Partial | Skills folders/library, MCP, plugins; no 1Password/Bitwarden/GitHub connectors |
 | OB-200–204 visual replies/attachments | Done | `html_render` output travels as a visual attachment on the v2 answer and renders in a sandboxed iframe; attachments reach the model as paths/metadata |
-| OB-220–223/226 Team API/remote roles | Partial | Versioned `/api/remote/v1` host contract with capability negotiation, agents/status, sessions, messages, SSE events, tasks and approvals; no WebRTC/account service or roles |
+| OB-220–223/226 Team API/remote roles | Partial | Versioned `/api/remote/v1` contract with capability negotiation, agents/status, sessions, messages, filtered SSE, tasks, approvals and per-agent `none/view/chat/manage` roles; no WebRTC/account service |
 | OB-240–246 security/ops | Done/Adapted | Approval gate, sandbox, redaction, audit; no telemetry |
 | — native Vault | Done | AES-GCM local vault for logins, contacts and cards; masked reads; login/card fill never returns secrets |
 | — turn traces | Partial | Run trace captured; no OpenBot-style trace waterfall UI |
 
 ## Next highest-priority gap
 
-1. **Remote transport and roles** (OB-221–226): the versioned HTTP/SSE host
-   contract exists; WebRTC, account service, per-agent roles and mobile remain.
+1. **Remote transport** (OB-221): the versioned HTTP/SSE host contract and
+   per-agent roles exist; WebRTC relay and an account service remain.
 2. **Remote desktop streaming** (OB-163): local Computer Use now has macOS
    and Windows backends behind the driver boundary.
 

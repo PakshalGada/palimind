@@ -145,6 +145,10 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
     agent.hidden_at = str(data.get("hidden_at") or "")
     agent.section_id = str(data.get("section_id") or "")
     agent.model.account_id = str(model.get("account_id") or data.get("account_id") or "")
+    agent.remote_roles = {
+        str(key): str(value)
+        for key, value in _as_dict(data.get("remote_roles")).items()
+    }
     agent.capabilities.mcp_servers = [
         str(item)
         for item in (capabilities.get("mcp_servers") or data.get("mcp_servers") or [])
@@ -252,6 +256,10 @@ def update_agent(agent_id: str, payload: dict[str, Any]) -> Agent:
             setattr(existing, key, str(data.get(key) or ""))
     if "hidden_at" in data:
         existing.hidden_at = str(data.get("hidden_at") or "")
+    if "remote_roles" in data:
+        existing.remote_roles = {
+            str(key): str(value) for key, value in _as_dict(data.get("remote_roles")).items()
+        }
     if "name" in data:
         existing.name = validate_name(str(data.get("name") or ""))
     if "avatar" in data:

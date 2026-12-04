@@ -158,6 +158,11 @@ Full skill instructions are no longer concatenated into every prompt.
   major version gets a 400.
 - The contract covers agent status, sessions, messages (with `wait=true`),
   SSE events with replay, tasks and review approvals/questions.
+- Per-agent roles are `none`, `view`, `chat`, `manage`. A request with
+  `X-PaliMind-Member` (or `?member=`) gets that role; no member means owner.
+  View reads, chat writes sessions/messages, manage resolves reviews; only the
+  owner can change roles. Agent lists, tasks, reviews and SSE events are
+  filtered to visible agents.
 - It uses the existing per-install bearer auth and loopback/remote policy; no
   separate account service or telemetry.
 

@@ -20,6 +20,7 @@ from palimind.agent_os.services import agents as agent_service
 from palimind.agent_os.services import chat as chat_service
 from palimind.agent_os.services import reviews as review_service
 from palimind.agent_os.services import work as work_service
+from palimind.agent_os.store import reviews as review_store
 from palimind.agent_os.store import runs as run_store
 
 VERSION = "1.0"
@@ -36,7 +37,56 @@ CAPABILITIES = (
     "questions",
     "reviews",
     "usage",
+    "roles",
 )
+ROLE_LEVELS = {"none": 0, "view": 1, "chat": 2, "manage": 3}
+
+
+def _member(request: Request) -> str:
+    header = request.headers.get("x-palimind-member", "").strip()
+    if header:
+        return header
+    return str(request.query_params.get("member") or "").strip()
+
+
+def _role_for(agent: Any, member: str) -> str:
+    if not member:
+        return "owner"
+    role = str((agent.remote_roles or {}).get(member) or "none").lower()
+    return role if role in ROLE_LEVELS else "none"
+
+
+def _require(request: Request, agent_id: str, minimum: str) -> tuple[Any, str]:
+    try:
+        agent = agent_service.get_agent(agent_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise(exc)
+    role = _role_for(agent, _member(request))
+    if role == "owner":
+        return agent, role
+    if ROLE_LEVELS.get(role, 0) < ROLE_LEVELS[minimum]:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Role '{role}' cannot perform '{minimum}' on this agent",
+        )
+    return agent, role
+
+
+def _require_owner(request: Request) -> None:
+    if _member(request):
+        raise HTTPException(status_code=403, detail="Only the host owner can change roles")
+
+
+def _visible_agents(request: Request) -> list[dict[str, Any]]:
+    member = _member(request)
+    rows = agent_service.list_agents(include_archived=True)
+    if not member:
+        return rows
+    return [
+        row
+        for row in rows
+        if _role_for(agent_service.get_agent(str(row["id"])), member) != "none"
+    ]
 router = APIRouter(prefix="/api/remote/v1", tags=["remote"])
 
 
@@ -68,6 +118,10 @@ class ReviewAnswerIn(BaseModel):
     answer: str
 
 
+class RoleMapIn(BaseModel):
+    roles: dict[str, str] = Field(default_factory=dict)
+
+
 @router.get("/capabilities")
 def capabilities(
     request: Request,
@@ -96,20 +150,26 @@ def capabilities(
         "unsupported": unsupported,
         "stream": "/api/remote/v1/events",
         "auth": "bearer",
+        "role_levels": dict(ROLE_LEVELS),
+        "member": _member(request) or "owner",
     }
 
 
 @router.get("/agents")
-def agents(include_archived: bool = False) -> dict[str, Any]:
-    return {"agents": agent_service.list_agents(include_archived=include_archived)}
+def agents(request: Request, include_archived: bool = False) -> dict[str, Any]:
+    member = _member(request)
+    rows = _visible_agents(request)
+    if not include_archived:
+        rows = [row for row in rows if not row.get("archived_at")]
+    return {
+        "agents": rows,
+        "member": member or "owner",
+    }
 
 
 @router.get("/agents/{agent_id}/status")
-def agent_status(agent_id: str) -> dict[str, Any]:
-    try:
-        agent = agent_service.get_agent(agent_id)
-    except Exception as exc:  # noqa: BLE001
-        _raise(exc)
+def agent_status(request: Request, agent_id: str) -> dict[str, Any]:
+    agent, role = _require(request, agent_id, "view")
     runs = run_store.list_runs(agent_id, limit=5)
     latest = runs[0].to_dict() if runs else None
     active = next(
@@ -123,13 +183,15 @@ def agent_status(agent_id: str) -> dict[str, Any]:
         "status": agent.status.value,
         "hidden": bool(agent.hidden_at),
         "archived_at": agent.archived_at,
+        "role": role,
         "latest_run": latest,
         "active_run": active,
     }
 
 
 @router.get("/agents/{agent_id}/sessions")
-def sessions(agent_id: str, limit: int = 50) -> dict[str, Any]:
+def sessions(request: Request, agent_id: str, limit: int = 50) -> dict[str, Any]:
+    _require(request, agent_id, "view")
     try:
         rows = chat_service.list_threads(agent_id, limit=limit)
     except Exception as exc:  # noqa: BLE001
@@ -138,7 +200,8 @@ def sessions(agent_id: str, limit: int = 50) -> dict[str, Any]:
 
 
 @router.post("/agents/{agent_id}/sessions", status_code=201)
-def create_session(agent_id: str, payload: SessionIn) -> dict[str, Any]:
+def create_session(request: Request, agent_id: str, payload: SessionIn) -> dict[str, Any]:
+    _require(request, agent_id, "chat")
     try:
         thread = chat_service.create_thread(
             agent_id, title=payload.title, kind=payload.kind
@@ -149,7 +212,11 @@ def create_session(agent_id: str, payload: SessionIn) -> dict[str, Any]:
 
 
 @router.get("/sessions/{thread_id}/messages")
-def messages(thread_id: str, limit: int = 200, before: str = "") -> dict[str, Any]:
+def messages(
+    request: Request, thread_id: str, limit: int = 200, before: str = ""
+) -> dict[str, Any]:
+    thread = chat_service.get_thread(thread_id)
+    _require(request, thread.agent_id, "view")
     try:
         rows = chat_service.messages(thread_id, limit=limit, before=before)
     except Exception as exc:  # noqa: BLE001
@@ -159,12 +226,14 @@ def messages(thread_id: str, limit: int = 200, before: str = "") -> dict[str, An
 
 @router.post("/sessions/{thread_id}/messages", status_code=202)
 async def post_message(
+    request: Request,
     thread_id: str,
     payload: MessageIn,
     wait: bool = False,
 ) -> dict[str, Any]:
+    thread = chat_service.get_thread(thread_id)
+    _require(request, thread.agent_id, "chat")
     try:
-        thread = chat_service.get_thread(thread_id)
         result = chat_service.send_message(
             thread.agent_id,
             payload.text,
@@ -192,31 +261,96 @@ async def post_message(
 
 @router.get("/events")
 async def events(request: Request, once: bool = False) -> StreamingResponse:
-    from palimind.agent_os.api.v2 import events_stream
+    from palimind.agent_os.domain import events as ev
+    from palimind.events import hub as event_hub
+    from palimind.events import sse as event_sse
+    from palimind.events import store as event_store
 
-    return await events_stream(request, once=once)
+    member = _member(request)
+    visible = {row["id"] for row in _visible_agents(request)} if member else None
+    last_id = event_sse.last_event_id(request)
+    queue = await event_hub.subscribe(ev.STREAM)
+
+    def allowed(item: dict[str, Any]) -> bool:
+        if visible is None:
+            return True
+        data = item.get("data") if isinstance(item.get("data"), dict) else {}
+        agent_id = str(data.get("agent_id") or "")
+        return bool(agent_id and agent_id in visible)
+
+    async def generator() -> Any:
+        sent = last_id
+        try:
+            if last_id:
+                missed = await asyncio.to_thread(
+                    event_store.replay, ev.STREAM, last_id, 2000
+                )
+                for item in missed:
+                    sent = max(sent, int(item["event_id"]))
+                    if allowed(item):
+                        yield event_sse.format_event(item)
+            if once:
+                return
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                if int(item.get("event_id") or 0) <= sent:
+                    continue
+                sent = int(item["event_id"])
+                if allowed(item):
+                    yield event_sse.format_event(item)
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await event_hub.unsubscribe(ev.STREAM, queue)
+
+    return StreamingResponse(generator(), media_type="text/event-stream")
 
 
 @router.get("/tasks")
 def tasks(
+    request: Request,
     agent_id: str = "",
     status: str = "",
     limit: int = 100,
 ) -> dict[str, Any]:
-    return work_service.list_tasks(agent_id=agent_id, status=status, limit=limit)
+    if agent_id:
+        _require(request, agent_id, "view")
+    payload = work_service.list_tasks(agent_id=agent_id, status=status, limit=limit)
+    member = _member(request)
+    if member:
+        visible = {row["id"] for row in _visible_agents(request)}
+        payload["tasks"] = [
+            task for task in payload["tasks"] if str(task.get("agent_id")) in visible
+        ]
+    return payload
 
 
 @router.get("/reviews")
-def reviews(status: str = "", agent_id: str = "", kind: str = "") -> dict[str, Any]:
-    return {
-        "reviews": review_service.list_reviews(
-            status=status, agent_id=agent_id, kind=kind
-        )
-    }
+def reviews(
+    request: Request, status: str = "", agent_id: str = "", kind: str = ""
+) -> dict[str, Any]:
+    if agent_id:
+        _require(request, agent_id, "view")
+    rows = review_service.list_reviews(status=status, agent_id=agent_id, kind=kind)
+    member = _member(request)
+    if member:
+        visible = {row["id"] for row in _visible_agents(request)}
+        rows = [row for row in rows if str(row.get("agent_id")) in visible]
+    return {"reviews": rows}
 
 
 @router.post("/reviews/{review_id}/approve")
-def approve_review(review_id: str, payload: ReviewDecisionIn) -> dict[str, Any]:
+def approve_review(
+    request: Request, review_id: str, payload: ReviewDecisionIn
+) -> dict[str, Any]:
+    existing = review_store.require_review(review_id)
+    run = run_store.get_run(existing.run_id)
+    if run is not None:
+        _require(request, run.agent_id, "manage")
     try:
         review = review_service.approve(
             review_id,
@@ -230,7 +364,13 @@ def approve_review(review_id: str, payload: ReviewDecisionIn) -> dict[str, Any]:
 
 
 @router.post("/reviews/{review_id}/block")
-def block_review(review_id: str, payload: ReviewDecisionIn) -> dict[str, Any]:
+def block_review(
+    request: Request, review_id: str, payload: ReviewDecisionIn
+) -> dict[str, Any]:
+    existing = review_store.require_review(review_id)
+    run = run_store.get_run(existing.run_id)
+    if run is not None:
+        _require(request, run.agent_id, "manage")
     try:
         review = review_service.block(review_id, reason=payload.decision)
     except Exception as exc:  # noqa: BLE001
@@ -239,9 +379,38 @@ def block_review(review_id: str, payload: ReviewDecisionIn) -> dict[str, Any]:
 
 
 @router.post("/reviews/{review_id}/answer")
-def answer_review(review_id: str, payload: ReviewAnswerIn) -> dict[str, Any]:
+def answer_review(
+    request: Request, review_id: str, payload: ReviewAnswerIn
+) -> dict[str, Any]:
+    existing = review_store.require_review(review_id)
+    run = run_store.get_run(existing.run_id)
+    if run is not None:
+        _require(request, run.agent_id, "manage")
     try:
         review = review_service.answer(review_id, payload.answer)
     except Exception as exc:  # noqa: BLE001
         _raise(exc)
     return {"review": review.to_dict()}
+
+
+@router.get("/agents/{agent_id}/roles")
+def get_roles(request: Request, agent_id: str) -> dict[str, Any]:
+    _require_owner(request)
+    agent = agent_service.get_agent(agent_id)
+    return {"agent_id": agent.id, "roles": dict(agent.remote_roles), "caller_role": "owner"}
+
+
+@router.put("/agents/{agent_id}/roles")
+def set_roles(request: Request, agent_id: str, payload: RoleMapIn) -> dict[str, Any]:
+    _require_owner(request)
+    agent = agent_service.get_agent(agent_id)
+    roles = {
+        str(member): str(value).lower()
+        for member, value in payload.roles.items()
+        if str(member).strip()
+    }
+    invalid = [value for value in roles.values() if value not in ROLE_LEVELS]
+    if invalid:
+        raise HTTPException(status_code=400, detail=f"Unknown role: {invalid[0]}")
+    agent_service.update_agent(agent.id, {"remote_roles": roles})
+    return {"agent_id": agent.id, "roles": roles, "caller_role": "owner"}
