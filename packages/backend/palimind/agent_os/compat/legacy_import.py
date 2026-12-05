@@ -67,6 +67,20 @@ def _loads(value: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _legacy_avatar(definition: Any) -> dict[str, Any]:
+    """Keep an imported agent's plush-bot look instead of resetting to default."""
+    kind = "upload" if str(getattr(definition, "avatar_type", "") or "") == "upload" else "bot"
+    config = getattr(definition, "avatar_config", None)
+    if not isinstance(config, dict):
+        config = {}
+    return {
+        "kind": kind,
+        "type": kind,
+        "config": dict(config),
+        "upload": str(getattr(definition, "avatar_upload", "") or ""),
+    }
+
+
 def _mapping(definition: Any) -> dict[str, Any]:
     display_name = (
         str(getattr(definition, "display_name", "") or "")
@@ -88,6 +102,7 @@ def _mapping(definition: Any) -> dict[str, Any]:
         "display_name": display_name,
         "role": role,
         "description": description,
+        "avatar": _legacy_avatar(definition),
         "charter": {
             "instructions": instructions,
             "personality": str(getattr(definition, "personality_style", "") or ""),

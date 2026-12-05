@@ -213,7 +213,7 @@ export default function CommandBar() {
     <header className="command-bar" role="banner">
       <div className="command-bar__left">
         <div className="command-bar__brand">
-          <BrandMark size={24} label="PaliMind" />
+          <BrandMark size={18} label="PaliMind" />
         </div>
 
         <nav className="command-bar__context" aria-label="Current context">

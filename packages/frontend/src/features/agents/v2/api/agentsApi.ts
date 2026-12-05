@@ -4,6 +4,7 @@ import type {
   AgentSummaryV2,
   AgentV2,
   ControlRoomV2,
+  ModelCatalogV2,
   DeskActionV2,
   DeskFrameV2,
   DeskViewV2,
@@ -69,6 +70,8 @@ export const agentsV2Api = {
       `/agents${includeArchived ? '?include_archived=true' : ''}`,
     ),
   getAgent: (agentId: string) => request<{ agent: AgentSummaryV2 }>(`/agents/${agentId}`),
+  models: (provider = '') =>
+    request<ModelCatalogV2>(`/models?provider=${encodeURIComponent(provider)}`),
   createAgent: (payload: NewAgentPayloadV2) =>
     post<{ agent: AgentV2; readiness: ReadinessV2 }>('/agents', payload),
   updateAgent: (agentId: string, changes: Partial<NewAgentPayloadV2> | Record<string, unknown>) =>

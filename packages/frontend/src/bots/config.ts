@@ -213,6 +213,111 @@ export function botStateFor(agent: { running?: boolean; enabled?: boolean }): Bo
 }
 
 /**
+ * Avatar payload stored on an Agent OS v2 agent.
+ *
+ * `kind` is the discriminator (`bot` canvas avatar vs. uploaded image);
+ * `config` is the JSON-safe slice of bot options. The older `type` key is
+ * accepted too, because v2 agents seeded before this change carry
+ * `{ "type": "bot" }` and legacy imports may still hold a BotType there.
+ */
+export interface AgentAvatarV2 {
+  kind?: 'bot' | 'upload';
+  type?: string;
+  config?: BotAvatarConfig;
+  upload?: string;
+}
+
+const AVATAR_META_KEYS = new Set(['kind', 'type', 'config', 'upload']);
+
+export interface ResolvedAgentAvatar {
+  kind: 'bot' | 'upload';
+  config: BotAvatarConfig;
+  upload: string;
+}
+
+/** Read any stored v2 avatar dict into the three values AgentAvatar needs. */
+export function configFromV2Avatar(
+  avatar?: AgentAvatarV2 | Record<string, unknown> | null,
+): ResolvedAgentAvatar {
+  const raw = (avatar || {}) as Record<string, unknown>;
+  const kind: 'bot' | 'upload' =
+    raw.kind === 'upload' || raw.type === 'upload' ? 'upload' : 'bot';
+  const upload = typeof raw.upload === 'string' ? raw.upload : '';
+
+  let config: BotAvatarConfig = {};
+  if (raw.config && typeof raw.config === 'object') {
+    config = { ...(raw.config as BotAvatarConfig) };
+  } else {
+    // Older/imported shapes keep the bot options at the top level.
+    for (const [key, value] of Object.entries(raw)) {
+      if (AVATAR_META_KEYS.has(key)) continue;
+      (config as Record<string, unknown>)[key] = value;
+    }
+  }
+
+  if (
+    !config.type &&
+    typeof raw.type === 'string' &&
+    (BOT_TYPES as string[]).includes(raw.type)
+  ) {
+    config.type = raw.type as BotType;
+  }
+
+  return { kind, config, upload };
+}
+
+/** Build the v2 avatar dict from a chosen bot config (or an upload). */
+export function v2AvatarFromConfig(
+  config: BotAvatarConfig,
+  kind: 'bot' | 'upload' = 'bot',
+  upload = '',
+): AgentAvatarV2 {
+  return { kind, type: kind, config: { ...config }, upload };
+}
+
+/** Bridge the legacy agent fields (`avatar_type`/`avatar_config`/`avatar_upload`). */
+export function legacyAvatarToV2(value: {
+  avatar_type?: string;
+  avatar_config?: BotAvatarConfig;
+  avatar_upload?: string;
+}): AgentAvatarV2 {
+  const kind = value.avatar_type === 'upload' ? 'upload' : 'bot';
+  return {
+    kind,
+    type: kind,
+    config: value.avatar_config ? { ...value.avatar_config } : {},
+    upload: value.avatar_upload || '',
+  };
+}
+
+export type AgentStatusV2Like =
+  | 'idle'
+  | 'working'
+  | 'waiting'
+  | 'scheduled'
+  | 'paused'
+  | 'disabled'
+  | 'error';
+
+/** Map an Agent OS v2 status to a bot animation state. */
+export function botStateForV2(status?: AgentStatusV2Like | string): BotState {
+  switch (status) {
+    case 'working':
+      return 'working';
+    case 'waiting':
+      return 'waiting';
+    case 'paused':
+    case 'disabled':
+      return 'sleeping';
+    case 'idle':
+    case 'scheduled':
+    case 'error':
+    default:
+      return 'default';
+  }
+}
+
+/**
  * Map a run's status to a bot state for the chat assistant avatar.
  * reasoning → thinking · awaiting approval → waiting · steps running → working · done → default.
  */

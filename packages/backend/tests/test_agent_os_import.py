@@ -32,7 +32,11 @@ def isolated(tmp_path: Path, monkeypatch):
 
 
 def _legacy_agent() -> AgentDefinition:
-    definition = AgentDefinition.new("legacy-one", display_name="Legacy One")
+    definition = AgentDefinition.new(
+        "legacy-one",
+        display_name="Legacy One",
+        avatar_config={"type": "cat", "color": "#ff8a65", "hat": "party"},
+    )
     definition.system_prompt = "Be careful"
     definition.provider = "fake"
     definition.model = "fake"
@@ -209,6 +213,13 @@ def test_full_import_is_idempotent(monkeypatch) -> None:
     assert report["backup"]
     agents = agent_store.list_agents()
     assert len(agents) == 1
+    # The legacy plush-bot look survives the migration into the v2 avatar dict.
+    assert agents[0].avatar == {
+        "kind": "bot",
+        "type": "bot",
+        "config": {"type": "cat", "color": "#ff8a65", "hat": "party"},
+        "upload": "",
+    }
     agent_id = agents[0].id
     threads = thread_store.list_threads(agent_id)
     assert any(thread.title == "[legacy] chat" for thread in threads)

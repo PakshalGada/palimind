@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AppIcon } from '../../../../ui/AppIcon';
-import { Avatar, Button, Chip, IconButton } from '../../../../ui/primitives';
+import { Button, Chip, IconButton } from '../../../../ui/primitives';
+import AgentBotAvatar from '../components/AgentBotAvatar';
 import { StatusPill } from '../components/StatusPill';
 import AgentChatV2 from './AgentChatV2';
 import AgentHomeV2 from './AgentHomeV2';
@@ -68,7 +69,7 @@ export default function AgentViewV2() {
         <IconButton label="Back to agents" onClick={openIndex}>
           <AppIcon name="arrow-left" size={16} />
         </IconButton>
-        <Avatar name={agent.display_name || agent.name} size="md" />
+        <AgentBotAvatar avatar={agent.avatar} status={agent.status} size={40} interactive />
         <div className="a2-agent__id">
           <div className="a2-agent__name-row">
             <h1 className="a2-agent__name">{agent.display_name || agent.name}</h1>

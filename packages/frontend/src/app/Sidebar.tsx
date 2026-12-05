@@ -12,7 +12,6 @@ import { isRetentionExpired } from "../utils/retention";
 import type { KnowledgeSpace } from "../types";
 import CreateSpaceDialog from "../features/knowledge/CreateSpaceDialog";
 import AgentsNav from "../features/agents/AgentsNav";
-import AgentsNavV2 from "../features/agents/v2/roster/AgentsNavV2";
 import { AGENTS_V2_ENABLED } from "../features/agents/v2/flag";
 import {
   Dialog,
@@ -758,8 +757,9 @@ export default function Sidebar() {
 
       <Scrollbar className="sb-context">
         {activeView === "chat" && sessionsSection}
-        {activeView === "agents" &&
-          (AGENTS_V2_ENABLED ? <AgentsNavV2 /> : <AgentsNav />)}
+        {/* Agent OS v2 renders its roster beside the collapsed app rail; the
+            legacy workspace keeps its nav inside this sidebar. */}
+        {activeView === "agents" && !AGENTS_V2_ENABLED && <AgentsNav />}
         {activeView === "knowledge" && (
           <>
             {knowledgeSection}

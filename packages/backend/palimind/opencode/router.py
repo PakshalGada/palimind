@@ -51,6 +51,11 @@ def _bare_proxy_url() -> str:
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 _models_cache: list[dict] | None = None
+_models_cache_at = 0.0
+# The OpenCode catalogue changes rarely; re-read it once a day (and whenever a
+# key appears or the cache is explicitly reset). The UI picker also caches for
+# a day, so this keeps both sides on the same cadence.
+_MODELS_TTL = 24 * 60 * 60.0
 _cache_lock = threading.Lock()
 # The proxy process this backend spawned (None until first spawn). Tracked so
 # a proxy that died is respawned instead of being given up on forever.
@@ -195,11 +200,17 @@ def _fetch_sync() -> list[dict]:
 
 
 def list_opencode_models() -> list[dict]:
-    """Return OpenCode models as Ollama-style entries (provider 'opencode')."""
-    global _models_cache
+    """Return OpenCode models as Ollama-style entries (provider 'opencode').
+
+    Cached for a day. An empty result is retried on the next call while a key
+    is configured, so a wallet that was just funded does not wait 24 hours.
+    """
+    global _models_cache, _models_cache_at
     with _cache_lock:
-        if _models_cache is None or (_models_cache == [] and _key_configured()):
+        stale = _models_cache is None or (time.monotonic() - _models_cache_at) >= _MODELS_TTL
+        if stale or (_models_cache == [] and _key_configured()):
             _models_cache = _fetch_sync()
+            _models_cache_at = time.monotonic()
         return list(_models_cache)
 
 
@@ -208,9 +219,10 @@ def opencode_model_ids() -> set[str]:
 
 
 def reset_cache() -> None:
-    global _models_cache
+    global _models_cache, _models_cache_at
     with _cache_lock:
         _models_cache = None
+        _models_cache_at = 0.0
         _ollama_ids_cache.clear()
 
 

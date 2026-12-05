@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import {
+  configFromV2Avatar,
+  v2AvatarFromConfig,
+  type BotAvatarConfig,
+} from '../../../../bots/config';
 import { AppIcon } from '../../../../ui/AppIcon';
 import {
   Button,
@@ -20,6 +25,8 @@ import {
   useAgentsV2,
 } from '../store/agentsStore';
 import { agentsV2Api } from '../api/agentsApi';
+import AvatarPresetPicker from '../components/AvatarPresetPicker';
+import ModelPicker from '../components/ModelPicker';
 import TransferPanelV2 from './TransferPanelV2';
 import type {
   AgentSettingsV2,
@@ -68,6 +75,7 @@ export default function AgentSettingsV2({
   const [provider, setProvider] = useState('ollama');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('auto');
+  const [avatarConfig, setAvatarConfig] = useState<BotAvatarConfig>({});
   const [accountId, setAccountId] = useState('');
   const [accounts, setAccounts] = useState<ProviderAccountV2[]>([]);
   const [packs, setPacks] = useState('');
@@ -117,6 +125,7 @@ export default function AgentSettingsV2({
     setSuccessCriteria(data.charter.success_criteria || '');
     setProvider(data.model.provider);
     setModel(data.model.model);
+    setAvatarConfig(configFromV2Avatar(data.avatar).config);
     setEffort(data.model.effort || 'auto');
     setAccountId(data.model.account_id || '');
     setPacks(data.capabilities.tool_packs.join(', '));
@@ -156,6 +165,7 @@ export default function AgentSettingsV2({
         display_name: displayName,
         role,
         description,
+        avatar: v2AvatarFromConfig(avatarConfig),
         memory_scope: memoryScope,
         charter: {
           instructions,
@@ -246,6 +256,11 @@ export default function AgentSettingsV2({
       </section>
 
       <section className="a2-settings__section">
+        <h3 className="a2-panel__title">Avatar</h3>
+        <AvatarPresetPicker value={avatarConfig} onChange={setAvatarConfig} size={72} />
+      </section>
+
+      <section className="a2-settings__section">
         <h3 className="a2-panel__title">Model</h3>
         <div className="a2-settings__row a2-settings__row--three">
           <Field label="Provider">
@@ -255,8 +270,8 @@ export default function AgentSettingsV2({
               <option value="openai">OpenAI-compatible</option>
             </Select>
           </Field>
-          <Field label="Model">
-            <Input value={model} onChange={(event) => setModel(event.target.value)} />
+          <Field label="Model" hint="Provider catalog, refreshed daily.">
+            <ModelPicker provider={provider} value={model} onChange={setModel} />
           </Field>
           <Field label="Effort">
             <Select value={effort} onChange={(event) => setEffort(event.target.value)}>

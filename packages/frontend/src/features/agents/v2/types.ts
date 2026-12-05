@@ -1,5 +1,7 @@
 /** Wire types for the Agent OS v2 API. */
 
+import type { AgentAvatarV2 } from '../../../bots/config';
+
 export type AgentStatusV2 =
   | 'idle'
   | 'working'
@@ -32,6 +34,23 @@ export interface AgentModelV2 {
   effort: string;
   account_id?: string;
   fallback?: { provider?: string; model?: string }[];
+}
+
+export interface ModelCatalogRowV2 {
+  id: string;
+  provider: string;
+  name?: string;
+  account_id?: string;
+  account_label?: string;
+  free?: boolean;
+  capabilities?: Record<string, unknown>;
+  source?: string;
+}
+
+export interface ModelCatalogV2 {
+  providers: { id: string; available: boolean; [key: string]: unknown }[];
+  accounts: ProviderAccountV2[];
+  models: ModelCatalogRowV2[];
 }
 
 export interface ProviderAccountV2 {
@@ -72,7 +91,7 @@ export interface AgentV2 {
   display_name: string;
   role: string;
   description: string;
-  avatar: { type?: string; [key: string]: unknown };
+  avatar: AgentAvatarV2;
   status: AgentStatusV2;
   charter: AgentCharterV2;
   model: AgentModelV2;
@@ -666,6 +685,7 @@ export interface NewAgentPayloadV2 {
   role: string;
   description?: string;
   instructions: string;
+  avatar?: AgentAvatarV2;
   model: { provider: string; model: string; effort?: string };
   policy: { autonomy: string };
   capabilities: { tool_packs: string[]; tools?: string[] };

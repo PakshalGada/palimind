@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
+import { BOT_PRESETS, v2AvatarFromConfig, type BotAvatarConfig } from '../../../../bots/config';
 import { Button, Dialog, Field, Select, TextArea, TextInput } from '../../../../ui/primitives';
+import AvatarPresetPicker from './AvatarPresetPicker';
+import ModelPicker from './ModelPicker';
 import { useAgentsV2, createAgent, closeNewAgent } from '../store/agentsStore';
 import type { NewAgentPayloadV2 } from '../types';
 
@@ -30,6 +33,15 @@ const ROLE_PRESETS: Record<string, { role: string; instructions: string; pack: s
   },
 };
 
+/** A themed plush bot for each role preset (indexes follow BOT_PRESETS). */
+const PRESET_AVATAR: Record<string, BotAvatarConfig> = {
+  research: BOT_PRESETS[2].config, // Nova — star
+  ops: BOT_PRESETS[1].config, // Pixel — droid
+  engineering: BOT_PRESETS[6].config, // Milo — mech
+  finance: BOT_PRESETS[7].config, // Luna — drop
+};
+const DEFAULT_AVATAR: BotAvatarConfig = BOT_PRESETS[3].config; // Pip — clover
+
 function slug(value: string): string {
   return value
     .trim()
@@ -48,6 +60,7 @@ export default function NewAgentDialog() {
   const [model, setModel] = useState('');
   const [autonomy, setAutonomy] = useState('ask');
   const [pack, setPack] = useState('research');
+  const [avatarConfig, setAvatarConfig] = useState<BotAvatarConfig>(DEFAULT_AVATAR);
 
   useEffect(() => {
     if (!state.newAgentOpen) return;
@@ -59,6 +72,7 @@ export default function NewAgentDialog() {
     setProvider('ollama');
     setModel('');
     setAutonomy('ask');
+    setAvatarConfig(PRESET_AVATAR[state.newAgentPreset] || DEFAULT_AVATAR);
   }, [state.newAgentOpen, state.newAgentPreset]);
 
   const submit = async () => {
@@ -69,6 +83,7 @@ export default function NewAgentDialog() {
       display_name: name,
       role: role.trim(),
       instructions: instructions.trim(),
+      avatar: v2AvatarFromConfig(avatarConfig),
       model: { provider, model: model.trim(), effort: 'auto' },
       policy: { autonomy },
       capabilities: { tool_packs: [pack] },
@@ -133,12 +148,8 @@ export default function NewAgentDialog() {
               <option value="opencode">OpenCode</option>
             </Select>
           </Field>
-          <Field label="Model">
-            <TextInput
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
-              placeholder="qwen3.5:9b"
-            />
+          <Field label="Model" hint="Provider catalog, refreshed daily.">
+            <ModelPicker provider={provider} value={model} onChange={setModel} placeholder="qwen3.5:9b" />
           </Field>
           <Field label="Autonomy">
             <Select value={autonomy} onChange={(event) => setAutonomy(event.target.value)}>
@@ -156,6 +167,9 @@ export default function NewAgentDialog() {
             <option value="desktop">Desktop</option>
             <option value="auto">Everything</option>
           </Select>
+        </Field>
+        <Field label="Avatar" hint="Plush bot avatars from the bots library. Pick one or shuffle.">
+          <AvatarPresetPicker value={avatarConfig} onChange={setAvatarConfig} size={64} />
         </Field>
       </div>
     </Dialog>

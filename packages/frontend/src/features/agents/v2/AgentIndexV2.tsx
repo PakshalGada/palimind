@@ -20,10 +20,6 @@ const PRESETS = [
   { id: 'finance', label: 'Finance analyst', copy: 'Reads tables and reconciles.' },
 ];
 
-function sectionEmpty(text: string) {
-  return <p className="a2-section__empty">{text}</p>;
-}
-
 export default function AgentIndexV2() {
   const state = useAgentsV2();
   const room = state.controlRoom;
@@ -35,6 +31,8 @@ export default function AgentIndexV2() {
     scheduled: 0,
     budget_used: 0,
   };
+  const upcoming = room?.upcoming ?? [];
+  const outcomes = room?.outcomes ?? [];
 
   useEffect(() => {
     void refreshControlRoom();
@@ -56,28 +54,13 @@ export default function AgentIndexV2() {
         <div>
           <p className="a2-eyebrow">Control room</p>
           <h1 className="a2-title">Agents</h1>
-          <p className="a2-subtitle">What needs you, what is running, and what is next.</p>
+          <p className="a2-subtitle">What needs you and what is running.</p>
         </div>
-        <div className="a2-index__head-actions">
-          <span className={`a2-strip__wire${state.connected ? ' is-on' : ''}`}>
-            {state.connected ? 'Live' : 'Reconnecting'}
-          </span>
-          <Button variant="primary" onClick={() => openNewAgent()}>
-            <AppIcon name="plus" size={14} />
-            New agent
-          </Button>
-        </div>
+        <Button variant="primary" onClick={() => openNewAgent()}>
+          <AppIcon name="plus" size={14} />
+          New agent
+        </Button>
       </header>
-
-      <div className="a2-strip" role="status" aria-label="Control room status">
-        <span><b>{counts.working}</b> working</span>
-        <span><b>{counts.needs_you}</b> need you</span>
-        <span><b>{counts.scheduled}</b> scheduled</span>
-        <span><b>{counts.agents}</b> agents</span>
-        <span className="a2-strip__budget">
-          {counts.budget_used > 0 ? `$${counts.budget_used.toFixed(2)} today` : 'No spend today'}
-        </span>
-      </div>
 
       {state.error && <div className="a2-banner a2-banner--error">{state.error}</div>}
 
@@ -104,77 +87,79 @@ export default function AgentIndexV2() {
         </EmptyState>
       ) : (
         <>
-          <section className="a2-section" aria-labelledby="a2-needs-you">
-            <div className="a2-section__head">
-              <h2 id="a2-needs-you" className="a2-section__title">Needs you</h2>
-              <span className="a2-section__count">{state.reviews.length}</span>
-            </div>
-            {state.reviews.length === 0
-              ? sectionEmpty('Nothing needs your decision right now.')
-              : (
-                <div className="a2-reviews">
-                  {state.reviews.map((review) => (
-                    <ReviewCard
-                      key={review.id}
-                      review={review}
-                      busy={Boolean(state.reviewBusy[review.id])}
-                      onApprove={(scope, preference, args) => void decideReview(review.id, 'approve', { scope, preference, args })}
-                      onBlock={() => void decideReview(review.id, 'block')}
-                      onAnswer={(answer) => void decideReview(review.id, 'answer', { answer })}
-                      onChanges={(decision) => void decideReview(review.id, 'changes', { decision })}
-                      onOpen={() => void selectAgent(review.agent_id, 'chat')}
-                    />
-                  ))}
-                </div>
-              )}
-          </section>
+          <p className="a2-meta-line" role="status" aria-label="Control room status">
+            <span><b>{counts.agents}</b> agents</span>
+            <span><b>{counts.working}</b> working</span>
+            <span><b>{counts.needs_you}</b> need you</span>
+            {counts.budget_used > 0 && <span>${counts.budget_used.toFixed(2)} today</span>}
+          </p>
 
-          <section className="a2-section" aria-labelledby="a2-working">
-            <div className="a2-section__head">
-              <h2 id="a2-working" className="a2-section__title">Working now</h2>
-              <span className="a2-section__count">{room?.working.length || 0}</span>
-            </div>
-            {!room?.working.length
-              ? sectionEmpty('No agent is running right now.')
-              : (
-                <div className="a2-working">
-                  {room.working.map((run) => (
-                    <article key={run.run_id} className="a2-working__card">
-                      <div className="a2-working__top">
-                        <StatusMark status="working" size={12} />
-                        <span className="a2-working__agent">{run.agent.display_name || run.agent.name}</span>
-                        <span className="a2-mono">{run.run_id.slice(0, 12)}</span>
-                      </div>
-                      <p className="a2-working__title">{run.title}</p>
-                      <p className="a2-working__step">{run.step}</p>
-                      <div className="a2-working__actions">
-                        {run.controls.stop && (
-                          <Button size="sm" variant="ghost" onClick={() => void stopRunById(run.run_id)}>
-                            <AppIcon name="stop" size={12} />
-                            Stop
-                          </Button>
-                        )}
-                        <Button size="sm" variant="ghost" onClick={() => void selectAgent(run.agent.id, 'chat')}>
-                          Open
-                        </Button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-          </section>
-
-          <div className="a2-columns">
-            <section className="a2-section" aria-labelledby="a2-upcoming">
+          {state.reviews.length > 0 && (
+            <section className="a2-section" aria-labelledby="a2-needs-you">
               <div className="a2-section__head">
-                <h2 id="a2-upcoming" className="a2-section__title">Upcoming</h2>
-                <span className="a2-section__count">{room?.upcoming.length || 0}</span>
+                <h2 id="a2-needs-you" className="a2-section__title">Needs you</h2>
+                <span className="a2-section__count">{state.reviews.length}</span>
               </div>
-              {!room?.upcoming.length
-                ? sectionEmpty('No schedules yet. Standing goals and triggers arrive in the next phase.')
-                : (
+              <div className="a2-reviews">
+                {state.reviews.map((review) => (
+                  <ReviewCard
+                    key={review.id}
+                    review={review}
+                    busy={Boolean(state.reviewBusy[review.id])}
+                    onApprove={(scope, preference, args) => void decideReview(review.id, 'approve', { scope, preference, args })}
+                    onBlock={() => void decideReview(review.id, 'block')}
+                    onAnswer={(answer) => void decideReview(review.id, 'answer', { answer })}
+                    onChanges={(decision) => void decideReview(review.id, 'changes', { decision })}
+                    onOpen={() => void selectAgent(review.agent_id, 'chat')}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {room?.working.length ? (
+            <section className="a2-section" aria-labelledby="a2-working">
+              <div className="a2-section__head">
+                <h2 id="a2-working" className="a2-section__title">Working now</h2>
+                <span className="a2-section__count">{room.working.length}</span>
+              </div>
+              <div className="a2-working">
+                {room.working.map((run) => (
+                  <article key={run.run_id} className="a2-working__card">
+                    <div className="a2-working__top">
+                      <StatusMark status="working" size={12} />
+                      <span className="a2-working__agent">{run.agent.display_name || run.agent.name}</span>
+                      <span className="a2-mono">{run.run_id.slice(0, 12)}</span>
+                    </div>
+                    <p className="a2-working__title">{run.title}</p>
+                    <p className="a2-working__step">{run.step}</p>
+                    <div className="a2-working__actions">
+                      {run.controls.stop && (
+                        <Button size="sm" variant="ghost" onClick={() => void stopRunById(run.run_id)}>
+                          <AppIcon name="stop" size={12} />
+                          Stop
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => void selectAgent(run.agent.id, 'chat')}>
+                        Open
+                      </Button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {(upcoming.length > 0 || outcomes.length > 0) && (
+            <div className="a2-columns">
+              {upcoming.length > 0 && (
+                <section className="a2-section" aria-labelledby="a2-upcoming">
+                  <div className="a2-section__head">
+                    <h2 id="a2-upcoming" className="a2-section__title">Upcoming</h2>
+                    <span className="a2-section__count">{upcoming.length}</span>
+                  </div>
                   <ul className="a2-upcoming">
-                    {room.upcoming.map((item) => (
+                    {upcoming.map((item) => (
                       <li key={item.trigger_id} className="a2-upcoming__row">
                         <span className="a2-upcoming__time">{item.next_fire_at || item.schedule}</span>
                         <span className="a2-upcoming__agent">{item.agent.display_name || item.agent.name}</span>
@@ -182,19 +167,17 @@ export default function AgentIndexV2() {
                       </li>
                     ))}
                   </ul>
-                )}
-            </section>
+                </section>
+              )}
 
-            <section className="a2-section" aria-labelledby="a2-outcomes">
-              <div className="a2-section__head">
-                <h2 id="a2-outcomes" className="a2-section__title">Outcomes</h2>
-                <span className="a2-section__count">{room?.outcomes.length || 0}</span>
-              </div>
-              {!room?.outcomes.length
-                ? sectionEmpty('Completed work will land here for review.')
-                : (
+              {outcomes.length > 0 && (
+                <section className="a2-section" aria-labelledby="a2-outcomes">
+                  <div className="a2-section__head">
+                    <h2 id="a2-outcomes" className="a2-section__title">Outcomes</h2>
+                    <span className="a2-section__count">{outcomes.length}</span>
+                  </div>
                   <div className="a2-outcomes">
-                    {room.outcomes.slice(0, 6).map((outcome) => (
+                    {outcomes.slice(0, 6).map((outcome) => (
                       <button
                         key={outcome.run_id}
                         type="button"
@@ -207,9 +190,10 @@ export default function AgentIndexV2() {
                       </button>
                     ))}
                   </div>
-                )}
-            </section>
-          </div>
+                </section>
+              )}
+            </div>
+          )}
 
           <section className="a2-section" aria-labelledby="a2-agents">
             <div className="a2-section__head">
@@ -236,7 +220,6 @@ export default function AgentIndexV2() {
                   </span>
                   <span className="a2-card__foot">
                     <span className="a2-mono">{agent.model.provider} / {agent.model.model || 'default'}</span>
-                    <span className="a2-mono">{agent.autonomy === 'act' ? 'act' : 'ask'}</span>
                   </span>
                   {!agent.readiness.ready && (
                     <span className="a2-card__warn">{agent.readiness.issues[0]}</span>
