@@ -293,6 +293,70 @@ async def moe_hardware_check():
         return {"error": "Failed to check MoE hardware"}
 
 
+@router.get("/moe/router-health")
+async def moe_router_health():
+    """Selection distribution for detecting routing collapse."""
+    server = _server()
+    from palimind.llm.mixture_of_expert import get_router_health
+    from palimind.llm.mixture_of_expert.router_v2 import load_router_health
+
+    process = get_router_health()
+    persisted = None
+    if server.state.active_field is not None:
+        from pathlib import Path
+
+        persisted = load_router_health(
+            Path(server.state.active_field) / ".palimind" / "moe_router_health.json"
+        )
+    return {"process": process, "persisted": persisted}
+
+
+@router.get("/moe/traces")
+async def moe_traces(limit: int = 20):
+    """List recent per-request MoE traces for the active workspace."""
+    server = _server()
+    root = server.state.active_field
+    if root is None:
+        return {"traces": []}
+    from pathlib import Path
+
+    trace_dir = Path(root) / ".palimind" / "moe_traces"
+    if not trace_dir.exists():
+        return {"traces": []}
+    files = sorted(trace_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return {
+        "traces": [
+            {
+                "name": path.name,
+                "modified": path.stat().st_mtime,
+                "size": path.stat().st_size,
+            }
+            for path in files[: max(1, min(int(limit), 100))]
+        ]
+    }
+
+
+@router.get("/moe/traces/{name}")
+async def moe_trace(name: str):
+    """Read one trace. The name is validated to stay inside the trace dir."""
+    server = _server()
+    root = server.state.active_field
+    if root is None:
+        raise HTTPException(status_code=404, detail="No active workspace")
+    from pathlib import Path
+
+    trace_dir = (Path(root) / ".palimind" / "moe_traces").resolve()
+    candidate = (trace_dir / name).resolve()
+    if trace_dir not in candidate.parents or candidate.suffix != ".json":
+        raise HTTPException(status_code=400, detail="Invalid trace name")
+    if not candidate.exists():
+        raise HTTPException(status_code=404, detail="Trace not found")
+    try:
+        return json.loads(candidate.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(status_code=500, detail="Trace is unreadable") from None
+
+
 @router.get("/browser/screenshot")
 async def browser_screenshot_live():
     from palimind.agents.tools.browser.tool import screenshot_png

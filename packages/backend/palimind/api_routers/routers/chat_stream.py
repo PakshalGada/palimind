@@ -786,6 +786,17 @@ async def _chat_stream_response(
         )
         if dr_note:
             print(f"[chat] {dr_note}")
+        # Subagents use the cheaper light model unless explicitly overridden.
+        dr_worker = (
+            config.get("deep_research_worker_model", "")
+            or config.get("light_model", "")
+            or chat_model
+        )
+        dr_worker, dr_worker_url, dr_worker_note = await asyncio.to_thread(
+            resolve_model, dr_worker, ollama_url, fallback_model=dr_model
+        )
+        if dr_worker_note:
+            print(f"[chat] {dr_worker_note}")
         save_space_root = None
         try:
             from palimind import spaces as spaces_mod
@@ -809,9 +820,9 @@ async def _chat_stream_response(
             root,
             web_search,
             orchestrator_model=dr_model,
-            worker_model=dr_model,
+            worker_model=dr_worker,
             orchestrator_url=dr_url,
-            worker_url=dr_url,
+            worker_url=dr_worker_url,
             long_term_episodes=long_term_episodes,
             display_text=display_text,
             save_space_root=save_space_root,

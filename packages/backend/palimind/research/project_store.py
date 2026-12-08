@@ -251,7 +251,24 @@ def record_research_run(
     for index, item in enumerate(findings or []):
         if not isinstance(item, dict):
             continue
-        content = str(item.get("output") or item.get("content") or "").strip()
+        structured = item.get("findings")
+        if isinstance(structured, list) and structured:
+            lines = []
+            for finding in structured:
+                if not isinstance(finding, dict):
+                    continue
+                claim = str(finding.get("claim") or "").strip()
+                if not claim:
+                    continue
+                source_id = str(finding.get("source_id") or "").strip()
+                confidence = str(finding.get("confidence") or "").strip()
+                suffix = f" [{source_id}]" if source_id else ""
+                if confidence:
+                    suffix += f" ({confidence} confidence)"
+                lines.append(f"- {claim}{suffix}")
+            content = "\n".join(lines)
+        else:
+            content = str(item.get("output") or item.get("content") or "").strip()
         if not content:
             continue
         finding = {

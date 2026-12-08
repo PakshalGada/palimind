@@ -149,7 +149,16 @@ DEFAULTS = {
     "moe_orchestrator_model": "",
     "moe_worker_model": "",
     "moe_sub_mode": "default",  # "default", "moe", or "deep_research"
+    # "v2" = Router → parallel experts → critic → synthesizer. "legacy" keeps
+    # the planner-based pipeline for rollback.
+    "moe_pipeline": "v2",
+    "moe_max_experts": 4,
+    "moe_router_exploration": 0.0,  # 0 disables exploration overrides
+    "moe_trace": True,  # write per-request traces under .palimind/moe_traces
     "deep_research_model": "",  # model for deep research orchestrator (falls back to chat_model)
+    "deep_research_worker_model": "",  # cheaper model for research subagents (falls back to chat_model)
+    "deep_research_max_subagents": 10,  # cap for plan fan-out
+    "deep_research_max_rounds": 3,  # gap-driven follow-up rounds
     "stt_whisper_model": "base.en",  # faster-whisper model for mic dictation
     "persona_name": "",
     "persona_system_prompt": "",

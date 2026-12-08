@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../../../AppContext';
 import { StatusMark } from '../../../../ui/StatusMark';
+import { relativeTime } from '../../../../utils/time';
 import AgentBotAvatar from '../components/AgentBotAvatar';
 import {
   connectEvents,
   ensureAgentsLoaded,
+  lastAgentId,
   openGroup,
-  openIndex,
   openNewAgent,
   refreshGroups,
   selectAgent,
@@ -14,10 +15,10 @@ import {
 } from '../store/agentsStore';
 
 /**
- * The Agent OS v2 roster, rendered as its own column beside the collapsed app
- * rail. Deliberately minimal: avatar, name, one live line, and the few groups
- * that carry a decision. Navigation and management live in the control room
- * and the agent itself, not in this rail.
+ * WhatsApp-style roster: avatar, name, last message, time.
+ *
+ * There is no section navigation here. Opening "Agents" resumes the last
+ * conversation, and every row is one person with one ongoing chat.
  */
 export default function AgentsNavV2() {
   const { setActiveView } = useApp();
@@ -59,34 +60,46 @@ export default function AgentsNavV2() {
   const working = state.agents.filter((agent) => agent.status === 'working').length;
   const needsYou = state.reviews.length;
 
-  const open = (agentId: string) => {
+  const resume = () => {
     setActiveView('agents');
-    void selectAgent(agentId);
+    const remembered = lastAgentId();
+    const target =
+      state.agents.find((agent) => agent.id === remembered) ?? state.agents[0];
+    if (target) void selectAgent(target.id);
   };
 
   const row = (agent: (typeof agents)[number]) => {
     const active = state.route.view === 'agent' && state.route.agentId === agent.id;
     const label = agent.display_name || agent.name;
+    const preview =
+      agent.last_message?.text || agent.current_task?.title || agent.role || 'No messages yet';
+    const at = agent.last_message?.at
+      ? relativeTime(Date.parse(agent.last_message.at))
+      : '';
     return (
       <button
         key={agent.id}
         type="button"
         className={`a2-nav__agent${active ? ' is-active' : ''}`}
-        onClick={() => open(agent.id)}
+        onClick={() => {
+          setActiveView('agents');
+          void selectAgent(agent.id);
+        }}
         title={[label, agent.role, agent.status].filter(Boolean).join(' · ')}
         aria-current={active ? 'page' : undefined}
       >
         <span className="a2-nav__agent-avatar">
-          <AgentBotAvatar avatar={agent.avatar} status={agent.status} size={28} />
+          <AgentBotAvatar avatar={agent.avatar} status={agent.status} size={32} />
           <span className="a2-nav__state">
             <StatusMark status={agent.status} size={9} />
           </span>
         </span>
         <span className="a2-nav__agent-copy">
-          <span className="a2-nav__name">{label}</span>
-          {agent.current_task?.title && (
-            <span className="a2-nav__meta">{agent.current_task.title}</span>
-          )}
+          <span className="a2-nav__agent-top">
+            <span className="a2-nav__name">{label}</span>
+            {at && <span className="a2-nav__time">{at}</span>}
+          </span>
+          <span className="a2-nav__meta">{preview}</span>
         </span>
       </button>
     );
@@ -95,14 +108,7 @@ export default function AgentsNavV2() {
   return (
     <div className="a2-nav">
       <div className="a2-nav__head">
-        <button
-          type="button"
-          className="a2-nav__room"
-          onClick={() => {
-            setActiveView('agents');
-            openIndex();
-          }}
-        >
+        <button type="button" className="a2-nav__room" onClick={resume}>
           <span>Agents</span>
           {working > 0 && <span className="a2-nav__count">{working}</span>}
         </button>
@@ -132,8 +138,10 @@ export default function AgentsNavV2() {
           type="button"
           className="a2-nav__needs"
           onClick={() => {
+            const review = state.reviews[0];
+            if (!review) return;
             setActiveView('agents');
-            openIndex();
+            void selectAgent(review.agent_id);
           }}
         >
           <StatusMark status="waiting" size={10} />

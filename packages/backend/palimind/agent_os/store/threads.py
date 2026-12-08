@@ -130,19 +130,41 @@ def list_threads(agent_id: str, *, limit: int = 50) -> list[Thread]:
     return [_thread(row) for row in rows]
 
 
-def latest_thread(agent_id: str) -> Thread | None:
-    threads = list_threads(agent_id, limit=1)
-    return threads[0] if threads else None
+def latest_thread(agent_id: str, *, kind: ThreadKind | str | None = None) -> Thread | None:
+    """Newest thread for an agent, optionally restricted to one kind.
+
+    Chat uses this with ``kind=ThreadKind.CHAT`` so scheduled task or routine
+    threads can never take over the agent's single conversation.
+    """
+    conn = schema.ensure_schema()
+    try:
+        sql = "SELECT * FROM agent_os_threads WHERE agent_id = ? AND status != 'deleted'"
+        params: list[object] = [str(agent_id)]
+        if kind is not None:
+            sql += " AND kind = ?"
+            params.append(str(kind))
+        sql += " ORDER BY updated_at DESC LIMIT 1"
+        row = conn.execute(sql, params).fetchone()
+    finally:
+        conn.close()
+    return _thread(row) if row is not None else None
 
 
-def ensure_thread(agent_id: str, thread_id: str = "") -> Thread:
+def ensure_thread(
+    agent_id: str, thread_id: str = "", *, kind: ThreadKind | str | None = None
+) -> Thread:
     if thread_id:
         thread = get_thread(thread_id)
         if thread is None:
             raise NotFoundError(f"Thread not found: {thread_id}")
         return thread
-    latest = latest_thread(agent_id)
-    return latest if latest is not None else create_thread(agent_id)
+    latest = latest_thread(agent_id, kind=kind)
+    if latest is not None:
+        return latest
+    return create_thread(
+        agent_id,
+        kind=kind if kind is not None else ThreadKind.CHAT,
+    )
 
 
 def touch_thread(thread_id: str, *, title: str | None = None) -> None:

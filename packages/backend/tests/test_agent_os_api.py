@@ -94,9 +94,7 @@ def test_group_routing_hidden_sections_and_side_question_routes(client) -> None:
         },
     ).json()["group"]
 
-    routed = client.post(
-        f"/api/v2/groups/{group['id']}/route", json={"agent_id": second["id"]}
-    )
+    routed = client.post(f"/api/v2/groups/{group['id']}/route", json={"agent_id": second["id"]})
     assert routed.status_code == 200
     assert routed.json()["route"]["agent_id"] == second["id"]
 
@@ -121,8 +119,12 @@ def test_group_routing_hidden_sections_and_side_question_routes(client) -> None:
 
     assert client.post(f"/api/v2/groups/{group['id']}/stop").json()["group"]["status"] == "paused"
     assert client.post(f"/api/v2/groups/{group['id']}/resume").json()["group"]["status"] == "active"
-    assert client.post(f"/api/v2/groups/{group['id']}/archive").json()["group"]["status"] == "archived"
-    assert client.post(f"/api/v2/groups/{group['id']}/restore").json()["group"]["status"] == "active"
+    assert (
+        client.post(f"/api/v2/groups/{group['id']}/archive").json()["group"]["status"] == "archived"
+    )
+    assert (
+        client.post(f"/api/v2/groups/{group['id']}/restore").json()["group"]["status"] == "active"
+    )
 
     client.post(
         f"/api/v2/groups/{group['id']}/read",
@@ -236,9 +238,7 @@ def test_thread_chat_and_stop_routes(client) -> None:
     assert thread.status_code == 201
     thread_id = thread.json()["thread"]["id"]
 
-    sent = client.post(
-        f"/api/v2/threads/{thread_id}/messages?wait=true", json={"text": "hello"}
-    )
+    sent = client.post(f"/api/v2/threads/{thread_id}/messages?wait=true", json={"text": "hello"})
     assert sent.status_code == 202
     body = sent.json()
     assert body["run"]["status"] == "completed"
@@ -263,6 +263,29 @@ def test_agent_message_route_creates_a_thread(client) -> None:
     assert sent.status_code == 202
     thread_id = sent.json()["thread"]["id"]
     assert client.get(f"/api/v2/agents/{agent_id}/threads").json()["threads"][0]["id"] == thread_id
+
+
+def test_agent_chat_ignores_task_threads_and_reports_last_message(client) -> None:
+    from palimind.agent_os.domain.models import ThreadKind
+    from palimind.agent_os.store import threads as thread_store
+
+    agent_id = client.post("/api/v2/agents", json=_payload("one-chat")).json()["agent"]["id"]
+    first = client.post(f"/api/v2/agents/{agent_id}/messages?wait=true", json={"text": "first"})
+    assert first.status_code == 202
+    chat_thread_id = first.json()["thread"]["id"]
+
+    # A scheduled task creates its own thread. It must not take over chat.
+    task_thread = thread_store.create_thread(agent_id, kind=ThreadKind.TASK, title="nightly")
+    assert task_thread.id != chat_thread_id
+
+    second = client.post(f"/api/v2/agents/{agent_id}/messages?wait=true", json={"text": "second"})
+    assert second.status_code == 202
+    assert second.json()["thread"]["id"] == chat_thread_id
+
+    summary = client.get(f"/api/v2/agents/{agent_id}").json()["agent"]
+    assert summary["chat_thread_id"] == chat_thread_id
+    assert summary["thread_id"] == chat_thread_id
+    assert summary["last_message"]["text"] == "fake answer"
 
 
 def test_control_room_reviews_and_agent_home_routes(client) -> None:
@@ -307,9 +330,7 @@ def test_control_room_reviews_and_agent_home_routes(client) -> None:
     inbox = client.get("/api/v2/inbox")
     assert inbox.json()["reviews"][0]["id"] == review.id
 
-    approved = client.post(
-        f"/api/v2/reviews/{review.id}/approve", json={"scope": "once"}
-    )
+    approved = client.post(f"/api/v2/reviews/{review.id}/approve", json={"scope": "once"})
     assert approved.status_code == 200
     assert approved.json()["review"]["status"] == "approved"
     assert client.get("/api/v2/control-room").json()["counts"]["needs_you"] == 0
@@ -337,9 +358,7 @@ def test_question_answer_route(client) -> None:
         get_agent(agent_id), run, thread, question="Which folder?", options=["papers", "notes"]
     )
     assert review.kind is ReviewKind.QUESTION
-    answered = client.post(
-        f"/api/v2/reviews/{review.id}/answer", json={"answer": "papers"}
-    )
+    answered = client.post(f"/api/v2/reviews/{review.id}/answer", json={"answer": "papers"})
     assert answered.status_code == 200
     assert answered.json()["review"]["status"] == "approved"
     assert review_store.get_review(review.id).decision == "papers"
@@ -418,9 +437,9 @@ def test_task_changes_creates_a_revision_task(client) -> None:
 
 def test_goal_lifecycle_routes(client) -> None:
     agent_id = client.post("/api/v2/agents", json=_payload()).json()["agent"]["id"]
-    goal_id = client.post(
-        f"/api/v2/agents/{agent_id}/goals", json={"title": "Lifecycle"}
-    ).json()["goal"]["id"]
+    goal_id = client.post(f"/api/v2/agents/{agent_id}/goals", json={"title": "Lifecycle"}).json()[
+        "goal"
+    ]["id"]
 
     assert client.post(f"/api/v2/goals/{goal_id}/pause").json()["goal"]["status"] == "paused"
     assert client.post(f"/api/v2/goals/{goal_id}/resume").json()["goal"]["status"] == "active"
@@ -550,12 +569,12 @@ def test_trigger_routes_and_daemon_status(client) -> None:
     assert listed["triggers"][0]["id"] == trigger_id
     assert client.get("/api/v2/triggers/upcoming").json()["triggers"]
 
-    patched = client.patch(
-        f"/api/v2/triggers/{trigger_id}", json={"template": "Updated brief"}
-    )
+    patched = client.patch(f"/api/v2/triggers/{trigger_id}", json={"template": "Updated brief"})
     assert patched.json()["trigger"]["template"] == "Updated brief"
 
-    assert client.post(f"/api/v2/triggers/{trigger_id}/disable").json()["trigger"]["enabled"] is False
+    assert (
+        client.post(f"/api/v2/triggers/{trigger_id}/disable").json()["trigger"]["enabled"] is False
+    )
     assert client.post(f"/api/v2/triggers/{trigger_id}/enable").json()["trigger"]["enabled"] is True
 
     ran = client.post(f"/api/v2/triggers/{trigger_id}/run")
@@ -601,16 +620,29 @@ def test_desk_and_teach_routes(client, tmp_path, monkeypatch) -> None:
     assert desk.status_code == 200
     assert desk.json()["state"]["state"] == "idle"
 
-    session = client.post(
-        f"/api/v2/agents/{agent_id}/teach/start", json={"title": "Check status"}
-    )
+    session = client.post(f"/api/v2/agents/{agent_id}/teach/start", json={"title": "Check status"})
     assert session.status_code == 201
     session_id = session.json()["session"]["id"]
 
     for action in (
-        {"kind": "browser", "action": "navigate", "target": "https://example.com", "args": {"tool": "browser_navigate", "url": "https://example.com"}},
-        {"kind": "browser", "action": "click", "target": "Sign in", "args": {"tool": "browser_click", "text": "Sign in"}},
-        {"kind": "browser", "action": "click", "target": "Continue", "args": {"tool": "browser_click", "text": "Continue"}},
+        {
+            "kind": "browser",
+            "action": "navigate",
+            "target": "https://example.com",
+            "args": {"tool": "browser_navigate", "url": "https://example.com"},
+        },
+        {
+            "kind": "browser",
+            "action": "click",
+            "target": "Sign in",
+            "args": {"tool": "browser_click", "text": "Sign in"},
+        },
+        {
+            "kind": "browser",
+            "action": "click",
+            "target": "Continue",
+            "args": {"tool": "browser_click", "text": "Continue"},
+        },
     ):
         created = client.post(f"/api/v2/agents/{agent_id}/desk/actions", json=action)
         assert created.status_code == 201
@@ -636,8 +668,14 @@ def test_desk_and_teach_routes(client, tmp_path, monkeypatch) -> None:
     assert saved.json()["skill"]["id"].startswith("taught-")
     assert client.get(f"/api/v2/teach/{session_id}").json()["session"]["status"] == "saved"
 
-    assert client.post(f"/api/v2/agents/{agent_id}/desk/takeover").json()["state"]["takeover"] == "user"
-    assert client.post(f"/api/v2/agents/{agent_id}/desk/release").json()["state"]["takeover"] == "agent"
+    assert (
+        client.post(f"/api/v2/agents/{agent_id}/desk/takeover").json()["state"]["takeover"]
+        == "user"
+    )
+    assert (
+        client.post(f"/api/v2/agents/{agent_id}/desk/release").json()["state"]["takeover"]
+        == "agent"
+    )
     assert client.post(f"/api/v2/agents/{agent_id}/desk/stop").json()["state"]["state"] == "stopped"
 
 
@@ -661,7 +699,10 @@ def test_group_timeline_handoff_and_memory_routes(client) -> None:
 
     message = client.post(f"/api/v2/groups/{group_id}/messages", json={"text": "Kickoff"})
     assert message.status_code == 201
-    assert client.get(f"/api/v2/groups/{group_id}/messages").json()["messages"][0]["content"] == "Kickoff"
+    assert (
+        client.get(f"/api/v2/groups/{group_id}/messages").json()["messages"][0]["content"]
+        == "Kickoff"
+    )
 
     task = client.post(
         f"/api/v2/groups/{group_id}/tasks",
@@ -685,7 +726,10 @@ def test_group_timeline_handoff_and_memory_routes(client) -> None:
     child = handoff.json()["child"]
     assert child["parent_task_id"] == parent["id"]
     assert child["agent"]["id"] == second
-    assert any(item["kind"] == "task" for item in client.get(f"/api/v2/groups/{group_id}/timeline").json()["items"])
+    assert any(
+        item["kind"] == "task"
+        for item in client.get(f"/api/v2/groups/{group_id}/timeline").json()["items"]
+    )
 
     memory = client.post(
         f"/api/v2/agents/{first}/memory",
@@ -693,15 +737,26 @@ def test_group_timeline_handoff_and_memory_routes(client) -> None:
     )
     assert memory.status_code == 201
     memory_id = memory.json()["memory"]["id"]
-    assert client.get(f"/api/v2/agents/{first}/memory").json()["memory"][0]["content"] == "Prefers short briefs."
-    assert client.patch(f"/api/v2/memory/{memory_id}", json={"content": "Prefers concise briefs."}).status_code == 200
+    assert (
+        client.get(f"/api/v2/agents/{first}/memory").json()["memory"][0]["content"]
+        == "Prefers short briefs."
+    )
+    assert (
+        client.patch(
+            f"/api/v2/memory/{memory_id}", json={"content": "Prefers concise briefs."}
+        ).status_code
+        == 200
+    )
 
     pending = client.post(
         f"/api/v2/agents/{first}/memory",
         json={"content": "Use APA citations.", "type": "preference", "status": "pending"},
     ).json()["memory"]
     assert client.get(f"/api/v2/agents/{first}/memory").json()["learning"][0]["id"] == pending["id"]
-    assert client.post(f"/api/v2/memory/{pending['id']}/confirm").json()["memory"]["status"] == "confirmed"
+    assert (
+        client.post(f"/api/v2/memory/{pending['id']}/confirm").json()["memory"]["status"]
+        == "confirmed"
+    )
     assert client.get(f"/api/v2/agents/{first}/memory").json()["learning"] == []
 
     settings = client.get(f"/api/v2/agents/{first}/settings").json()

@@ -258,6 +258,42 @@
   font-size: var(--type-xs);
 }
 
+.a2-preset-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.a2-preset-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ink-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.a2-preset-chip:hover,
+.a2-preset-chip.is-active {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.a2-preset-chip__name {
+  font-size: var(--type-sm);
+}
+
+.a2-preset-chip__role {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+}
+
 /* ── status / shared ───────────────────────────────────────────────────── */
 
 .a2-status {
@@ -353,10 +389,58 @@
 /* ── chat ──────────────────────────────────────────────────────────────── */
 
 .a2-chat {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+/* The shared chat composer floats over the transcript exactly like Chat. */
+.a2-chat .input-area {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding-bottom: var(--space-4);
+}
+
+.a2-chat .a2-banner {
+  margin: var(--space-2) var(--space-6) 0;
+}
+
+.a2-msg__files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.a2-msg__files li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-full);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
+}
+
+.a2-msg__files li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.a2-msg .message-content {
+  color: var(--ink);
+  font-size: var(--type-base);
+  line-height: var(--leading-relaxed);
 }
 
 .a2-chat__bar {
@@ -384,7 +468,8 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-6) var(--space-6) var(--space-8);
+  /* Leave room for the shared composer, which floats over the transcript. */
+  padding: var(--space-6) var(--space-6) 190px;
 }
 
 .a2-chat__intro {
@@ -889,10 +974,18 @@
 }
 
 .a2-nav__name {
+  flex: 1;
   overflow: hidden;
   font-size: var(--type-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.a2-nav__time {
+  flex: 0 0 auto;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: var(--type-2xs);
 }
 
 .a2-nav__meta {

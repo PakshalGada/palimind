@@ -339,15 +339,23 @@ export const agentsV2Api = {
       )}&actor_kind=${encodeURIComponent(actorKind)}&actor_id=${encodeURIComponent(actorId)}`,
       { method: 'DELETE' },
     ),
-  sendMessage: (threadId: string, text: string) =>
+  sendMessage: (
+    threadId: string,
+    text: string,
+    attachments: Record<string, unknown>[] = [],
+  ) =>
     post<{ run_id: string; thread: ThreadV2; message: MessageV2 }>(
       `/threads/${threadId}/messages`,
-      { text },
+      { text, attachments },
     ),
-  sendToAgent: (agentId: string, text: string) =>
+  sendToAgent: (
+    agentId: string,
+    text: string,
+    attachments: Record<string, unknown>[] = [],
+  ) =>
     post<{ run_id: string; thread: ThreadV2; message: MessageV2 }>(
       `/agents/${agentId}/messages`,
-      { text },
+      { text, attachments },
     ),
   stopRun: (runId: string) => post<{ run: RunV2 }>(`/runs/${runId}/stop`),
   getRun: (runId: string) => request<{ run: RunV2 }>(`/runs/${runId}`),

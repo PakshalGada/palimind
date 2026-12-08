@@ -8,12 +8,15 @@ for it (tests, CLI) or return immediately (the UI).
 from __future__ import annotations
 
 import asyncio
+import shutil
+from pathlib import Path
 from typing import Any
 
 from palimind.agent_os.domain import events as ev
 from palimind.agent_os.domain import ids
 from palimind.agent_os.domain.errors import ConflictError, NotFoundError, ValidationError
 from palimind.agent_os.domain.models import (
+    Agent,
     AgentStatus,
     Message,
     Run,
@@ -30,6 +33,53 @@ from palimind.agent_os.store import threads as thread_store
 
 def _control(run: Run, thread: Thread, agent_id: str):
     return RunControl(run_id=run.id, thread_id=thread.id, agent_id=agent_id)
+
+
+def _workspace_attachments(
+    agent: Agent, attachments: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """Copy uploaded chat attachments into the agent's workspace.
+
+    The engine passes attachments to the model as workspace paths, and its
+    file tools are sandboxed to the workspace.  Without this copy an uploaded
+    file would be referenced by an unreachable temp path, so the agent could
+    not read what the user attached.
+    """
+    if not attachments:
+        return []
+    from palimind.agent_os.engine.tools import workspace_root
+    from palimind.uploads import get_upload
+
+    inbox = workspace_root(agent) / "inbox"
+    normalised: list[dict[str, Any]] = []
+    for item in attachments:
+        if not isinstance(item, dict):
+            continue
+        data = dict(item)
+        upload_id = str(data.get("id") or data.get("upload_id") or "").strip()
+        if upload_id:
+            meta = get_upload(upload_id)
+            source = Path(str(meta.get("path") or "")) if meta else None
+            if source is not None and source.is_file():
+                name = Path(str(meta.get("name") or source.name)).name
+                target = inbox / f"{upload_id[:8]}-{name}"
+                try:
+                    if not target.exists():
+                        inbox.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(source, target)
+                    data.update(
+                        {
+                            "name": name,
+                            "path": str(target),
+                            "size": meta.get("size"),
+                            "mime": meta.get("mime") or "",
+                            "kind": meta.get("kind") or "file",
+                        }
+                    )
+                except OSError:
+                    pass
+        normalised.append(data)
+    return normalised
 
 
 def list_threads(agent_id: str, *, limit: int = 50) -> list[Thread]:
@@ -168,7 +218,9 @@ def send_message(
         existing = delivery_store.get_by_key(key)
         if existing is not None and existing.get("run_id"):
             run = run_store.get_run(str(existing["run_id"]))
-            thread = thread_store.get_thread(str(existing.get("thread_id") or "")) or thread_store.ensure_thread(agent_id)
+            thread = thread_store.get_thread(
+                str(existing.get("thread_id") or "")
+            ) or thread_store.ensure_thread(agent_id, kind=ThreadKind.CHAT)
             message = thread_store.get_message(str(existing.get("message_id") or ""))
             return {
                 "run": run,
@@ -178,6 +230,8 @@ def send_message(
                 "delivery": existing,
                 "duplicate": True,
             }
+
+    attachments = _workspace_attachments(agent, attachments)
 
     held = ""
     if agent.archived_at:
@@ -196,11 +250,9 @@ def send_message(
             status="queued",
             hold_reason=held,
         )
-        raise ValidationError(
-            f"This agent is {held}. Restore or enable it before sending work."
-        )
+        raise ValidationError(f"This agent is {held}. Restore or enable it before sending work.")
 
-    thread = thread_store.ensure_thread(agent_id, thread_id)
+    thread = thread_store.ensure_thread(agent_id, thread_id, kind=ThreadKind.CHAT)
     if thread.agent_id != agent_id:
         raise ValidationError("That thread belongs to a different agent.")
 
@@ -251,14 +303,10 @@ def send_message(
         provider=agent.model.provider,
         model=agent.model.model,
     )
-    delivery_store.mark_running(
-        delivery["id"], run_id=run.id, message_id=user_message.id
-    )
+    delivery_store.mark_running(delivery["id"], run_id=run.id, message_id=user_message.id)
     control = _control(run, thread, agent.id)
     engine = engine or AgentEngine()
-    task = asyncio.create_task(
-        _run(engine, agent, thread, run, body, control, delivery["id"])
-    )
+    task = asyncio.create_task(_run(engine, agent, thread, run, body, control, delivery["id"]))
     run_manager.register(control, task)
 
     ev.publish_sync(ev.MESSAGE_CREATED, user_message.to_dict())
@@ -362,14 +410,10 @@ async def send_and_wait(
 def list_deliveries(
     agent_id: str = "", *, status: str = "", thread_id: str = "", limit: int = 100
 ) -> list[dict[str, Any]]:
-    return delivery_store.list_deliveries(
-        agent_id, status=status, thread_id=thread_id, limit=limit
-    )
+    return delivery_store.list_deliveries(agent_id, status=status, thread_id=thread_id, limit=limit)
 
 
-def retry_delivery(
-    delivery_id: str, *, engine: AgentEngine | None = None
-) -> dict[str, Any]:
+def retry_delivery(delivery_id: str, *, engine: AgentEngine | None = None) -> dict[str, Any]:
     delivery = delivery_store.get(delivery_id)
     if delivery is None:
         raise NotFoundError(f"Delivery not found: {delivery_id}")

@@ -452,6 +452,40 @@ def _progress_event_to_sse(event: dict) -> list[str]:
         return [
             f"data: {json.dumps({'type': 'agent:plan', 'steps': steps, 'mode': 'moe', 'status': 'ready'})}\n\n"
         ]
+    elif etype == "plan_created":
+        count = len(event.get("sub_questions") or [])
+        return [
+            f"data: {json.dumps({'type': 'reasoning', 'text': f'Research plan ready: {count} sub-questions.'})}\n\n"
+        ]
+    elif etype == "sources_found":
+        count = int(event.get("count", 0) or 0)
+        return [
+            f"data: {json.dumps({'type': 'reasoning', 'text': f'{count} unique sources collected so far.'})}\n\n"
+        ]
+    elif etype == "round_complete":
+        round_no = int(event.get("round", 1) or 1)
+        findings = int(event.get("findings", 0) or 0)
+        return [
+            f"data: {json.dumps({'type': 'reasoning', 'text': f'Research round {round_no} complete — {findings} findings.'})}\n\n"
+        ]
+    elif etype == "verification_result":
+        verdict = str(event.get("verdict") or "pass")
+        issues = int(event.get("issues", 0) or 0)
+        text = (
+            'Verification passed — no issues found.'
+            if verdict == 'pass'
+            else f'Verification found {issues} issue(s); revising the report.'
+        )
+        return [f"data: {json.dumps({'type': 'reasoning', 'text': text})}\n\n"]
+    elif etype == "clarification":
+        question = str(event.get("question") or "").strip()
+        return (
+            [f"data: {json.dumps({'type': 'reasoning', 'text': question})}\n\n"]
+            if question
+            else []
+        )
+    elif etype in ("trace", "trace_saved"):
+        return []
     elif etype in (
         "research_plan",
         "citation_map",
@@ -909,7 +943,24 @@ async def deep_research_mode_stream(
                     process_block += "#### Research Agent Outputs\n\n"
                     for ro in outputs:
                         title = ro.get("title") or f"Research {ro.get('subtopic_id', '?')}"
-                        out_content = ro.get("output", "No output").strip()
+                        findings = ro.get("findings")
+                        if isinstance(findings, list) and findings:
+                            lines = []
+                            for finding in findings[:12]:
+                                if not isinstance(finding, dict):
+                                    continue
+                                claim = str(finding.get("claim") or "").strip()
+                                if not claim:
+                                    continue
+                                source_id = str(finding.get("source_id") or "").strip()
+                                confidence = str(finding.get("confidence") or "").strip()
+                                suffix = f" [{source_id}]" if source_id else ""
+                                if confidence:
+                                    suffix += f" ({confidence})"
+                                lines.append(f"- {claim}{suffix}")
+                            out_content = "\n".join(lines)
+                        else:
+                            out_content = str(ro.get("output", "No output")).strip()[:4000]
                         process_block += f"**{title}:**\n{out_content}\n\n"
 
                 usage = result.get("usage") or {}

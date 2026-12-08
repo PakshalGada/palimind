@@ -80,34 +80,18 @@ export interface AgentsV2Snapshot {
 }
 
 function currentRoute(): AgentsRouteV2 {
-  if (typeof window === 'undefined') return { view: 'index', agentId: null, tab: 'home' };
+  if (typeof window === 'undefined') return { view: 'index', agentId: null, tab: 'chat' };
   const value = window.location.hash.replace(/^#\/?/, '');
   const parts = value.split('/');
-  if (parts[0] === 'agents' && parts[1] === 'work') {
-    return { view: 'work', agentId: null, tab: 'home' };
-  }
   if (parts[0] === 'agents' && parts[1] === 'groups' && parts[2]) {
-    return { view: 'group', agentId: null, groupId: parts[2], tab: 'home' };
+    return { view: 'group', agentId: null, groupId: parts[2], tab: 'chat' };
   }
   if (parts[0] === 'agents' && parts[1] === 'agent' && parts[2]) {
-    return {
-      view: 'agent',
-      agentId: parts[2],
-      tab:
-        parts[3] === 'chat'
-          ? 'chat'
-          : parts[3] === 'work'
-            ? 'work'
-            : parts[3] === 'desk'
-              ? 'desk'
-              : parts[3] === 'files'
-                ? 'files'
-                : parts[3] === 'settings'
-                  ? 'settings'
-                  : 'home',
-    };
+    // Old deep links may carry /chat, /work, /desk, /files or /settings.
+    // Every agent now has exactly one surface: its conversation.
+    return { view: 'agent', agentId: parts[2], tab: 'chat' };
   }
-  return { view: 'index', agentId: null, tab: 'home' };
+  return { view: 'index', agentId: null, tab: 'chat' };
 }
 
 const INITIAL: AgentsV2Snapshot = {
@@ -228,6 +212,35 @@ export async function refreshAgents(): Promise<void> {
 export async function ensureAgentsLoaded(): Promise<void> {
   if (snapshot.loaded || snapshot.loading) return;
   await refreshAgents();
+}
+
+const LAST_AGENT_KEY = 'palimind:agents:last';
+
+export function rememberAgent(agentId: string): void {
+  if (typeof window === 'undefined' || !agentId) return;
+  try {
+    window.localStorage.setItem(LAST_AGENT_KEY, agentId);
+  } catch {
+    // Storage is optional (private mode, quota); auto-open falls back to first.
+  }
+}
+
+export function lastAgentId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(LAST_AGENT_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function refreshReviews(): Promise<void> {
+  try {
+    const data = await agentsV2Api.inbox();
+    emit({ reviews: data.reviews || [] });
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
 }
 
 export async function refreshControlRoom(): Promise<void> {
@@ -827,14 +840,11 @@ export async function decideReview(
       await agentsV2Api.answerReview(reviewId, options.answer || '');
     }
     const review = snapshot.reviews.find((item) => item.id === reviewId);
-    await refreshControlRoom();
-    void refreshWork(review?.agent_id || '');
-    if (review?.agent_id) {
-      await refreshAgentHome(review.agent_id);
+    await refreshReviews();
+    if (review?.thread_id) {
       window.setTimeout(() => {
-        if (review.thread_id) void loadMessages(review.thread_id);
-        void refreshAgentHome(review.agent_id);
-        void refreshWork(review.agent_id);
+        void loadMessages(review.thread_id);
+        void refreshAgents();
       }, 700);
     }
   } catch (reason) {
@@ -1033,9 +1043,10 @@ export async function loadThreads(agentId: string): Promise<void> {
     const data = await agentsV2Api.listThreads(agentId);
     const threads = data.threads || [];
     const current = snapshot.activeThread[agentId];
+    const chatThreads = threads.filter((thread) => thread.kind === 'chat');
     const active = threads.some((thread) => thread.id === current)
       ? current
-      : threads[0]?.id ?? '';
+      : chatThreads[0]?.id ?? threads[0]?.id ?? '';
     emit({
       threads: { ...snapshot.threads, [agentId]: threads },
       activeThread: { ...snapshot.activeThread, [agentId]: active },
@@ -1044,6 +1055,60 @@ export async function loadThreads(agentId: string): Promise<void> {
   } catch (reason) {
     emit({ error: errorText(reason) });
   }
+}
+
+const conversationTasks = new Map<string, Promise<void>>();
+
+async function openConversation(agentId: string): Promise<void> {
+  await ensureAgentsLoaded();
+  const agent = snapshot.agents.find((item) => item.id === agentId);
+  const current = snapshot.activeThread[agentId] || '';
+  const known = snapshot.threads[agentId]?.find((thread) => thread.id === current);
+  const currentIsChat = !known || known.kind === 'chat';
+  // Older backends predate `chat_thread_id`; fall back to their thread_id
+  // rather than creating a duplicate conversation during a rolling restart.
+  const hasChatThreadField = agent ? 'chat_thread_id' in agent : false;
+  const threadId =
+    (currentIsChat && current) ||
+    agent?.chat_thread_id ||
+    (!hasChatThreadField ? agent?.thread_id : '') ||
+    '';
+  if (threadId) {
+    if (current !== threadId) {
+      emit({ activeThread: { ...snapshot.activeThread, [agentId]: threadId } });
+    }
+    if (!snapshot.messages[threadId]) await loadMessages(threadId);
+    return;
+  }
+  // First message for this agent: create its chat thread exactly once. The
+  // composer and the empty state both wait for this, so there is no visible
+  // "new conversation" control.
+  const thread = await newThread(agentId);
+  if (thread) {
+    emit({
+      agents: snapshot.agents.map((item) =>
+        item.id === agentId ? { ...item, chat_thread_id: thread.id, thread_id: thread.id } : item,
+      ),
+    });
+  }
+}
+
+/**
+ * Open the agent's one persistent conversation.
+ *
+ * Every agent owns a single chat thread. Work, routines and task runs write to
+ * their own threads and never replace this conversation. Concurrent callers
+ * (roster click + view mount) share one task so a new agent never gets two
+ * chat threads.
+ */
+export function ensureConversation(agentId: string): Promise<void> {
+  const running = conversationTasks.get(agentId);
+  if (running) return running;
+  const task = openConversation(agentId).finally(() => {
+    conversationTasks.delete(agentId);
+  });
+  conversationTasks.set(agentId, task);
+  return task;
 }
 
 export async function loadMessages(threadId: string): Promise<void> {
@@ -1077,65 +1142,37 @@ export function navigate(route: AgentsRouteV2): void {
   applyRoute(route);
   if (typeof window !== 'undefined') {
     let hash = '#agents';
-    if (route.view === 'work') {
-      hash = '#agents/work';
-    } else if (route.view === 'group' && route.groupId) {
+    if (route.view === 'group' && route.groupId) {
       hash = `#agents/groups/${route.groupId}`;
     } else if (route.view === 'agent' && route.agentId) {
       hash = `#agents/agent/${route.agentId}`;
-      if (route.tab === 'chat') hash += '/chat';
-      else if (route.tab === 'work') hash += '/work';
-      else if (route.tab === 'desk') hash += '/desk';
-      else if (route.tab === 'files') hash += '/files';
-      else if (route.tab === 'settings') hash += '/settings';
     }
     if (window.location.hash !== hash) window.location.hash = hash;
   }
 }
 
-export async function selectAgent(agentId: string, tab: AgentTabV2 = 'home'): Promise<void> {
-  navigate({ view: 'agent', agentId, tab });
-  if ((tab === 'chat' || tab === 'work') && !snapshot.threads[agentId]) {
-    await loadThreads(agentId);
-  }
-  if (tab === 'home') void refreshAgentHome(agentId);
-  if (tab === 'work') void refreshWork(agentId);
-  if (tab === 'settings') void refreshSettings(agentId);
-  if (tab === 'desk') {
-    void refreshDesk(agentId);
-    void refreshTeach(agentId);
-  }
-  if (tab === 'files') void refreshDesk(agentId);
+export async function selectAgent(agentId: string): Promise<void> {
+  navigate({ view: 'agent', agentId, tab: 'chat' });
+  rememberAgent(agentId);
+  await ensureConversation(agentId);
 }
 
-export function setAgentTab(agentId: string, tab: AgentTabV2): void {
-  navigate({ view: 'agent', agentId, tab });
-  if (tab === 'home') void refreshAgentHome(agentId);
-  if (tab === 'work') void refreshWork(agentId);
-  if (tab === 'settings') void refreshSettings(agentId);
-  if (tab === 'desk') {
-    void refreshDesk(agentId);
-    void refreshTeach(agentId);
-  }
-  if (tab === 'files') void refreshDesk(agentId);
+/** Kept for callers that still describe a tab; there is only chat now. */
+export function setAgentTab(agentId: string, _tab: AgentTabV2): void {
+  void selectAgent(agentId);
 }
 
 export function openWork(agentId = ''): void {
-  if (agentId) {
-    selectAgent(agentId, 'work');
-    return;
-  }
-  navigate({ view: 'work', agentId: null, tab: 'home' });
-  void refreshWork();
+  if (agentId) void selectAgent(agentId);
 }
 
 export async function openGroup(groupId: string): Promise<void> {
-  navigate({ view: 'group', agentId: null, groupId, tab: 'home' });
+  navigate({ view: 'group', agentId: null, groupId, tab: 'chat' });
   await loadGroup(groupId);
 }
 
 export function openIndex(): void {
-  navigate({ view: 'index', agentId: null, tab: 'home' });
+  navigate({ view: 'index', agentId: null, tab: 'chat' });
 }
 
 export function openNewAgent(preset = ''): void {
@@ -1177,6 +1214,19 @@ export async function newThread(agentId: string): Promise<ThreadV2 | null> {
 
 // ── mutations ────────────────────────────────────────────────────────────
 
+export async function setAgentModel(
+  agentId: string,
+  model: string,
+  provider: string,
+): Promise<void> {
+  try {
+    await agentsV2Api.updateAgent(agentId, { model: { provider, model } });
+    await refreshAgents();
+  } catch (reason) {
+    emit({ error: errorText(reason) });
+  }
+}
+
 export async function createAgent(payload: NewAgentPayloadV2): Promise<AgentSummaryV2 | null> {
   emit({ creating: true, error: null });
   try {
@@ -1202,7 +1252,11 @@ export async function archiveAgent(agentId: string): Promise<void> {
   }
 }
 
-function localMessage(threadId: string, text: string): MessageV2 {
+function localMessage(
+  threadId: string,
+  text: string,
+  attachments: Record<string, unknown>[] = [],
+): MessageV2 {
   return {
     id: `local_${Date.now().toString(36)}`,
     thread_id: threadId,
@@ -1210,7 +1264,7 @@ function localMessage(threadId: string, text: string): MessageV2 {
     author_id: 'user',
     role: 'user',
     content: text,
-    attachments: [],
+    attachments,
     task_id: '',
     reply_to: '',
     reactions: [],
@@ -1287,21 +1341,25 @@ function patchLive(threadId: string, patch: Partial<LiveRunV2>): void {
   emit({ live: { ...snapshot.live, [threadId]: { ...current, ...patch } } });
 }
 
-export async function sendMessage(agentId: string, text: string): Promise<void> {
+export async function sendMessage(
+  agentId: string,
+  text: string,
+  attachments: Record<string, unknown>[] = [],
+): Promise<void> {
   const body = text.trim();
   if (!body) return;
   const agent = snapshot.agents.find((item) => item.id === agentId);
   let threadId = snapshot.activeThread[agentId] || '';
   if (!threadId) {
-    const thread = await newThread(agentId);
-    threadId = thread?.id || '';
+    await ensureConversation(agentId);
+    threadId = snapshot.activeThread[agentId] || '';
   }
   if (!threadId) {
-    emit({ error: 'Could not create a conversation for this agent.' });
+    emit({ error: 'Could not open a conversation for this agent.' });
     return;
   }
 
-  const optimistic = localMessage(threadId, body);
+  const optimistic = localMessage(threadId, body, attachments);
   emit({
     messages: { ...snapshot.messages, [threadId]: [...(snapshot.messages[threadId] || []), optimistic] },
     live: {
@@ -1317,10 +1375,15 @@ export async function sendMessage(agentId: string, text: string): Promise<void> 
     },
     error: null,
   });
-  if (agent) setAgentStatus(agentId, 'working');
+  if (agent) {
+    setAgentStatus(agentId, 'working');
+    updateAgent(agentId, {
+      last_message: { role: 'user', text: body.slice(0, 180), at: new Date().toISOString() },
+    });
+  }
 
   try {
-    const result = await agentsV2Api.sendMessage(threadId, body);
+    const result = await agentsV2Api.sendMessage(threadId, body, attachments);
     appendMessage(threadId, result.message);
     patchLive(threadId, { runId: result.run_id });
   } catch (reason) {
@@ -1412,13 +1475,11 @@ function scheduleDesk(agentId = ''): void {
   }, 250);
 }
 
-function scheduleDashboard(agentId = ''): void {
+function scheduleDashboard(_agentId = ''): void {
   if (typeof window === 'undefined') return;
   window.clearTimeout(dashboardTimer);
   dashboardTimer = window.setTimeout(() => {
-    void refreshControlRoom();
-    const target = agentId || snapshot.selectedAgentId || '';
-    if (target) void refreshAgentHome(target);
+    void refreshReviews();
   }, 250);
 }
 
@@ -1582,12 +1643,10 @@ export function connectEvents(): void {
   connectAgentEvents(handleEvent, (connected) => {
     emit({ connected });
     if (connected) {
-      // Reconnect catch-up. The EventSource replays missed events; the read
-      // models are refreshed once so a long disconnect cannot leave stale
-      // counts.
-      void refreshControlRoom();
-      const agentId = snapshot.selectedAgentId;
-      if (agentId) void refreshAgentHome(agentId);
+      // Reconnect catch-up. The EventSource replays missed events; refresh the
+      // roster and inbox once so a long disconnect cannot leave stale state.
+      void refreshAgents();
+      void refreshReviews();
     }
   });
 }

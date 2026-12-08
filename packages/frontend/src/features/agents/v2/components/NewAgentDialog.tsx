@@ -3,44 +3,14 @@ import { BOT_PRESETS, v2AvatarFromConfig, type BotAvatarConfig } from '../../../
 import { Button, Dialog, Field, Select, TextArea, TextInput } from '../../../../ui/primitives';
 import AvatarPresetPicker from './AvatarPresetPicker';
 import ModelPicker from './ModelPicker';
+import { agentsV2Api } from '../api/agentsApi';
+import { loadModelCatalog } from '../modelCatalog';
+import { AGENT_PRESETS, agentPreset, DEFAULT_AGENT_PRESET } from '../presets';
 import { useAgentsV2, createAgent, closeNewAgent } from '../store/agentsStore';
 import type { NewAgentPayloadV2 } from '../types';
 
-const ROLE_PRESETS: Record<string, { role: string; instructions: string; pack: string }> = {
-  research: {
-    role: 'Research analyst',
-    instructions:
-      'Monitor sources, read carefully, and produce concise briefs with citations. Ask before sending anything externally.',
-    pack: 'research',
-  },
-  ops: {
-    role: 'Ops assistant',
-    instructions:
-      'Keep the workspace organized, track open work, and prepare clear summaries of what needs attention.',
-    pack: 'auto',
-  },
-  engineering: {
-    role: 'Engineering partner',
-    instructions:
-      'Read the codebase, make small verified changes, run the relevant checks, and report what changed.',
-    pack: 'code',
-  },
-  finance: {
-    role: 'Finance analyst',
-    instructions:
-      'Read tables and documents, reconcile figures, and produce short memos that show their sources.',
-    pack: 'data',
-  },
-};
-
-/** A themed plush bot for each role preset (indexes follow BOT_PRESETS). */
-const PRESET_AVATAR: Record<string, BotAvatarConfig> = {
-  research: BOT_PRESETS[2].config, // Nova — star
-  ops: BOT_PRESETS[1].config, // Pixel — droid
-  engineering: BOT_PRESETS[6].config, // Milo — mech
-  finance: BOT_PRESETS[7].config, // Luna — drop
-};
 const DEFAULT_AVATAR: BotAvatarConfig = BOT_PRESETS[3].config; // Pip — clover
+const FALLBACK_PROVIDERS = ['ollama', 'opencode'];
 
 function slug(value: string): string {
   return value
@@ -57,23 +27,79 @@ export default function NewAgentDialog() {
   const [role, setRole] = useState('');
   const [instructions, setInstructions] = useState('');
   const [provider, setProvider] = useState('ollama');
+  const [providers, setProviders] = useState<string[]>([]);
   const [model, setModel] = useState('');
   const [autonomy, setAutonomy] = useState('ask');
   const [pack, setPack] = useState('research');
   const [avatarConfig, setAvatarConfig] = useState<BotAvatarConfig>(DEFAULT_AVATAR);
 
+  const applyPreset = (preset: typeof DEFAULT_AGENT_PRESET) => {
+    setDisplayName(preset.name);
+    setRole(preset.role);
+    setInstructions(preset.instructions);
+    setPack(preset.pack);
+    setAutonomy(preset.autonomy);
+    setAvatarConfig({ ...preset.avatar });
+  };
+
   useEffect(() => {
     if (!state.newAgentOpen) return;
-    const preset = ROLE_PRESETS[state.newAgentPreset];
-    setDisplayName(preset?.role || '');
-    setRole(preset?.role || '');
-    setInstructions(preset?.instructions || '');
-    setPack(preset?.pack || 'research');
-    setProvider('ollama');
+    const preset = agentPreset(state.newAgentPreset);
+    if (preset) {
+      applyPreset(preset);
+    } else {
+      setDisplayName('');
+      setRole('');
+      setInstructions('');
+      setPack('research');
+      setAutonomy('ask');
+      setAvatarConfig(DEFAULT_AVATAR);
+    }
     setModel('');
-    setAutonomy('ask');
-    setAvatarConfig(PRESET_AVATAR[state.newAgentPreset] || DEFAULT_AVATAR);
+    setProvider('ollama');
   }, [state.newAgentOpen, state.newAgentPreset]);
+
+  // Make a new agent usable immediately: prefer an available provider and
+  // select a concrete model from its catalog instead of leaving the model
+  // blank (which renders the agent "setup needed" on first open).
+  useEffect(() => {
+    if (!state.newAgentOpen) return;
+    let cancelled = false;
+    agentsV2Api
+      .providers()
+      .then((data) => {
+        if (cancelled) return;
+        const available = (data.providers || [])
+          .filter((item) => item.available)
+          .map((item) => item.id);
+        setProviders(available);
+        setProvider((current) =>
+          available.length === 0 || available.includes(current) ? current : available[0],
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [state.newAgentOpen]);
+
+  useEffect(() => {
+    if (!state.newAgentOpen) return;
+    let cancelled = false;
+    loadModelCatalog(provider)
+      .then((models) => {
+        if (cancelled || models.length === 0) return;
+        setModel((current) => {
+          if (current && models.some((item) => item.id === current)) return current;
+          const first = models.find((item) => item.provider === provider) ?? models[0];
+          return first?.id || current;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [state.newAgentOpen, provider]);
 
   const submit = async () => {
     const name = displayName.trim();
@@ -91,12 +117,14 @@ export default function NewAgentDialog() {
     await createAgent(payload);
   };
 
+  const providerOptions = providers.length > 0 ? providers : FALLBACK_PROVIDERS;
+
   return (
     <Dialog
       open={state.newAgentOpen}
       onClose={closeNewAgent}
       title="Hire a teammate"
-      subtitle="A local agent with its own instructions, model and permissions."
+      subtitle="One agent, one conversation. It keeps its own memory and files."
       width={620}
       footer={
         <>
@@ -116,12 +144,31 @@ export default function NewAgentDialog() {
     >
       <div className="a2-form">
         {state.error && <div className="a2-form__error">{state.error}</div>}
+        <Field label="Start from a role" hint="Picking one fills in a real charter and the right tools.">
+          <div className="a2-preset-picker" role="list">
+            {AGENT_PRESETS.map((preset) => {
+              const active = displayName === preset.name;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="listitem"
+                  className={`a2-preset-chip${active ? ' is-active' : ''}`}
+                  onClick={() => applyPreset(preset)}
+                >
+                  <span className="a2-preset-chip__name">{preset.name}</span>
+                  <span className="a2-preset-chip__role">{preset.role}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Field>
         <div className="a2-form__row">
           <Field label="Name">
             <TextInput
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
-              placeholder="Research"
+              placeholder="Nova"
               autoFocus
             />
           </Field>
@@ -137,19 +184,22 @@ export default function NewAgentDialog() {
           <TextArea
             value={instructions}
             onChange={(event) => setInstructions(event.target.value)}
-            rows={4}
+            rows={6}
             placeholder="Monitor the papers folder, summarise what changed, and ask before sending anything."
           />
         </Field>
         <div className="a2-form__row a2-form__row--three">
           <Field label="Provider">
             <Select value={provider} onChange={(event) => setProvider(event.target.value)}>
-              <option value="ollama">Ollama (local)</option>
-              <option value="opencode">OpenCode</option>
+              {providerOptions.map((id) => (
+                <option key={id} value={id}>
+                  {id === 'ollama' ? 'Ollama (local)' : id === 'opencode' ? 'OpenCode' : id}
+                </option>
+              ))}
             </Select>
           </Field>
-          <Field label="Model" hint="Provider catalog, refreshed daily.">
-            <ModelPicker provider={provider} value={model} onChange={setModel} placeholder="qwen3.5:9b" />
+          <Field label="Model" hint="Checked against the provider catalog.">
+            <ModelPicker provider={provider} value={model} onChange={setModel} placeholder="Pick a model" />
           </Field>
           <Field label="Autonomy">
             <Select value={autonomy} onChange={(event) => setAutonomy(event.target.value)}>
@@ -161,6 +211,7 @@ export default function NewAgentDialog() {
         <Field label="Tools">
           <Select value={pack} onChange={(event) => setPack(event.target.value)}>
             <option value="research">Research</option>
+            <option value="office">Office and documents</option>
             <option value="code">Code</option>
             <option value="data">Data</option>
             <option value="web">Web</option>

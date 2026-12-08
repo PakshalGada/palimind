@@ -681,9 +681,13 @@ def run_agent(
     streamed_answer = [False]
 
     allowed_tools = [t for t in sub_task.get("tools", []) if t in TOOL_REGISTRY]
-    # An empty allowlist means "unrestricted" (legacy MoE behaviour): route from
-    # the full registry instead of showing only the discovery tool.
-    visible_tools = list(allowed_tools or TOOL_REGISTRY.keys())
+    # An empty allowlist means "unrestricted" for the legacy MoE planner. v2
+    # experts opt into a strict pack, so an expert configured with no tools must
+    # not silently receive the whole registry (web/write/shell included).
+    if sub_task.get("restrict_tools"):
+        visible_tools = list(allowed_tools)
+    else:
+        visible_tools = list(allowed_tools or TOOL_REGISTRY.keys())
     if TOOL_ROUTER and visible_tools:
         from palimind.agents.tool_router import select_tools
 

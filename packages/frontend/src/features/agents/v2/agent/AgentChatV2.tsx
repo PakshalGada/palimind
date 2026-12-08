@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useApp } from '../../../../AppContext';
+import { api } from '../../../../api';
+import { fileToBase64 } from '../../../../utils/capture';
 import { AppIcon } from '../../../../ui/AppIcon';
-import { Button, Select, TextArea } from '../../../../ui/primitives';
+import { SkeletonList } from '../../../../ui/primitives';
 import { StatusMark } from '../../../../ui/StatusMark';
+import InputArea from '../../../../app/chat/InputArea';
+import MessageContent from '../../../../app/chat/MessageContent';
 import ReviewCard from '../components/ReviewCard';
-import { openThread, sendMessage, stopRun, toggleReaction } from '../store/agentsStore';
-import type { LiveRunV2, MessageV2, ReviewV2, ThreadV2, TurnTraceV2 } from '../types';
+import { sendMessage, stopRun, toggleReaction } from '../store/agentsStore';
+import type { LiveRunV2, MessageV2, ReviewV2, TurnTraceV2 } from '../types';
 
 function visualsOf(message: MessageV2): { url: string; title: string; height: number }[] {
   return message.attachments.flatMap((item) => {
@@ -14,6 +19,14 @@ function visualsOf(message: MessageV2): { url: string; title: string; height: nu
       title: typeof item.title === 'string' ? item.title : 'Visual reply',
       height: typeof item.height === 'number' ? item.height : 600,
     }];
+  });
+}
+
+function filesOf(message: MessageV2): { name: string; kind: string }[] {
+  return message.attachments.flatMap((item) => {
+    const name = typeof item.name === 'string' ? item.name : '';
+    if (!name || item.kind === 'visual') return [];
+    return [{ name, kind: typeof item.kind === 'string' ? item.kind : 'file' }];
   });
 }
 
@@ -123,6 +136,9 @@ function ReactionBar({ message }: { message: MessageV2 }) {
   );
 }
 
+/** v2 agents delegate by tool call, not @mentions; keep the picker empty. */
+const NO_MENTIONS: never[] = [];
+
 const SUGGESTIONS = [
   'Summarize what is in my workspace.',
   'Draft a short plan for today.',
@@ -133,38 +149,41 @@ export default function AgentChatV2({
   agentId,
   agentName,
   ready,
-  threads,
-  activeThreadId,
   messages,
   turns,
   live,
   review,
   reviewBusy,
+  model,
+  loading = false,
   onApprove,
   onBlock,
   onAnswer,
   onChanges,
-  onNewThread,
 }: {
   agentId: string;
   agentName: string;
   ready: boolean;
-  threads: ThreadV2[];
-  activeThreadId: string;
   messages: MessageV2[];
   turns: TurnTraceV2[];
   live: LiveRunV2 | undefined;
   review?: ReviewV2;
   reviewBusy?: boolean;
+  loading?: boolean;
+  model: {
+    value: string;
+    provider: string;
+    onChange: (model: string, provider: string) => void;
+  };
   onApprove: (scope: string, preference?: string, args?: Record<string, unknown>) => void;
   onBlock: () => void;
   onAnswer: (answer: string) => void;
   onChanges: (decision: string) => void;
-  onNewThread: () => void;
 }) {
-  const [draft, setDraft] = useState('');
+  const { addToast } = useApp();
   const endRef = useRef<HTMLDivElement>(null);
-  const active = live?.status === 'working' || live?.status === 'waiting';
+  const [uploading, setUploading] = useState(false);
+  const active = live?.status === 'working';
   const waiting = live?.status === 'waiting' || Boolean(review);
   const shownMessages = messages.filter((message) => message.role !== 'tool');
 
@@ -172,45 +191,93 @@ export default function AgentChatV2({
     endRef.current?.scrollIntoView({ block: 'end' });
   }, [shownMessages.length, live?.text, live?.steps.length, review?.id]);
 
-  const send = (text: string) => {
-    const body = text.trim();
-    if (!body || active || waiting || !ready) return;
-    setDraft('');
-    void sendMessage(agentId, body);
-  };
+  const send = useCallback(
+    async (text: string, files: File[] = []) => {
+      const body = text.trim();
+      if (!body || active || waiting || !ready) return;
+      let attachments: Record<string, unknown>[] = [];
+      if (files.length > 0) {
+        setUploading(true);
+        try {
+          const uploaded: (Record<string, unknown> | null)[] = await Promise.all(
+            files.map(async (file) => {
+              try {
+                const data = await fileToBase64(file);
+                const result = await api.uploads.create(
+                  file.name,
+                  file.type || 'application/octet-stream',
+                  data,
+                );
+                if (result.error || !result.upload) {
+                  addToast(`${file.name}: ${result.error || 'upload failed'}`, {
+                    tone: 'error',
+                  });
+                  return null;
+                }
+                return {
+                  id: result.upload.id,
+                  name: result.upload.name,
+                  mime: result.upload.mime,
+                  size: result.upload.size,
+                  kind: result.upload.kind,
+                };
+              } catch (error) {
+                addToast(
+                  `${file.name}: ${error instanceof Error ? error.message : 'upload failed'}`,
+                  { tone: 'error' },
+                );
+                return null;
+              }
+            }),
+          );
+          attachments = uploaded.filter(
+            (item): item is Record<string, unknown> => item !== null,
+          );
+        } finally {
+          setUploading(false);
+        }
+      }
+      await sendMessage(agentId, body, attachments);
+    },
+    [active, addToast, agentId, ready, waiting],
+  );
+
+  const onLocalSend = useCallback(
+    (text: string, files: File[]) => send(text, files),
+    [send],
+  );
+  const onStop = useCallback(() => {
+    void stopRun(agentId);
+  }, [agentId]);
+  const modelBinding = useMemo(
+    () => ({
+      value: model.value,
+      provider: model.provider,
+      onChange: model.onChange,
+    }),
+    [model.value, model.provider, model.onChange],
+  );
 
   return (
     <div className="a2-chat">
-      <div className="a2-chat__bar">
-        <Select
-          aria-label="Conversation"
-          value={activeThreadId}
-          onChange={(event) => void openThread(agentId, event.target.value)}
-        >
-          {threads.length === 0 && <option value="">New conversation</option>}
-          {threads.map((thread) => (
-            <option key={thread.id} value={thread.id}>
-              {thread.title || 'Untitled conversation'}
-            </option>
-          ))}
-        </Select>
-        <span className="a2-chat__model">
-          {waiting ? 'needs you' : active ? 'working' : ready ? 'ready' : 'setup needed'}
-        </span>
-        <Button size="sm" variant="ghost" onClick={onNewThread}>
-          <AppIcon name="plus" size={13} />
-          New
-        </Button>
-      </div>
-
+      {!ready && (
+        <div className="a2-banner a2-banner--warn">
+          <strong>Setup needed.</strong> Choose a model for this agent to start chatting.
+        </div>
+      )}
       <div className="a2-chat__log" role="log" aria-live="polite" aria-label={`Chat with ${agentName}`}>
-        {shownMessages.length === 0 && !active && (
+        {loading && shownMessages.length === 0 && !active && (
           <div className="a2-chat__intro">
-            <p className="a2-eyebrow">New conversation</p>
-            <h2 className="a2-chat__title">Give {agentName} some work.</h2>
+            <SkeletonList rows={3} />
+          </div>
+        )}
+        {!loading && shownMessages.length === 0 && !active && (
+          <div className="a2-chat__intro">
+            <p className="a2-eyebrow">Conversation</p>
+            <h2 className="a2-chat__title">Chat with {agentName}.</h2>
             <p className="a2-subtitle">
-              Ask a question or describe the outcome you want. Work history and evidence stay in
-              PaliMind, not in a chat log.
+              Ask a question or describe the outcome you want. This is one continuous
+              conversation with its own memory and files.
             </p>
             <div className="a2-suggestions">
               {SUGGESTIONS.map((suggestion) => (
@@ -219,7 +286,7 @@ export default function AgentChatV2({
                   type="button"
                   className="a2-suggestion"
                   disabled={!ready}
-                  onClick={() => send(suggestion)}
+                  onClick={() => void send(suggestion)}
                 >
                   {suggestion}
                 </button>
@@ -237,6 +304,7 @@ export default function AgentChatV2({
               ? turns.find((turn) => turn.output === message.content) ||
                 (assistantIndex >= 0 ? turns[assistantIndex] : undefined)
               : undefined;
+          const files = filesOf(message);
           return (
             <article key={message.id} className={`a2-msg a2-msg--${message.role}`}>
               <div className="a2-msg__meta">
@@ -248,7 +316,21 @@ export default function AgentChatV2({
                   })}
                 </time>
               </div>
-              <div className="a2-msg__body">{message.content}</div>
+              <MessageContent
+                content={message.content}
+                commandChip={message.role === 'user'}
+                streaming={message.role === 'assistant' && message === shownMessages[shownMessages.length - 1] && active}
+              />
+              {files.length > 0 && (
+                <ul className="a2-msg__files">
+                  {files.map((file, index) => (
+                    <li key={`${file.name}-${index}`}>
+                      <AppIcon name="document" size={13} />
+                      <span>{file.name}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {visualsOf(message).map((visual) => (
                 <figure className="a2-visual" key={visual.url}>
                   <iframe
@@ -290,7 +372,7 @@ export default function AgentChatV2({
                 ))}
               </ul>
             )}
-            {live.text && <div className="a2-msg__body">{live.text}</div>}
+            {live.text && <MessageContent content={live.text} streaming />}
             {live.error && <div className="a2-msg__error">{live.error}</div>}
           </article>
         )}
@@ -310,50 +392,17 @@ export default function AgentChatV2({
         <div ref={endRef} />
       </div>
 
-      <div className="a2-composer">
-        <TextArea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault();
-              send(draft);
-            }
-          }}
-          rows={3}
-          placeholder={
-            ready
-              ? waiting
-                ? 'Answer the request above to continue…'
-                : `Message ${agentName}…  Enter to send, Shift+Enter for a new line`
-              : 'Fix the setup issue above to start working.'
-          }
-          disabled={!ready}
-          aria-label={`Message ${agentName}`}
-        />
-        <div className="a2-composer__foot">
-          <span className="a2-composer__hint">
-            {live?.runId ? `run ${live.runId.slice(0, 14)}` : 'local'}
-          </span>
-          <div className="a2-composer__actions">
-            {active && (
-              <Button variant="ghost" size="sm" onClick={() => void stopRun(agentId)}>
-                <AppIcon name="stop" size={13} />
-                Stop
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => send(draft)}
-              disabled={!draft.trim() || active || waiting || !ready}
-            >
-              <AppIcon name="send" size={13} />
-              Send
-            </Button>
-          </div>
-        </div>
-      </div>
+      <InputArea
+        onLocalSend={onLocalSend}
+        placeholder={
+          waiting ? 'Answer the request above to continue…' : `Message ${agentName}…`
+        }
+        disabled={!ready || waiting || uploading}
+        busy={active}
+        onStop={onStop}
+        agentModel={modelBinding}
+        mentionAgents={NO_MENTIONS}
+      />
     </div>
   );
 }

@@ -101,6 +101,9 @@ all = [
 where = ["."]
 include = ["palimind*"]
 
+[tool.setuptools.package-data]
+"palimind.research.pipeline" = ["prompts/*/*.md"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

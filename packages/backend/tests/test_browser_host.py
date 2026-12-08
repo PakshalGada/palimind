@@ -12,12 +12,19 @@ from palimind.storage import state_store
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path: Path, monkeypatch):
+    from palimind.agent_os.services import chat
+    from palimind.agent_os.store import schema as schema_store
+
     monkeypatch.setenv("PALIMIND_STATE_DB", str(tmp_path / "state.db"))
     monkeypatch.setenv("PALIMIND_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("PALIMIND_AUTH_DISABLED", "1")
     state_store._initialised.clear()
+    schema_store.reset_for_tests()
+    chat.reset_for_tests()
     yield
     state_store._initialised.clear()
+    schema_store.reset_for_tests()
+    chat.reset_for_tests()
 
 
 def test_tab_sync_persists_and_removes_closed_tabs() -> None:
@@ -151,9 +158,7 @@ def test_remote_browser_state_frame_and_live_socket(tmp_path, monkeypatch) -> No
             "error": None,
         },
     )
-    monkeypatch.setattr(
-        browser_tool, "live_frame_jpeg", lambda quality=70: b"\xff\xd8\xffframe"
-    )
+    monkeypatch.setattr(browser_tool, "live_frame_jpeg", lambda quality=70: b"\xff\xd8\xffframe")
     client = _client(tmp_path, monkeypatch)
     with client:
         agent = client.post(

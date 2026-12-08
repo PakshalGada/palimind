@@ -204,8 +204,8 @@ Pick a mode from the composer before sending a message:
 | Mode | What happens |
 |---|---|
 | **Default** | One model answers. Live web search is available, and citations are included when pages are read. |
-| **Mixture of Experts** | An orchestrator plans the work, dispatches parallel expert agents with tools, then synthesises and verifies the answer. You can watch the plan and expert lanes as they run. |
-| **Deep Research** | PaliMind proposes research sub-topics, lets you edit and approve the plan, runs research agents in parallel, and writes a long cited report. Completed runs are saved in the chat's **Saved research** panel, together with their findings, sources and timeline. |
+| **Mixture of Experts** | A router picks a sparse set of specialists (1 for trivial, 2 for moderate, up to 4 for complex), runs them in parallel, optionally critiques/debates, then an adjudicating synthesizer writes the answer. You can watch the plan and expert lanes as they run. |
+| **Deep Research** | PaliMind clarifies, plans non-overlapping sub-questions, runs structured research agents in parallel with gap-driven follow-up rounds, then a separate writer and claim verifier produce a cited report. Completed runs are saved in the chat's **Saved research** panel, together with their findings, sources and timeline. See [the architecture and tuning guide](docs/deep-research.md). |
 
 #### Composer tips
 
@@ -216,6 +216,31 @@ Pick a mode from the composer before sending a message:
 - Use the model switcher to change the model for the current conversation.
 - Open saved Deep Research reports, findings and sources from the composer's **+** menu → **Saved research**.
 - Press `Ctrl/⌘+K` (or `Mod+K`) to search every action, session, agent, and file from the command palette. `Mod+/` shows all keyboard shortcuts.
+
+#### Mixture-of-Experts pipeline
+
+MoE mode runs a sparse pipeline instead of sending the question to every expert:
+
+1. **Router** — a cheap structured call returns complexity, task types, a small expert set with weights, whether a critic is needed, and which tool capabilities are needed. Invalid JSON gets one repair attempt, then a deterministic fallback. Trivial queries take a single-expert fast path with no critic or synthesizer.
+2. **Experts** — selected experts run in parallel and independently, each with a config-driven persona, temperature, model override, tool allowlist and timeout. They return structured JSON (`answer`, `key_points`, `assumptions`, `uncertainties`, `confidence`). One failed/timed-out expert is dropped; only an all-expert failure stops the answer.
+3. **Critic** — runs only when the router asks for it. It checks each expert for errors, unsupported claims, conflicts and gaps, and returns structured JSON.
+4. **Debate** — optional, one round maximum, and only for complex requests with critic-reported conflicts. Experts may revise; they are told to change position only on concrete evidence.
+5. **Synthesizer** — adjudicates rather than concatenating or averaging. It resolves conflicts using the critic report, evidence and calibrated confidence, preserves real uncertainty, and streams the final answer.
+
+**Add or change an expert** without touching Python: edit `packages/backend/palimind/llm/mixture_of_expert/config/experts.json`, point `specialty_file` at a Markdown prompt under `prompts/specialties/`, and set its model, temperature, tools and timeout. A workspace can override the bundled registry by creating `.palimind/moe_experts.json`; entries are merged by `id`.
+
+**Rollback:** set `"moe_pipeline": "legacy"` in a workspace config, or set `PALIMIND_MOE_PIPELINE=legacy`. Real workspaces default to `v2`; direct callers without a workspace stay on the legacy path.
+
+**Read a trace:** each request writes `.palimind/moe_traces/<timestamp>-<request-id>.json` with the router decision, expert latency/tokens/confidence, critic summary, debate flag and stage timings. List or read traces with `GET /api/moe/traces` and `GET /api/moe/traces/<name>`; `GET /api/moe/router-health` reports expert selection shares and a `collapse_suspected` flag. Set `"moe_trace": false` or `PALIMIND_MOE_V2_TRACE=0` to disable trace files.
+
+**Tuning:** `PALIMIND_MOE_V2_MAX_EXPERTS`, `PALIMIND_MOE_V2_EXPERT_RETRIES`, `PALIMIND_MOE_V2_TOTAL_TIMEOUT`, `PALIMIND_MOE_V2_MAX_TOKENS`, `PALIMIND_MOE_V2_DEBATE`, `PALIMIND_MOE_V2_ROUTER_CACHE_TTL`, and `PALIMIND_MOE_V2_ROUTER_EXPLORATION` (0 disables exploration). Evaluate before enabling broadly:
+
+```bash
+python scripts/moe_eval.py --chat-model <baseline> \
+  --orchestrator-model <orchestrator> --worker-model <worker> --root .
+```
+
+The harness runs 24 prompts across coding, reasoning, factual and creative categories and reports rubric quality, latency, tokens and estimated cost for baseline vs MoE.
 
 #### Web search
 

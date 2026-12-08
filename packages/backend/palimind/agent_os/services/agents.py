@@ -17,6 +17,7 @@ from palimind.agent_os.domain.models import (
     AgentPolicy,
     AgentStatus,
     AgentWorkspace,
+    ThreadKind,
 )
 from palimind.agent_os.engine.provider import get_provider
 from palimind.agent_os.engine.tools import tool_inventory
@@ -72,7 +73,9 @@ def validate_name(name: str) -> str:
 
 def agent_from_payload(payload: dict[str, Any]) -> Agent:
     data = _as_dict(payload)
-    display_name = str(data.get("display_name") or data.get("title") or data.get("name") or "").strip()
+    display_name = str(
+        data.get("display_name") or data.get("title") or data.get("name") or ""
+    ).strip()
     name = str(data.get("name") or "").strip()
     if not name:
         name = slugify(display_name)
@@ -87,16 +90,18 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
     policy = _as_dict(data.get("policy"))
     workspace = _as_dict(data.get("workspace"))
 
-    provider = str(
-        model.get("provider") or data.get("provider") or "ollama"
-    ).strip() or "ollama"
+    provider = str(model.get("provider") or data.get("provider") or "ollama").strip() or "ollama"
     raw_model = data.get("model")
     model_name = str(
         model.get("model") or ("" if isinstance(raw_model, dict) else raw_model) or ""
     ).strip()
     effort = str(model.get("effort") or data.get("reasoning_effort") or "auto").strip() or "auto"
     raw_fallback = model.get("fallback") or data.get("backup_models") or []
-    fallback = [dict(item) for item in raw_fallback if isinstance(item, dict)] if isinstance(raw_fallback, list) else []
+    fallback = (
+        [dict(item) for item in raw_fallback if isinstance(item, dict)]
+        if isinstance(raw_fallback, list)
+        else []
+    )
     autonomy = _normalise_autonomy(
         policy.get("autonomy") or data.get("autonomy") or data.get("autonomy_level")
     )
@@ -122,7 +127,10 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
             or ""
         ).strip(),
         personality=str(
-            charter.get("personality") or data.get("personality") or data.get("personality_style") or ""
+            charter.get("personality")
+            or data.get("personality")
+            or data.get("personality_style")
+            or ""
         ).strip(),
         success_criteria=str(
             charter.get("success_criteria") or data.get("success_criteria") or ""
@@ -146,8 +154,7 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
     agent.section_id = str(data.get("section_id") or "")
     agent.model.account_id = str(model.get("account_id") or data.get("account_id") or "")
     agent.remote_roles = {
-        str(key): str(value)
-        for key, value in _as_dict(data.get("remote_roles")).items()
+        str(key): str(value) for key, value in _as_dict(data.get("remote_roles")).items()
     }
     agent.capabilities.mcp_servers = [
         str(item)
@@ -166,9 +173,7 @@ def agent_from_payload(payload: dict[str, Any]) -> Agent:
         if isinstance(item, dict)
     ]
     agent.policy.budgets = _as_dict(policy.get("budgets") or data.get("budgets"))
-    agent.policy.quiet_hours = _as_dict(
-        policy.get("quiet_hours") or data.get("quiet_hours")
-    )
+    agent.policy.quiet_hours = _as_dict(policy.get("quiet_hours") or data.get("quiet_hours"))
     try:
         agent.policy.max_concurrent = max(
             1,
@@ -311,9 +316,7 @@ def update_agent(agent_id: str, payload: dict[str, Any]) -> Agent:
 
     workspace = _as_dict(data.get("workspace"))
     if workspace:
-        existing.workspace = AgentWorkspace.from_dict(
-            {**existing.workspace.to_dict(), **workspace}
-        )
+        existing.workspace = AgentWorkspace.from_dict({**existing.workspace.to_dict(), **workspace})
     if "workspace_dir" in data:
         existing.workspace.dir = str(data.get("workspace_dir") or "")
 
@@ -490,8 +493,7 @@ def delete_agent(agent_id: str) -> bool:
 
 def list_agents(*, include_archived: bool = False) -> list[dict[str, Any]]:
     return [
-        agent_summary(agent)
-        for agent in agent_store.list_agents(include_archived=include_archived)
+        agent_summary(agent) for agent in agent_store.list_agents(include_archived=include_archived)
     ]
 
 
@@ -502,13 +504,16 @@ def agent_summary(agent: Agent) -> dict[str, Any]:
         if run.status.value == "running":
             active = run
             break
-    threads = thread_store.list_threads(agent.id, limit=1)
+    chat_thread = thread_store.latest_thread(agent.id, kind=ThreadKind.CHAT)
+    latest_thread = chat_thread or thread_store.latest_thread(agent.id)
+    # The roster previews the one chat conversation, never a task/routine log.
+    last_message = thread_store.latest_message(chat_thread.id) if chat_thread is not None else None
     goals = work_store.list_goals(agent_id=agent.id, status="active", limit=1)[0]
     active_task = work_store.active_task_for_agent(agent.id)
     if active_task is None:
-        backlog = work_store.list_tasks(
-            agent_id=agent.id, status="backlog,queued,review", limit=1
-        )[0]
+        backlog = work_store.list_tasks(agent_id=agent.id, status="backlog,queued,review", limit=1)[
+            0
+        ]
         active_task = backlog[0] if backlog else None
     data = agent.to_dict()
     data.update(
@@ -545,7 +550,17 @@ def agent_summary(agent: Agent) -> dict[str, Any]:
             "unread": 0,
             "pinned": False,
             "section": "",
-            "thread_id": threads[0].id if threads else "",
+            "thread_id": latest_thread.id if latest_thread is not None else "",
+            "chat_thread_id": chat_thread.id if chat_thread is not None else "",
+            "last_message": (
+                {
+                    "role": last_message.role,
+                    "text": last_message.content[:180],
+                    "at": last_message.created_at,
+                }
+                if last_message is not None
+                else None
+            ),
             "readiness": readiness(agent),
         }
     )
@@ -692,9 +707,7 @@ def home(agent_id: str) -> dict[str, Any]:
 def ensure_workspace(agent: Agent) -> Path:
     raw = str(agent.workspace.dir or "").strip()
     path = (
-        Path(raw).expanduser()
-        if raw
-        else Path.home() / ".palimind" / "agent_workspaces" / agent.id
+        Path(raw).expanduser() if raw else Path.home() / ".palimind" / "agent_workspaces" / agent.id
     )
     path.mkdir(parents=True, exist_ok=True)
     return path

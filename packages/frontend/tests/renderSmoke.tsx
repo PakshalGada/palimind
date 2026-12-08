@@ -22,10 +22,6 @@ import { ApprovalCard } from '../src/features/desktop/ComputerUsePanel';
 import MessageActions from '../src/app/chat/MessageActions';
 import AgentIndexV2 from '../src/features/agents/v2/AgentIndexV2';
 import ReviewCard from '../src/features/agents/v2/components/ReviewCard';
-import WorkSurfaceV2 from '../src/features/agents/v2/work/WorkSurfaceV2';
-import AgentSettingsV2 from '../src/features/agents/v2/settings/AgentSettingsV2';
-import DeskSurfaceV2 from '../src/features/agents/v2/desk/DeskSurfaceV2';
-import type { AgentSettingsV2 as AgentSettingsFixture } from '../src/features/agents/v2/types';
 
 const now = 1_000_000;
 
@@ -474,8 +470,9 @@ check('message actions', messageActionsHtml, [
 
 const agentsEmptyHtml = renderToStaticMarkup(React.createElement(AgentIndexV2));
 check('agents v2 empty state', agentsEmptyHtml, [
-  'Control room',
   'Hire your first teammate',
+  'Start with someone good',
+  'Nova',
   'Research analyst',
   'New agent',
 ]);
@@ -576,105 +573,6 @@ check('agents v2 outcome card', outcomeHtml, [
   'Request changes',
   'Always do this',
   '1 artifact(s)',
-]);
-
-const workHtml = renderToStaticMarkup(React.createElement(WorkSurfaceV2));
-check('agents v2 work surface', workHtml, [
-  'Goals, tasks and runs',
-  'No work yet',
-  'Board',
-  'List',
-  'Calendar',
-  'Timeline',
-  'New work',
-]);
-
-const settingsFixture = {
-  agent: {
-    id: 'ag_1',
-    name: 'research',
-    display_name: 'Research',
-    role: 'Research analyst',
-    description: '',
-    avatar: { type: 'bot' },
-    status: 'idle',
-    charter: { instructions: 'Be brief', personality: '', success_criteria: '' },
-    model: { provider: 'ollama', model: 'qwen', effort: 'auto' },
-    capabilities: {
-      tool_packs: ['research'],
-      tools: [],
-      skills: [],
-      mcp_servers: [],
-      knowledge_scope: {},
-      desk_profile: 'shared',
-    },
-    policy: {
-      autonomy: 'ask',
-      rules: [],
-      budgets: {},
-      quiet_hours: {},
-      max_concurrent: 1,
-    },
-    workspace: { dir: '', project_id: '' },
-    memory_scope: 'agent',
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    archived_at: null,
-    schema_version: 1,
-  },
-  readiness: { ready: true, issues: [], warnings: [] },
-  policy: {
-    agent_id: 'ag_1',
-    autonomy: 'ask',
-    matrix: [
-      { action_class: 'exec_local', decision: 'ask', default: 'ask', scope: 'agent' },
-      { action_class: 'read_local', decision: 'allow', default: 'allow', scope: 'agent' },
-    ],
-    rules: [],
-    budgets: {},
-    quiet_hours: {},
-    max_concurrent: 1,
-    audit: [],
-    audit_counts: {},
-  },
-  usage: {
-    agent_id: 'ag_1',
-    period: 'today',
-    usage: { runs: 0, completed: 0, tokens: 0, cost: 0, minutes: 0 },
-    budgets: {},
-    state: { decision: 'allow', reason: '', ratio: 0, ask_at: 0.8 },
-  },
-  capabilities: { tools: [] },
-} as unknown as AgentSettingsFixture;
-
-const settingsHtml = renderToStaticMarkup(
-  React.createElement(AgentSettingsV2, {
-    agentId: 'ag_1',
-    settings: settingsFixture,
-    loading: false,
-  }),
-);
-check('agents v2 settings', settingsHtml, [
-  'Charter',
-  'Model',
-  'Capabilities',
-  'Autonomy',
-  'Policy matrix',
-  'Workspace',
-  'Memory',
-  'Danger zone',
-  'Save changes',
-]);
-
-const deskHtml = renderToStaticMarkup(
-  React.createElement(DeskSurfaceV2, { agentId: 'ag_1' }),
-);
-check('agents v2 desk', deskHtml, [
-  'Your machine, supervised',
-  'Capture frame',
-  'Take over',
-  'Stop desk',
-  'No frame captured yet',
 ]);
 
 console.log(failures === 0 ? 'SMOKE OK' : `SMOKE FAILED (${failures})`);

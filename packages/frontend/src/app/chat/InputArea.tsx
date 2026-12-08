@@ -136,12 +136,21 @@ async function buildSkillRequest(command: SlashCommand, query: string): Promise<
 }
 
 interface InputAreaProps {
-  /** Send a plain message through a channel/team instead of the chat stream. */
-  onLocalSend?: (text: string) => Promise<void> | void;
+  /** Send a plain message through a channel/team/agent instead of the chat stream. */
+  onLocalSend?: (text: string, files: File[]) => Promise<void> | void;
   placeholder?: string;
   disabled?: boolean;
+  /** A local run is in flight; the send button becomes Stop. */
+  busy?: boolean;
+  onStop?: () => void;
   /** Agents the @ picker may mention. Defaults to every enabled agent. */
   mentionAgents?: AgentListItem[];
+  /** Bind the composer's model picker to a v2 agent instead of a legacy one. */
+  agentModel?: {
+    value: string;
+    provider: string;
+    onChange: (model: string, provider: string) => void;
+  };
 }
 
 const RESPONSE_STYLE_PREFIX: Record<ResponseStyle, string> = {
@@ -160,7 +169,10 @@ function InputArea({
   onLocalSend,
   placeholder = "Ask me anything...",
   disabled = false,
+  busy = false,
+  onStop,
   mentionAgents,
+  agentModel,
 }: InputAreaProps = {}) {
   const {
     chatMode,
@@ -550,7 +562,7 @@ function InputArea({
     setPromptForm(null);
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, [promptForm, setValue]);
-  const showStop = !onLocalSend && isGenerating;
+  const showStop = busy || (!onLocalSend && isGenerating);
   const sendDisabled = disabled || (onLocalSend ? localBusy : false) || isEmpty;
   const composerPlaceholder = pendingSkill
     ? "Describe what you need..."
@@ -792,12 +804,14 @@ function InputArea({
     if (onLocalSend) {
       const text = value.trim();
       if (!text || localBusy || disabled) return;
+      const files = attachedFiles.slice();
       setLocalBusy(true);
       setValue("");
       setMention(null);
       setSlash(null);
+      setAttachedFiles([]);
       try {
-        await onLocalSend(text);
+        await onLocalSend(text, files);
       } catch (e) {
         addToast(e instanceof Error ? e.message : "Could not send message", { tone: "error" });
       } finally {
@@ -2066,7 +2080,17 @@ function InputArea({
             </>
           )}
 
-          {activeView === "agents" ? (
+          {agentModel ? (
+            <ModelPicker
+              value={agentModel.value}
+              placeholder="Choose model"
+              variant="composer"
+              placement="up"
+              onChange={(model, provider) =>
+                agentModel.onChange(model, provider || agentModel.provider)
+              }
+            />
+          ) : activeView === "agents" ? (
             <ModelPicker
               value={selectedAgent?.model || ""}
               placeholder="Choose model"
@@ -2129,7 +2153,8 @@ function InputArea({
                 disabled={!showStop && sendDisabled}
                 onClick={() => {
                   if (showStop) {
-                    stopStream();
+                    if (onStop) onStop();
+                    else stopStream();
                   } else {
                     handleSend();
                   }

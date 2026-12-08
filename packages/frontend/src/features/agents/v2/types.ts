@@ -115,6 +115,13 @@ export interface AgentSummaryV2 extends AgentV2 {
   pinned: boolean;
   section: string;
   thread_id: string;
+  /** The one persistent chat conversation. Task/routine threads are excluded. */
+  chat_thread_id?: string;
+  last_message?: {
+    role: string;
+    text: string;
+    at: string;
+  } | null;
   readiness: ReadinessV2;
 }
 

@@ -4,10 +4,17 @@ import AgentIndexV2 from './AgentIndexV2';
 import AgentViewV2 from './agent/AgentViewV2';
 import AgentsNavV2 from './roster/AgentsNavV2';
 import NewAgentDialog from './components/NewAgentDialog';
-import WorkSurfaceV2 from './work/WorkSurfaceV2';
 import GroupViewV2 from './group/GroupViewV2';
 import NewGroupDialog from './group/NewGroupDialog';
-import { connectEvents, ensureAgentsLoaded, refreshControlRoom, refreshGroups, useAgentsV2 } from './store/agentsStore';
+import {
+  connectEvents,
+  ensureAgentsLoaded,
+  lastAgentId,
+  refreshGroups,
+  refreshReviews,
+  selectAgent,
+  useAgentsV2,
+} from './store/agentsStore';
 import './agents-v2.css';
 
 export default function AgentsShellV2() {
@@ -30,10 +37,20 @@ export default function AgentsShellV2() {
 
   useEffect(() => {
     void ensureAgentsLoaded();
-    void refreshControlRoom();
     void refreshGroups();
+    void refreshReviews();
     connectEvents();
   }, []);
+
+  // WhatsApp-like landing: opening Agents resumes the last conversation (or
+  // the first agent) instead of showing a dashboard.
+  useEffect(() => {
+    if (state.route.view !== 'index' || !state.loaded || state.agents.length === 0) return;
+    const remembered = lastAgentId();
+    const target =
+      state.agents.find((agent) => agent.id === remembered) ?? state.agents[0];
+    if (target) void selectAgent(target.id);
+  }, [state.route.view, state.loaded, state.agents]);
 
   return (
     <div className="a2-shell">
@@ -41,9 +58,7 @@ export default function AgentsShellV2() {
         <AgentsNavV2 />
       </aside>
       <div className="a2-content">
-        {state.route.view === 'work' ? (
-          <WorkSurfaceV2 />
-        ) : state.route.view === 'group' && state.route.groupId ? (
+        {state.route.view === 'group' && state.route.groupId ? (
           <GroupViewV2 groupId={state.route.groupId} />
         ) : state.route.view === 'agent' ? (
           <AgentViewV2 />

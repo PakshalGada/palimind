@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -72,6 +73,29 @@ _SHORT_FOLLOWUP_RE = re.compile(
     r"^(why|how|and|so|then|more|continue|keep going|go on|really|elaborate|expand)\b",
     re.IGNORECASE,
 )
+
+
+def _moe_pipeline_mode(root: Path | None) -> str:
+    """Choose the MoE pipeline implementation for this workspace.
+
+    Priority: explicit env override -> workspace config -> legacy. Tests and
+    direct callers that do not pass a workspace stay on the legacy path, which
+    keeps the historical entry point stable; real workspaces get v2 because
+    ``config.DEFAULTS`` sets ``moe_pipeline: "v2"``.
+    """
+    env = (os.environ.get("PALIMIND_MOE_PIPELINE") or "").strip().lower()
+    if env in ("v2", "legacy"):
+        return env
+    if root is not None:
+        try:
+            from palimind.config import load_config
+
+            value = str(load_config(root).get("moe_pipeline") or "").strip().lower()
+            if value in ("v2", "legacy"):
+                return value
+        except Exception:  # noqa: BLE001 - malformed config must not break chat
+            pass
+    return "legacy"
 
 
 def _clip_text(text: str, limit: int, *, label: str = "content") -> str:
@@ -526,6 +550,27 @@ async def run_moe_pipeline(
     files_filter: list[str] | None = None,
     stream_synthesis: bool = False,
 ) -> dict[str, Any]:
+    if _moe_pipeline_mode(root) == "v2":
+        from palimind.llm.mixture_of_expert.pipeline_v2 import run_moe_pipeline_v2
+
+        return await run_moe_pipeline_v2(
+            user_query=user_query,
+            ollama_url=ollama_url,
+            orchestrator_model=orchestrator_model,
+            worker_model=worker_model,
+            num_workers=num_workers,
+            on_progress=on_progress,
+            short_term=short_term,
+            mid_term_summary=mid_term_summary,
+            long_term_episodes=long_term_episodes,
+            root=root,
+            worker_url=worker_url,
+            force_web=force_web,
+            attachment_context=attachment_context,
+            files_filter=files_filter,
+            stream_synthesis=stream_synthesis,
+        )
+
     from palimind.memory.hierarchical import format_hierarchical_memory_context
 
     memory_ctx = _strip_process_details(

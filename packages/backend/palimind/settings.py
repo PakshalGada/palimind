@@ -265,6 +265,22 @@ MOE_SYNTHESIS_INPUT_CHARS: int = _env_int("PALIMIND_MOE_SYNTHESIS_INPUT_CHARS", 
 # turn; the pipeline synthesizes whatever finished by the deadline.
 MOE_AGENT_TIMEOUT: float = _env_float("PALIMIND_MOE_AGENT_TIMEOUT", 420.0)
 
+# ── MoE v2 pipeline (Router → Experts → Critic → Synthesizer) ─────────────
+# "v2" enables sparse routing and the expert/critic pipeline. "legacy" keeps
+# the old planner-based path. Empty means: use the workspace config, then the
+# built-in default (v2 for real workspaces; legacy when no workspace is given).
+MOE_PIPELINE: str = _env_str("PALIMIND_MOE_PIPELINE", "") or ""
+MOE_V2_FAST_PATH: bool = _env_bool("PALIMIND_MOE_V2_FAST_PATH", True)
+MOE_V2_MAX_EXPERTS: int = _env_int("PALIMIND_MOE_V2_MAX_EXPERTS", 4)
+MOE_V2_EXPERT_RETRIES: int = _env_int("PALIMIND_MOE_V2_EXPERT_RETRIES", 1)
+MOE_V2_TOTAL_TIMEOUT: float = _env_float("PALIMIND_MOE_V2_TOTAL_TIMEOUT", 900.0)
+MOE_V2_MAX_TOKENS: int = _env_int("PALIMIND_MOE_V2_MAX_TOKENS", 500_000)
+MOE_V2_DEBATE: bool = _env_bool("PALIMIND_MOE_V2_DEBATE", True)
+MOE_V2_ROUTER_CACHE: bool = _env_bool("PALIMIND_MOE_V2_ROUTER_CACHE", True)
+MOE_V2_ROUTER_CACHE_TTL: float = _env_float("PALIMIND_MOE_V2_ROUTER_CACHE_TTL", 300.0)
+MOE_V2_ROUTER_EXPLORATION: float = _env_float("PALIMIND_MOE_V2_ROUTER_EXPLORATION", 0.0)
+MOE_V2_TRACE: bool = _env_bool("PALIMIND_MOE_V2_TRACE", True)
+
 # Bounded retries for transient LLM failures (timeout / HTTP 5xx / 429).
 LLM_RETRIES: int = _env_int("PALIMIND_LLM_RETRIES", 2)
 
@@ -294,6 +310,38 @@ DR_MAX_STEPS: int = _env_int("PALIMIND_DR_MAX_STEPS", 10)
 # Seconds to wait for the user to review/approve the research plan before the
 # pipeline proceeds with the generated plan automatically.
 DR_PLAN_REVIEW_TIMEOUT: int = _env_int("PALIMIND_DR_PLAN_REVIEW_TIMEOUT", 600)
+
+# ── Deep Research pipeline v2: multi-agent research ───────────────────────
+
+# Hard caps. The lead researcher classifies the query and may use fewer.
+DR_MAX_SUBAGENTS: int = _env_int("PALIMIND_DR_MAX_SUBAGENTS", 10)
+DR_MAX_ROUNDS: int = _env_int("PALIMIND_DR_MAX_ROUNDS", 3)
+# Tool calls / model calls a single subagent may spend (run_agent iterations).
+DR_MAX_TOOL_CALLS: int = _env_int("PALIMIND_DR_MAX_TOOL_CALLS", 12)
+# Total prompt + completion token budget for one research run (0 = unlimited).
+DR_MAX_TOKENS: int = _env_int("PALIMIND_DR_MAX_TOKENS", 250_000)
+# Wall-clock budget for the research phases (planning through verification).
+DR_WALL_CLOCK_TIMEOUT: float = _env_float("PALIMIND_DR_WALL_CLOCK_TIMEOUT", 900.0)
+# Per-subagent wall-clock timeout.
+DR_AGENT_TIMEOUT: float = _env_float("PALIMIND_DR_AGENT_TIMEOUT", 300.0)
+# Writer/verifier revision loops (1-2 recommended).
+DR_MAX_REVISIONS: int = _env_int("PALIMIND_DR_MAX_REVISIONS", 2)
+# Retries + exponential backoff for transient LLM/tool failures.
+DR_LLM_RETRIES: int = _env_int("PALIMIND_DR_LLM_RETRIES", 2)
+DR_LLM_RETRY_BACKOFF: float = _env_float("PALIMIND_DR_LLM_RETRY_BACKOFF", 0.8)
+# One clarifying question only when ambiguity is material. Without an
+# interactive callback the run proceeds with explicit assumptions instead.
+DR_ENABLE_CLARIFIER: bool = _env_bool("PALIMIND_DR_ENABLE_CLARIFIER", True)
+# Claim-level verifier (supported/partial/unsupported) and revision loop.
+DR_ENABLE_VERIFIER: bool = _env_bool("PALIMIND_DR_ENABLE_VERIFIER", True)
+# Versioned prompt directory under palimind/research/pipeline/prompts.
+DR_PROMPT_VERSION: str = _env_str("PALIMIND_DR_PROMPT_VERSION", "v1") or "v1"
+# Stronger model for lead/writer/verifier; cheaper model for subagents.
+# Empty falls back to the configured deep-research / worker model.
+DR_ORCHESTRATOR_MODEL: str = _env_str("PALIMIND_DR_ORCHESTRATOR_MODEL", "") or ""
+DR_WORKER_MODEL: str = _env_str("PALIMIND_DR_WORKER_MODEL", "") or ""
+# Optional JSONL trace directory (empty = traces returned in the result only).
+DR_TRACE_DIR: str = _env_str("PALIMIND_DR_TRACE_DIR", "") or ""
 
 # ── Phase 4.1: adaptive reasoning ─────────────────────────────────────────
 
